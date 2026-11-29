@@ -836,7 +836,7 @@ export interface Invoice {
 	payment_form: string | null;
 	/** Método de pago (MetodoPago): PUE (una sola exhibición, por omisión) o PPD (en parcialidades o diferido, se cobra con complementos de pago). */
 	payment_method: string | null;
-	/** Condiciones de pago (CondicionesDePago), hasta 1,000 caracteres sin «|»: «Crédito a 30 días», «50 % anticipo». Van en el XML y en el PDF; solo en ingresos y egresos. No cambian cuándo vence (due_date usa los días de crédito del cliente). */
+	/** Condiciones de pago (CondicionesDePago), hasta 1,000 caracteres sin «|»: «Crédito a 30 días», «50 % anticipo». Van en el XML y en el PDF; solo en ingresos y egresos. No cambian cuándo vence (due_date). */
 	payment_terms: string | null;
 	/** Nota para el cliente: sale en el PDF, no en el XML. Se cambia después de timbrar con POST /v1/invoices/{id} (el XML no cambia; el siguiente PDF ya la lleva). */
 	notes: string | null;
@@ -875,7 +875,7 @@ export interface Invoice {
 	amount_paid: number | null;
 	/** Una PUE que estuvo por cobrar (paid_later o mark_unpaid): el día en que el cliente pagó (AAAA-MM-DD), el que dijo POST /v1/invoices/{id}/mark_paid o el del depósito conciliado con ella. null si no hay fecha de pago registrada (una PUE pagada al timbrarse), si no se ha pagado o si es PPD (sus pagos están en sus complementos). */
 	paid_on: string | null;
-	/** Mientras falta cobrarla (unpaid o partial): el día en que vence (AAAA-MM-DD), su fecha más los días de crédito de la ficha del cliente (o de su grupo de clientes) o, sin ellos, los de la empresa (30 si no los cambió); una PUE con paid_later, el último día de su mes. Son los días que usan Cuentas por cobrar y los recordatorios de cobranza. null si ya se pagó o no aplica. */
+	/** Mientras falta cobrarla (unpaid o partial): el día en que vence (AAAA-MM-DD): el que se le dio al crearla (due_date, solo PPD) o su fecha más los días de crédito de la ficha del cliente (o de su grupo de clientes) o, sin ellos, los de la empresa (30 si no los cambió); una PUE con paid_later, el último día de su mes. Son los días que usan Cuentas por cobrar y los recordatorios de cobranza. En un borrador, el due_date que se le dio, o null. null si ya se pagó o no aplica. */
 	due_date: string | null;
 	/** CFDI relacionados (CfdiRelacionados): tipo de relación de c_TipoRelacion y los UUID. */
 	related: Record<string, unknown> | null;
@@ -1215,7 +1215,7 @@ export interface Customer {
 	credit_days: number | null;
 	/** Días que vale una cotización nueva (1 a 366). En un cliente o grupo, null usa los de su grupo o los de la empresa (Ajustes › Horarios). */
 	quote_valid_days: number | null;
-	/** Condiciones de pago (CondicionesDePago), hasta 1,000 caracteres sin «|»: «Crédito a 30 días», «50 % anticipo». Van en el XML y en el PDF; solo en ingresos y egresos. No cambian cuándo vence (due_date usa los días de crédito del cliente). */
+	/** Condiciones de pago (CondicionesDePago), hasta 1,000 caracteres sin «|»: «Crédito a 30 días», «50 % anticipo». Van en el XML y en el PDF; solo en ingresos y egresos. No cambian cuándo vence (due_date). */
 	payment_terms: string | null;
 	/** Su grupo de clientes (cgr_…), o null si no está en ninguno. */
 	group: string | null;
@@ -2138,7 +2138,7 @@ export interface PayrollBankFile {
 	livemode: boolean;
 	/** El emisor (iss_…). */
 	issuer: string;
-	/** El formato del banco: bbva, banamex, banorte, santander o spei (CSV). */
+	/** El formato del banco: bbva, banamex, banorte, santander, hsbc, scotiabank, inbursa, banbajio, afirme o spei (CSV). */
 	layout: "bbva" | "banamex" | "banorte" | "santander" | "spei";
 	/** Fecha de pago (FechaPago), AAAA-MM-DD. Por omisión el último día del periodo. */
 	payment_date: string;
@@ -6946,8 +6946,8 @@ export interface RecurringInvoice {
 	} | null;
 	/** Si cada factura se manda al correo del cliente. */
 	send_email: boolean;
-	/** Si quedaron periodos sin timbrar: all los timbra todos, latest solo el más reciente. */
-	catch_up: "all" | "latest";
+	/** Si quedaron periodos sin timbrar: all los timbra todos, latest solo el más reciente, review deja los atrasados en Por revisar y timbra solo el más reciente. */
+	catch_up: "all" | "latest" | "review";
 	/** A quién se factura. */
 	customer: {
 		/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
@@ -6989,7 +6989,7 @@ export interface JournalEntry {
 	/** El emisor. */
 	issuer: string;
 	/** De qué es: invoice (un CFDI de ingreso o egreso), payment_received o payment_made (un pago de un complemento), payroll (un recibo de nómina), employee_expenses (un anticipo, reembolso, devolución o comprobación de viáticos, contra 107.01 «Funcionarios y empleados»), depreciation (la depreciación del mes de los activos fijos), manual (una póliza capturada a mano, o la reversión de una provisión) o asset_disposal (la venta o baja de un activo fijo). */
-	type: "invoice" | "payment_received" | "payment_made" | "payroll" | "employee_expenses" | "depreciation" | "manual" | "asset_disposal" | "bank_identification" | "foreign_supplier_operations" | "prepaid_amortization";
+	type: "invoice" | "payment_received" | "payment_made" | "payroll" | "employee_expenses" | "depreciation" | "manual" | "asset_disposal" | "bank_identification" | "foreign_supplier_operations" | "prepaid_amortization" | "pos_shift_close";
 	/** Con type manual: la póliza capturada (mje_…), también en su reversión; null en las demás. */
 	manual_entry: string | null;
 	/** La fecha del CFDI o del pago; en la depreciación, el último día del mes. */
@@ -8030,6 +8030,23 @@ export interface AnnualReturn {
 		/** Lo de este año que pasa a los 20 ejercicios siguientes. */
 		not_deducted: number;
 	} | null;
+	/** El límite de intereses del artículo 28, fracción XXXII, estimado con sus libros; null si sus intereses a cargo no pasan de $20 millones. */
+	interest_limit: {
+		/** La parte de la utilidad fiscal ajustada que pueden llegar a ser los intereses netos: 0.3, o 0.2 desde 2027. */
+		rate: number;
+		/** Los intereses a cargo de sus libros (cuentas 701.04 a 701.09). */
+		interest_expense: number;
+		/** Los intereses a favor de sus libros (cuentas 702.04 a 702.09). */
+		interest_income: number;
+		/** La utilidad fiscal ajustada: la utilidad fiscal (menos la pérdida) más los intereses a cargo y la deducción de inversiones. */
+		adjusted_tax_profit: number;
+		/** Los intereses a cargo menos los a favor y los $20 millones. */
+		net_interest: number;
+		/** Los intereses netos que sí se deducen. */
+		limit: number;
+		/** Lo que no sería deducible: estimado, para capturarlo como partida (el grupo comparte los $20 millones). */
+		not_deductible: number;
+	} | null;
 	/** La PTU pagada en el ejercicio (artículo 9). */
 	ptu_paid: number;
 	/** La utilidad fiscal (0 si hubo pérdida). */
@@ -9036,7 +9053,7 @@ export interface FinancialRatios {
 		key: "liquidez" | "prueba_acida" | "endeudamiento" | "apalancamiento" | "margen_bruto" | "margen_operacion" | "margen_neto" | "rendimiento_capital" | "rendimiento_activo" | "dias_cobro" | "dias_pago" | "dias_inventario";
 		/** Su nombre. */
 		name: string;
-		/** Su valor (null cuando no hay con qué dividir). */
+		/** Su valor (null si el denominador es cero, o si la razón necesita activo o capital positivo y no lo hay). */
 		value: number | null;
 		/** Veces, porcentaje o días. */
 		unit: "times" | "percent" | "days";
@@ -9280,7 +9297,7 @@ export interface GeneralLedger {
 			/** La póliza (el mismo id de GET /v1/accounting/journal_entries). */
 			journal_entry: string;
 			/** Tipo de comprobante (TipoDeComprobante): I ingreso, E egreso, P pago, T traslado, N nómina. */
-			type: "invoice" | "payment_received" | "payment_made" | "payroll" | "employee_expenses" | "depreciation" | "manual" | "asset_disposal" | "bank_identification" | "foreign_supplier_operations" | "prepaid_amortization";
+			type: "invoice" | "payment_received" | "payment_made" | "payroll" | "employee_expenses" | "depreciation" | "manual" | "asset_disposal" | "bank_identification" | "foreign_supplier_operations" | "prepaid_amortization" | "pos_shift_close";
 			/** Descripción. */
 			description: string;
 			/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
@@ -11131,7 +11148,7 @@ export interface IssuerBranding {
 	trade_name: string | null;
 	/** Estilo del PDF: clasico, moderno, compacto o minimalista; null: clasico. */
 	pdf_style: "clasico" | "moderno" | "compacto" | "minimalista" | null;
-	/** Color del PDF (#RRGGBB); null: el de Fiscalisto (#5B48EE). */
+	/** Color del PDF (#RRGGBB); null: el de Fiscalisto (#0B7C77). */
 	pdf_color: string | null;
 	/** Dirección pública del logo; null si no tiene. */
 	logo_url: string | null;
@@ -11169,7 +11186,7 @@ export interface SettingChange {
 	issuer: string;
 	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
 	livemode: boolean;
-	/** El ajuste que cambió, por su id (cobranza.dias-credito, horarios.vigencia-cotizaciones…). */
+	/** El ajuste que cambió, por su id (cobranza.dias-credito, horarios.vigencia-cotizaciones…; el de una factura recurrente, recurring_invoice.rin_….mode). */
 	setting: string;
 	/** Nombre. */
 	name: string;
@@ -11371,6 +11388,236 @@ export type Event =
 	| EventBase<"usage.high", Usage>
 	| EventBase<"test_clock.ready", TestClock>
 	| EventBase<"rule.matched", RuleMatch>;
+
+/** Una caja registradora configurada en Punto de venta. */
+export interface PosRegister {
+	/** Identificador único de la caja. */
+	id: string;
+	/** Tipo de objeto (`pos_register`). */
+	object: "pos_register";
+	/** true en producción, false en pruebas. */
+	livemode: boolean;
+	/** El emisor (iss_…) dueño de la caja. */
+	issuer: string;
+	/** Nombre visible de la caja. */
+	name: string;
+	/** Giro preconfigurado (retail, restaurant, etc.). */
+	preset: string;
+	/** Modo de corte (`open`, `blind_reveal`, `blind_strict`). */
+	close_mode: string;
+	/** Si envía comandas a la pantalla de cocina (KDS). */
+	kds_enabled: boolean;
+	/** Si acumula y canjea puntos de lealtad. */
+	loyalty_enabled: boolean;
+	/** Si la caja está activa para abrir turnos. */
+	active: boolean;
+	/** Fecha de creación de la caja. */
+	created_at: string;
+}
+
+/** Un turno de caja con su apertura, ventas y resultado de Corte Z. */
+export interface PosSession {
+	/** Identificador del turno o corte de caja. */
+	id: string;
+	/** Tipo de objeto (`pos_session`). */
+	object: "pos_session";
+	/** true en producción, false en pruebas. */
+	livemode: boolean;
+	/** El emisor (iss_…) dueño del turno. */
+	issuer: string;
+	/** Identificador de la caja asociada. */
+	register_id: string | null;
+	/** Nombre de la caja del turno. */
+	register_name: string;
+	/** Estado del turno (`open` o `closed`). */
+	status: "open" | "closed";
+	/** Modo de cierre del turno. */
+	close_mode: string;
+	/** Fondo inicial en efectivo al abrir el turno. */
+	opening_cash: number;
+	/** Efectivo esperado al cierre. */
+	expected_cash: number | null;
+	/** Efectivo contado en el arqueo final. */
+	counted_cash: number | null;
+	/** Diferencia de caja (sobrante o faltante). */
+	cash_difference: number | null;
+	/** Cantidad de tickets vendidos en el turno. */
+	ticket_count: number;
+	/** Ventas brutas acumuladas en el turno. */
+	gross_sales: number;
+	/** Fecha y hora de apertura del turno. */
+	opened_at: string;
+	/** Fecha y hora de cierre (null si sigue abierto). */
+	closed_at: string | null;
+}
+
+/** Resumen de ventas y control operativo de Punto de venta. */
+export interface PosReport {
+	/** Tipo de objeto (`pos_report`). */
+	object: "pos_report";
+	/** true en producción, false en pruebas. */
+	livemode: boolean;
+	/** El emisor (iss_…) consultado. */
+	issuer: string;
+	/** Periodo consultado. */
+	period: "today" | "7d" | "30d" | "month";
+	/** Fecha inicial del reporte (AAAA-MM-DD). */
+	from_date: string;
+	/** Fecha final del reporte (AAAA-MM-DD). */
+	to_date: string;
+	/** Ventas brutas del periodo. */
+	gross_sales: number;
+	/** Ventas netas después de devoluciones. */
+	net_sales: number;
+	/** Monto total devuelto en el periodo. */
+	returns_total: number;
+	/** Monto total otorgado en descuentos. */
+	discounts_total: number;
+	/** Propinas registradas en el periodo. */
+	tips_total: number;
+	/** Número de tickets emitidos. */
+	ticket_count: number;
+	/** Ticket promedio del periodo. */
+	average_ticket: number;
+	/** Suma absoluta de diferencias de caja. */
+	cash_variance_abs: number;
+	/** Tickets cancelados en el periodo. */
+	void_count: number;
+	/** Alertas operativas o antifraude activas. */
+	alert_count: number;
+}
+
+/** Una comanda activa o entregada en la pantalla de cocina y barra (KDS). */
+export interface PosKdsOrder {
+	/** Identificador de la comanda en pantalla. */
+	id: string;
+	/** Tipo de objeto (`pos_kds_order`). */
+	object: "pos_kds_order";
+	/** true en producción, false en pruebas. */
+	livemode: boolean;
+	/** El emisor (iss_…) dueño de la comanda. */
+	issuer: string;
+	/** Folio consecutivo diario de la comanda. */
+	order_number: number;
+	/** Nombre de la mesa, barra o pedido. */
+	label: string;
+	/** Estación asignada. */
+	station: "all" | "cocina" | "barra";
+	/** Estado actual en pantalla. */
+	status: "pending" | "preparing" | "ready" | "bumped" | "cancelled";
+	/** Prioridad (`normal` o `rush`). */
+	priority: "normal" | "rush";
+	/** Caja que envió la comanda. */
+	register_name: string | null;
+	/** Nota general de la comanda. */
+	note: string | null;
+	/** Artículos de la comanda. */
+	items: {
+		/** Nombre del platillo o bebida. */
+		description: string;
+		/** Cantidad solicitada. */
+		quantity: number;
+		/** Estación del artículo. */
+		station: "cocina" | "barra";
+		/** Nota o modificador. */
+		note: string | null;
+		/** Si ya fue marcado como preparado. */
+		done: boolean;
+	}[];
+	/** Hora en que pasó a preparación. */
+	started_at: string | null;
+	/** Hora en que quedó lista. */
+	ready_at: string | null;
+	/** Hora en que se entregó y retiró. */
+	bumped_at: string | null;
+	/** Hora de recepción en pantalla. */
+	created_at: string;
+}
+
+/** Una tarjeta de regalo recargable (GC-…) o monedero electrónico. */
+export interface PosGiftCard {
+	/** Identificador de la tarjeta de regalo. */
+	id: string;
+	/** Tipo de objeto (`pos_gift_card`). */
+	object: "pos_gift_card";
+	/** true en producción, false en pruebas. */
+	livemode: boolean;
+	/** El emisor (iss_…) dueño de la tarjeta. */
+	issuer: string;
+	/** Código canjeable (`GC-XXXXXX` o `SC-XXXXXX`). */
+	code: string;
+	/** Tipo (`gift_card` o `store_credit`). */
+	kind: "gift_card" | "store_credit";
+	/** Estado actual de la tarjeta. */
+	status: "active" | "redeemed" | "expired" | "cancelled";
+	/** Nombre del titular. */
+	customer_name: string | null;
+	/** Correo del titular. */
+	customer_email: string | null;
+	/** Teléfono del titular. */
+	customer_phone: string | null;
+	/** Monto inicial al emitirla. */
+	initial_amount: number;
+	/** Saldo disponible actual en MXN. */
+	balance: number;
+	/** Fecha de vigencia (si aplica). */
+	expires_at: string | null;
+	/** Historial inmutable de emisiones, recargas y canjes. */
+	transactions: {
+		/** Identificador del movimiento. */
+		id: string;
+		/** Tipo de movimiento. */
+		kind: "issue" | "reload" | "redeem" | "refund";
+		/** Monto del movimiento en MXN. */
+		amount: number;
+		/** Saldo restante tras el movimiento. */
+		balance_after: number;
+		/** Clave SAT de forma de pago. */
+		method: string | null;
+		/** Nota del movimiento. */
+		note: string | null;
+		/** Fecha y hora del movimiento. */
+		at: string;
+	}[];
+	/** Fecha de emisión de la tarjeta. */
+	created_at: string;
+}
+
+/** Cuenta de puntos de lealtad de un cliente frecuente en Punto de venta. */
+export interface PosLoyaltyAccount {
+	/** Identificador de la cuenta de lealtad. */
+	id: string;
+	/** Tipo de objeto (`pos_loyalty_account`). */
+	object: "pos_loyalty_account";
+	/** true en producción, false en pruebas. */
+	livemode: boolean;
+	/** El emisor (iss_…) dueño del programa. */
+	issuer: string;
+	/** Código de cliente frecuente (`LY-XXXXXX`). */
+	code: string;
+	/** Nombre del cliente. */
+	customer_name: string;
+	/** Correo del cliente. */
+	customer_email: string | null;
+	/** Teléfono del cliente. */
+	customer_phone: string | null;
+	/** RFC del cliente. */
+	customer_tax_id: string | null;
+	/** Saldo actual de puntos disponibles. */
+	points_balance: number;
+	/** Total histórico de puntos acumulados. */
+	lifetime_earned: number;
+	/** Total histórico de puntos canjeados. */
+	lifetime_redeemed: number;
+	/** Número de compras acumuladas. */
+	visits: number;
+	/** Fecha de la última compra con puntos. */
+	last_visit_at: string | null;
+	/** Estado de la cuenta. */
+	status: "active" | "suspended";
+	/** Fecha de inscripción al programa. */
+	created_at: string;
+}
 
 /** Confirmación de que se borró. */
 export interface Deleted {
@@ -12214,6 +12461,61 @@ export interface TicketList {
 	url: string;
 }
 
+export interface PosRegisterList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PosRegister[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PosSessionList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PosSession[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PosKdsOrderList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PosKdsOrder[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PosGiftCardList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PosGiftCard[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PosLoyaltyAccountList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PosLoyaltyAccount[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
 export interface JournalEntryList {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "list";
@@ -13038,6 +13340,204 @@ export interface InvoiceCreate {
 	};
 	/** Solo en un traslado (type T) sin carta_porte: la regla de la RMF 2026 que lo permite. 2.7.7.2.1 mercancías propias en un traslado local (no medicamentos, hidrocarburos ni mercancías para despacho aduanero); 2.7.7.2.2 paquetería o mensajería en primera o última milla, un concepto por paquete con su número de guía en sku; 2.7.7.2.3 grúa de arrastre o salvamento local, relacionando con related (05) la factura de ingreso del servicio. Mandarlo es declarar que el traslado no transita por ningún tramo de jurisdicción federal. Los conceptos van con unit_price 0 y taxability 01 (por omisión en un traslado). */
 	carta_porte_exemption?: "2.7.7.2.1" | "2.7.7.2.2" | "2.7.7.2.3";
+	/** Complemento Notarios Públicos 1.0 (enajenación o adquisición de bienes inmuebles). */
+	notarios?: {
+		/** Inmuebles objeto de la operación (DescInmuebles). */
+		properties: {
+			/** Tipo de inmueble (TipoInmueble): 01 terreno, 02 terreno comercial, 03 construcción habitacional, 04 comercial, 05 otro. */
+			type: "01" | "02" | "03" | "04" | "05";
+			/** Calle (Calle). */
+			street: string;
+			/** Número exterior (NumeroExterior). */
+			exterior?: string;
+			/** Número interior (NumeroInterior). */
+			interior?: string;
+			/** Colonia (Colonia), en el extranjero como texto. */
+			colony?: string;
+			/** Localidad (Localidad), en el extranjero como texto. */
+			locality?: string;
+			/** Referencia de ubicación del inmueble (Referencia). */
+			reference?: string;
+			/** Municipio (Municipio), en el extranjero como texto. */
+			municipality: string;
+			/** Entidad federativa donde trabaja (ClaveEntFed): JAL, CMX, NLE… */
+			state: string;
+			/** Clave de país del inmueble (Pais), 3 letras de c_Pais (por omisión MEX). */
+			country?: string;
+			/** Código postal del domicilio fiscal, 5 dígitos, como en la constancia de situación fiscal. El de un emisor es el lugar de expedición (LugarExpedicion) de sus comprobantes. */
+			zip: string;
+		}[];
+		/** Datos de la operación notarial (DatosOperacion). */
+		operation: {
+			/** Número de instrumento notarial (NumInstrumentoNotarial). */
+			instrument_number: number;
+			/** Fecha de emisión (Fecha), hora de la Ciudad de México. */
+			date: string;
+			/** Importe. */
+			amount: number;
+			/** Suma de los importes antes de impuestos y descuentos (SubTotal). */
+			subtotal: number;
+			/** IVA trasladado en la operación inmobiliaria (IVA), importe en pesos. */
+			iva: number;
+		};
+		/** Datos del notario público (DatosNotario). */
+		notary: {
+			/** CURP, 18 caracteres. */
+			curp: string;
+			/** Número de notaría (NumNotaria). */
+			notary_number: number;
+			/** Entidad federativa donde trabaja (ClaveEntFed): JAL, CMX, NLE… */
+			state: string;
+			/** Adscripción del notario (Adscripcion). */
+			adscription?: string;
+		};
+		/** Datos del enajenante o copropietarios enajenantes (DatosEnajenante). */
+		seller: {
+			/** true si hay copropiedad o sociedad conyugal (CoproSocConyugalE). */
+			co_ownership: boolean;
+			/** Personas que intervienen como enajenantes o adquirentes. */
+			parties: {
+				/** Nombre. */
+				name: string;
+				/** Apellido paterno (ApellidoPaterno). */
+				paternal_surname?: string;
+				/** Apellido materno (ApellidoMaterno). */
+				maternal_surname?: string;
+				/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+				tax_id: string;
+				/** CURP, 18 caracteres. */
+				curp?: string;
+				/** Porcentaje de participación en copropiedad o sociedad conyugal (Porcentaje). */
+				percentage?: number;
+			}[];
+		};
+		/** Datos del adquirente o copropietarios adquirentes (DatosAdquiriente). */
+		buyer: {
+			/** true si hay copropiedad o sociedad conyugal (CoproSocConyugalE). */
+			co_ownership: boolean;
+			/** Personas que intervienen como enajenantes o adquirentes. */
+			parties: {
+				/** Nombre. */
+				name: string;
+				/** Apellido paterno (ApellidoPaterno). */
+				paternal_surname?: string;
+				/** Apellido materno (ApellidoMaterno). */
+				maternal_surname?: string;
+				/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+				tax_id: string;
+				/** CURP, 18 caracteres. */
+				curp?: string;
+				/** Porcentaje de participación en copropiedad o sociedad conyugal (Porcentaje). */
+				percentage?: number;
+			}[];
+		};
+	};
+	/** Complemento Aerolíneas 1.0 (TUA y otros cargos de transporte aéreo). */
+	aerolineas?: {
+		/** Tarifa de Uso de Aeropuerto (TUA). */
+		tua: number;
+		/** Otros cargos de la aerolínea (OtrosCargos / Cargo). */
+		other_charges?: {
+			/** Clave de la retención (CveRetenc), c_CveRetenc: 01 servicios profesionales, 05 arrendamiento, 14 dividendos, 16 intereses, 18 pagos al extranjero… Las claves 06, 14 a 24 llevan su complemento, como lo pide el catálogo del SAT (share_sale con 06 y 19, dividends con 14, distributable_remainder con 15, interest, trust_lease, foreign_payment, prize, trust, retirement_plan, mortgage_interest, financial_derivatives); 01, 02, 04 y 05 llevan foreign_payment cuando el receptor es extranjero; la 26 (plataformas tecnológicas) lleva platform, y sus totals y taxes se calculan de las operaciones. 27 y 28 no se pueden emitir aquí. */
+			code: string;
+			/** Importe. */
+			amount: number;
+		}[];
+	};
+	/** Complemento Compra-Venta de Divisas 1.0 (centros cambiarios y casas de cambio). */
+	divisas?: {
+		/** Tipo de operación cambiaria (tipoOperacion): compra o venta. */
+		operation_type: "compra" | "venta";
+	};
+	/** Complemento Detallista 1.3.1 (sector retail, esquema AMC 8.1). */
+	detallista?: {
+		/** Estado del documento Detallista (documentStatus): ORIGINAL, COPY, REEMPLAZA o DELETE. */
+		document_status?: "ORIGINAL" | "COPY" | "REEMPLAZA" | "DELETE";
+		/** Número de orden de compra (orderIdentification / referenceIdentification ON). */
+		order_number: string;
+		/** Fecha de la orden de compra (ReferenceDate), AAAA-MM-DD. */
+		order_date?: string;
+		/** Folio de recepción o entrega (DeliveryNote / referenceIdentification). */
+		delivery_note?: string;
+		/** Fecha de recepción o entrega (DeliveryNote / ReferenceDate), AAAA-MM-DD. */
+		delivery_date?: string;
+		/** GLN del comprador (buyer / gln), 13 dígitos GS1. */
+		buyer_gln: string;
+		/** Departamento o contacto del comprador (buyer / contactInformation). */
+		buyer_contact?: string;
+		/** GLN del proveedor (seller / gln), 13 dígitos GS1. */
+		seller_gln: string;
+		/** Número de proveedor asignado por el comprador (alternatePartyIdentification). */
+		seller_id: string;
+		/** GLN del lugar de entrega (shipTo / gln), 13 dígitos GS1. */
+		ship_to_gln?: string;
+		/** Nombre del lugar de entrega (shipTo / nameAndAddress / name). */
+		ship_to_name?: string;
+		/** Plazo de pago en días (paymentTerms). */
+		payment_days?: number;
+		/** Códigos de barras GTIN (8 a 14 dígitos) por concepto, en el orden de items. */
+		line_gtins?: string[];
+	};
+	/** Complemento Obras de Arte y Antigüedades 1.0. */
+	obras_arte?: {
+		/** Tipo de bien (TipoBien): 01 pintura, 02 grabado, 03 escultura, 04 otros. */
+		asset_type: "01" | "02" | "03" | "04";
+		/** Descripción cuando TipoBien es 04 otros (OtrosTipoBien). */
+		other_asset_type?: string;
+		/** Título adquirido (TituloAdquirido): 01 compra, 02 herencia, 03 legado, 04 donación, 05 otros. */
+		title_acquired: "01" | "02" | "03" | "04" | "05";
+		/** Descripción cuando TituloAdquirido es 05 otros (OtrosTituloAdquirido). */
+		other_title_acquired?: string;
+		/** Suma de los importes antes de impuestos y descuentos (SubTotal). */
+		subtotal?: number;
+		/** IVA trasladado en la enajenación de la obra de arte (IVA), importe en pesos. */
+		iva?: number;
+		/** Fecha de adquisición de la obra (FechaAdquisicion), AAAA-MM-DD. */
+		acquisition_date: string;
+		/** Características de la obra o pieza (CaracterísticasDeObraoPieza): 01 original a 07 sin fecha. */
+		characteristics: "01" | "02" | "03" | "04" | "05" | "06" | "07";
+	};
+	/** Complemento Pago en Especie 1.0 (donación de obras de artistas plásticos). */
+	pago_en_especie?: {
+		/** Clave de inscripción al Padrón de Artistas Plásticos (CvePIC). */
+		cve_pic: string;
+		/** Folio de solicitud de donación (FolioSolDon), formato PE-00-00000. */
+		folio_sol_don: string;
+		/** Nombre de la pieza de arte (PzaArtNombre). */
+		art_piece_name: string;
+		/** Técnica de producción de la pieza (PzaArtTecn). */
+		art_piece_technique: string;
+		/** Año de producción de la pieza (PzaArtAProd), 4 dígitos. */
+		art_piece_year: string;
+		/** Dimensiones de la pieza (PzaArtDim). */
+		art_piece_dimensions: string;
+	};
+	/** Complemento Servicios Parciales de Construcción 1.0 (inmuebles destinados a casa habitación). */
+	servicio_parcial?: {
+		/** Número de permiso, licencia o autorización de construcción (NumPerLicoAut). */
+		permit_number: string;
+		/** Domicilio del inmueble en construcción (Inmueble). */
+		property: {
+			/** Calle (Calle). */
+			street: string;
+			/** Número exterior (NumeroExterior). */
+			exterior?: string;
+			/** Número interior (NumeroInterior). */
+			interior?: string;
+			/** Colonia (Colonia), en el extranjero como texto. */
+			colony?: string;
+			/** Localidad (Localidad), en el extranjero como texto. */
+			locality?: string;
+			/** Referencia de ubicación del inmueble (Referencia). */
+			reference?: string;
+			/** Municipio (Municipio), en el extranjero como texto. */
+			municipality: string;
+			/** Entidad federativa donde trabaja (ClaveEntFed): JAL, CMX, NLE… */
+			state: string;
+			/** Código postal del domicilio fiscal, 5 dígitos, como en la constancia de situación fiscal. El de un emisor es el lugar de expedición (LugarExpedicion) de sus comprobantes. */
+			zip: string;
+		};
+	};
 	/** Complemento INE (procesos electorales). */
 	ine?: {
 		/** Tipo de proceso (TipoProceso): Ordinario, Precampaña o Campaña. */
@@ -13199,19 +13699,21 @@ export interface InvoiceCreate {
 	payment_method?: "PUE" | "PPD";
 	/** Con PUE: true si aún no le pagan («Por cobrar» en la app) aunque se pagará este mes. */
 	paid_later?: boolean;
+	/** Solo con PPD: el día en que vence esta factura (AAAA-MM-DD), no antes de su fecha, en lugar de su fecha más los días de crédito del cliente. Es solo de esta factura: no cambia los días de crédito del cliente. Sin él, vence según esos días. */
+	due_date?: string;
 	/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
 	currency?: string;
 	/** Serie (Serie), hasta 25 caracteres. Cada serie lleva sus propios folios. */
 	series?: string;
 	/** Observaciones que aparecen en el PDF (no van en el XML). */
 	notes?: string;
-	/** Condiciones de pago (CondicionesDePago), hasta 1,000 caracteres sin «|»: «Crédito a 30 días», «50 % anticipo». Van en el XML y en el PDF; solo en ingresos y egresos. No cambian cuándo vence (due_date usa los días de crédito del cliente). */
+	/** Condiciones de pago (CondicionesDePago), hasta 1,000 caracteres sin «|»: «Crédito a 30 días», «50 % anticipo». Van en el XML y en el PDF; solo en ingresos y egresos. No cambian cuándo vence (due_date). */
 	payment_terms?: string;
 	/** Idioma del PDF: es (por omisión) o en. */
 	pdf_language?: "es" | "en" | "bi";
 	/** Addenda del receptor (Walmart, Soriana…), con sus propios campos. */
 	addenda?: {
-		type: "walmart" | "soriana" | "liverpool" | "homedepot" | "chedraui" | "generic";
+		type: "walmart" | "soriana" | "liverpool" | "homedepot" | "chedraui" | "femsa" | "coppel" | "autozone" | "bimbo" | "mabe" | "pemex" | "cfe" | "generic";
 		values: Record<string, string>;
 		customer?: Record<string, string>;
 	};
@@ -13236,7 +13738,7 @@ export interface InvoiceCreate {
 	email_cc?: string | null;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string>;
-	/** Solo en POST /v1/invoices. true: la guarda como borrador (status draft) sin timbrar ni usar timbres, con las mismas revisiones que al timbrar (un error responde invoice_invalid; los avisos vienen en warnings). Se cambia con POST /v1/invoices/{id}, se timbra con POST /v1/invoices/{id}/stamp y se borra con DELETE /v1/invoices/{id}; también aparece en Por facturar de Fiscalisto. Idempotency-Key es opcional: con ella, repetir la solicitud devuelve el mismo borrador. En las demás rutas que reciben una factura no cambia nada. */
+	/** Solo en POST /v1/invoices. true: la guarda como borrador (status draft) sin timbrar ni usar timbres, con las mismas revisiones que al timbrar (un error responde invoice_invalid; los avisos vienen en warnings). Se cambia con POST /v1/invoices/{id}, se timbra con POST /v1/invoices/{id}/stamp y se borra con DELETE /v1/invoices/{id}; también aparece en Pendientes de Fiscalisto. Idempotency-Key es opcional: con ella, repetir la solicitud devuelve el mismo borrador. En las demás rutas que reciben una factura no cambia nada. */
 	draft?: boolean;
 	/** Solo en POST /v1/invoices. true: responde 202 en cuanto la factura queda guardada con su folio (status processing) y la timbra después de responder; invoice.stamped o invoice.failed dicen cómo terminó. En las demás rutas que reciben una factura no cambia nada. */
 	async?: boolean;
@@ -13587,7 +14089,7 @@ export interface UpdateIssuerBrandingParams {
 	trade_name?: string | null;
 	/** Estilo del PDF: clasico (por omisión), moderno (encabezado y total con color, renglones alternados), compacto (letra chica, márgenes cortos) o minimalista (sin rellenos, el color solo en el total). */
 	pdf_style?: "clasico" | "moderno" | "compacto" | "minimalista" | null;
-	/** Color del PDF, como #2563EB. null: el de Fiscalisto (#5B48EE). */
+	/** Color del PDF, como #2563EB. null: el de Fiscalisto (#0B7C77). */
 	pdf_color?: string | null;
 }
 
@@ -13620,7 +14122,7 @@ export interface ListSettingChangesParams {
 	starting_after?: string;
 	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
 	issuer?: string;
-	/** Solo los de este ajuste, por ejemplo cobranza.dias-credito. */
+	/** Solo los de este ajuste, por ejemplo cobranza.dias-credito; recurring_invoice.rin_… para todos los de una factura recurrente, o recurring_invoice.rin_….mode para uno. */
 	setting?: string;
 }
 
@@ -14349,6 +14851,204 @@ export interface UpdateInvoiceParams {
 	};
 	/** Solo en un traslado (type T) sin carta_porte: la regla de la RMF 2026 que lo permite. 2.7.7.2.1 mercancías propias en un traslado local (no medicamentos, hidrocarburos ni mercancías para despacho aduanero); 2.7.7.2.2 paquetería o mensajería en primera o última milla, un concepto por paquete con su número de guía en sku; 2.7.7.2.3 grúa de arrastre o salvamento local, relacionando con related (05) la factura de ingreso del servicio. Mandarlo es declarar que el traslado no transita por ningún tramo de jurisdicción federal. Los conceptos van con unit_price 0 y taxability 01 (por omisión en un traslado). */
 	carta_porte_exemption?: "2.7.7.2.1" | "2.7.7.2.2" | "2.7.7.2.3";
+	/** Complemento Notarios Públicos 1.0 (enajenación o adquisición de bienes inmuebles). */
+	notarios?: {
+		/** Inmuebles objeto de la operación (DescInmuebles). */
+		properties: {
+			/** Tipo de inmueble (TipoInmueble): 01 terreno, 02 terreno comercial, 03 construcción habitacional, 04 comercial, 05 otro. */
+			type: "01" | "02" | "03" | "04" | "05";
+			/** Calle (Calle). */
+			street: string;
+			/** Número exterior (NumeroExterior). */
+			exterior?: string;
+			/** Número interior (NumeroInterior). */
+			interior?: string;
+			/** Colonia (Colonia), en el extranjero como texto. */
+			colony?: string;
+			/** Localidad (Localidad), en el extranjero como texto. */
+			locality?: string;
+			/** Referencia de ubicación del inmueble (Referencia). */
+			reference?: string;
+			/** Municipio (Municipio), en el extranjero como texto. */
+			municipality: string;
+			/** Entidad federativa donde trabaja (ClaveEntFed): JAL, CMX, NLE… */
+			state: string;
+			/** Clave de país del inmueble (Pais), 3 letras de c_Pais (por omisión MEX). */
+			country?: string;
+			/** Código postal del domicilio fiscal, 5 dígitos, como en la constancia de situación fiscal. El de un emisor es el lugar de expedición (LugarExpedicion) de sus comprobantes. */
+			zip: string;
+		}[];
+		/** Datos de la operación notarial (DatosOperacion). */
+		operation: {
+			/** Número de instrumento notarial (NumInstrumentoNotarial). */
+			instrument_number: number;
+			/** Fecha de emisión (Fecha), hora de la Ciudad de México. */
+			date: string;
+			/** Importe. */
+			amount: number;
+			/** Suma de los importes antes de impuestos y descuentos (SubTotal). */
+			subtotal: number;
+			/** IVA trasladado en la operación inmobiliaria (IVA), importe en pesos. */
+			iva: number;
+		};
+		/** Datos del notario público (DatosNotario). */
+		notary: {
+			/** CURP, 18 caracteres. */
+			curp: string;
+			/** Número de notaría (NumNotaria). */
+			notary_number: number;
+			/** Entidad federativa donde trabaja (ClaveEntFed): JAL, CMX, NLE… */
+			state: string;
+			/** Adscripción del notario (Adscripcion). */
+			adscription?: string;
+		};
+		/** Datos del enajenante o copropietarios enajenantes (DatosEnajenante). */
+		seller: {
+			/** true si hay copropiedad o sociedad conyugal (CoproSocConyugalE). */
+			co_ownership: boolean;
+			/** Personas que intervienen como enajenantes o adquirentes. */
+			parties: {
+				/** Nombre. */
+				name: string;
+				/** Apellido paterno (ApellidoPaterno). */
+				paternal_surname?: string;
+				/** Apellido materno (ApellidoMaterno). */
+				maternal_surname?: string;
+				/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+				tax_id: string;
+				/** CURP, 18 caracteres. */
+				curp?: string;
+				/** Porcentaje de participación en copropiedad o sociedad conyugal (Porcentaje). */
+				percentage?: number;
+			}[];
+		};
+		/** Datos del adquirente o copropietarios adquirentes (DatosAdquiriente). */
+		buyer: {
+			/** true si hay copropiedad o sociedad conyugal (CoproSocConyugalE). */
+			co_ownership: boolean;
+			/** Personas que intervienen como enajenantes o adquirentes. */
+			parties: {
+				/** Nombre. */
+				name: string;
+				/** Apellido paterno (ApellidoPaterno). */
+				paternal_surname?: string;
+				/** Apellido materno (ApellidoMaterno). */
+				maternal_surname?: string;
+				/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+				tax_id: string;
+				/** CURP, 18 caracteres. */
+				curp?: string;
+				/** Porcentaje de participación en copropiedad o sociedad conyugal (Porcentaje). */
+				percentage?: number;
+			}[];
+		};
+	};
+	/** Complemento Aerolíneas 1.0 (TUA y otros cargos de transporte aéreo). */
+	aerolineas?: {
+		/** Tarifa de Uso de Aeropuerto (TUA). */
+		tua: number;
+		/** Otros cargos de la aerolínea (OtrosCargos / Cargo). */
+		other_charges?: {
+			/** Clave de la retención (CveRetenc), c_CveRetenc: 01 servicios profesionales, 05 arrendamiento, 14 dividendos, 16 intereses, 18 pagos al extranjero… Las claves 06, 14 a 24 llevan su complemento, como lo pide el catálogo del SAT (share_sale con 06 y 19, dividends con 14, distributable_remainder con 15, interest, trust_lease, foreign_payment, prize, trust, retirement_plan, mortgage_interest, financial_derivatives); 01, 02, 04 y 05 llevan foreign_payment cuando el receptor es extranjero; la 26 (plataformas tecnológicas) lleva platform, y sus totals y taxes se calculan de las operaciones. 27 y 28 no se pueden emitir aquí. */
+			code: string;
+			/** Importe. */
+			amount: number;
+		}[];
+	};
+	/** Complemento Compra-Venta de Divisas 1.0 (centros cambiarios y casas de cambio). */
+	divisas?: {
+		/** Tipo de operación cambiaria (tipoOperacion): compra o venta. */
+		operation_type: "compra" | "venta";
+	};
+	/** Complemento Detallista 1.3.1 (sector retail, esquema AMC 8.1). */
+	detallista?: {
+		/** Estado del documento Detallista (documentStatus): ORIGINAL, COPY, REEMPLAZA o DELETE. */
+		document_status?: "ORIGINAL" | "COPY" | "REEMPLAZA" | "DELETE";
+		/** Número de orden de compra (orderIdentification / referenceIdentification ON). */
+		order_number: string;
+		/** Fecha de la orden de compra (ReferenceDate), AAAA-MM-DD. */
+		order_date?: string;
+		/** Folio de recepción o entrega (DeliveryNote / referenceIdentification). */
+		delivery_note?: string;
+		/** Fecha de recepción o entrega (DeliveryNote / ReferenceDate), AAAA-MM-DD. */
+		delivery_date?: string;
+		/** GLN del comprador (buyer / gln), 13 dígitos GS1. */
+		buyer_gln: string;
+		/** Departamento o contacto del comprador (buyer / contactInformation). */
+		buyer_contact?: string;
+		/** GLN del proveedor (seller / gln), 13 dígitos GS1. */
+		seller_gln: string;
+		/** Número de proveedor asignado por el comprador (alternatePartyIdentification). */
+		seller_id: string;
+		/** GLN del lugar de entrega (shipTo / gln), 13 dígitos GS1. */
+		ship_to_gln?: string;
+		/** Nombre del lugar de entrega (shipTo / nameAndAddress / name). */
+		ship_to_name?: string;
+		/** Plazo de pago en días (paymentTerms). */
+		payment_days?: number;
+		/** Códigos de barras GTIN (8 a 14 dígitos) por concepto, en el orden de items. */
+		line_gtins?: string[];
+	};
+	/** Complemento Obras de Arte y Antigüedades 1.0. */
+	obras_arte?: {
+		/** Tipo de bien (TipoBien): 01 pintura, 02 grabado, 03 escultura, 04 otros. */
+		asset_type: "01" | "02" | "03" | "04";
+		/** Descripción cuando TipoBien es 04 otros (OtrosTipoBien). */
+		other_asset_type?: string;
+		/** Título adquirido (TituloAdquirido): 01 compra, 02 herencia, 03 legado, 04 donación, 05 otros. */
+		title_acquired: "01" | "02" | "03" | "04" | "05";
+		/** Descripción cuando TituloAdquirido es 05 otros (OtrosTituloAdquirido). */
+		other_title_acquired?: string;
+		/** Suma de los importes antes de impuestos y descuentos (SubTotal). */
+		subtotal?: number;
+		/** IVA trasladado en la enajenación de la obra de arte (IVA), importe en pesos. */
+		iva?: number;
+		/** Fecha de adquisición de la obra (FechaAdquisicion), AAAA-MM-DD. */
+		acquisition_date: string;
+		/** Características de la obra o pieza (CaracterísticasDeObraoPieza): 01 original a 07 sin fecha. */
+		characteristics: "01" | "02" | "03" | "04" | "05" | "06" | "07";
+	};
+	/** Complemento Pago en Especie 1.0 (donación de obras de artistas plásticos). */
+	pago_en_especie?: {
+		/** Clave de inscripción al Padrón de Artistas Plásticos (CvePIC). */
+		cve_pic: string;
+		/** Folio de solicitud de donación (FolioSolDon), formato PE-00-00000. */
+		folio_sol_don: string;
+		/** Nombre de la pieza de arte (PzaArtNombre). */
+		art_piece_name: string;
+		/** Técnica de producción de la pieza (PzaArtTecn). */
+		art_piece_technique: string;
+		/** Año de producción de la pieza (PzaArtAProd), 4 dígitos. */
+		art_piece_year: string;
+		/** Dimensiones de la pieza (PzaArtDim). */
+		art_piece_dimensions: string;
+	};
+	/** Complemento Servicios Parciales de Construcción 1.0 (inmuebles destinados a casa habitación). */
+	servicio_parcial?: {
+		/** Número de permiso, licencia o autorización de construcción (NumPerLicoAut). */
+		permit_number: string;
+		/** Domicilio del inmueble en construcción (Inmueble). */
+		property: {
+			/** Calle (Calle). */
+			street: string;
+			/** Número exterior (NumeroExterior). */
+			exterior?: string;
+			/** Número interior (NumeroInterior). */
+			interior?: string;
+			/** Colonia (Colonia), en el extranjero como texto. */
+			colony?: string;
+			/** Localidad (Localidad), en el extranjero como texto. */
+			locality?: string;
+			/** Referencia de ubicación del inmueble (Referencia). */
+			reference?: string;
+			/** Municipio (Municipio), en el extranjero como texto. */
+			municipality: string;
+			/** Entidad federativa donde trabaja (ClaveEntFed): JAL, CMX, NLE… */
+			state: string;
+			/** Código postal del domicilio fiscal, 5 dígitos, como en la constancia de situación fiscal. El de un emisor es el lugar de expedición (LugarExpedicion) de sus comprobantes. */
+			zip: string;
+		};
+	};
 	/** Complemento INE (procesos electorales). */
 	ine?: {
 		/** Tipo de proceso (TipoProceso): Ordinario, Precampaña o Campaña. */
@@ -14510,19 +15210,21 @@ export interface UpdateInvoiceParams {
 	payment_method?: "PUE" | "PPD";
 	/** Con PUE: true si aún no le pagan («Por cobrar» en la app) aunque se pagará este mes. */
 	paid_later?: boolean;
+	/** Solo con PPD: el día en que vence esta factura (AAAA-MM-DD), no antes de su fecha, en lugar de su fecha más los días de crédito del cliente. Es solo de esta factura: no cambia los días de crédito del cliente. Sin él, vence según esos días. */
+	due_date?: string;
 	/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
 	currency?: string;
 	/** Serie (Serie), hasta 25 caracteres. Cada serie lleva sus propios folios. */
 	series?: string;
 	/** Observaciones que aparecen en el PDF (no van en el XML). */
 	notes?: string;
-	/** Condiciones de pago (CondicionesDePago), hasta 1,000 caracteres sin «|»: «Crédito a 30 días», «50 % anticipo». Van en el XML y en el PDF; solo en ingresos y egresos. No cambian cuándo vence (due_date usa los días de crédito del cliente). */
+	/** Condiciones de pago (CondicionesDePago), hasta 1,000 caracteres sin «|»: «Crédito a 30 días», «50 % anticipo». Van en el XML y en el PDF; solo en ingresos y egresos. No cambian cuándo vence (due_date). */
 	payment_terms?: string;
 	/** Idioma del PDF: es (por omisión) o en. */
 	pdf_language?: "es" | "en" | "bi";
 	/** Addenda del receptor (Walmart, Soriana…), con sus propios campos. */
 	addenda?: {
-		type: "walmart" | "soriana" | "liverpool" | "homedepot" | "chedraui" | "generic";
+		type: "walmart" | "soriana" | "liverpool" | "homedepot" | "chedraui" | "femsa" | "coppel" | "autozone" | "bimbo" | "mabe" | "pemex" | "cfe" | "generic";
 		values: Record<string, string>;
 		customer?: Record<string, string>;
 	};
@@ -14547,7 +15249,7 @@ export interface UpdateInvoiceParams {
 	email_cc?: string | null;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string>;
-	/** Solo en POST /v1/invoices. true: la guarda como borrador (status draft) sin timbrar ni usar timbres, con las mismas revisiones que al timbrar (un error responde invoice_invalid; los avisos vienen en warnings). Se cambia con POST /v1/invoices/{id}, se timbra con POST /v1/invoices/{id}/stamp y se borra con DELETE /v1/invoices/{id}; también aparece en Por facturar de Fiscalisto. Idempotency-Key es opcional: con ella, repetir la solicitud devuelve el mismo borrador. En las demás rutas que reciben una factura no cambia nada. */
+	/** Solo en POST /v1/invoices. true: la guarda como borrador (status draft) sin timbrar ni usar timbres, con las mismas revisiones que al timbrar (un error responde invoice_invalid; los avisos vienen en warnings). Se cambia con POST /v1/invoices/{id}, se timbra con POST /v1/invoices/{id}/stamp y se borra con DELETE /v1/invoices/{id}; también aparece en Pendientes de Fiscalisto. Idempotency-Key es opcional: con ella, repetir la solicitud devuelve el mismo borrador. En las demás rutas que reciben una factura no cambia nada. */
 	draft?: boolean;
 	/** Solo en POST /v1/invoices. true: responde 202 en cuanto la factura queda guardada con su folio (status processing) y la timbra después de responder; invoice.stamped o invoice.failed dicen cómo terminó. En las demás rutas que reciben una factura no cambia nada. */
 	async?: boolean;
@@ -15964,8 +16666,8 @@ export interface CreatePayrollBankFileParams {
 	issuer?: string;
 	/** La fecha de pago de los recibos (FechaPago): se pagan los recibos de nómina timbrados con esa fecha, sumados por empleado. También es el día en que el banco aplica el archivo. */
 	payment_date: string;
-	/** El formato del banco: bbva (Net Cash), banamex (BancaNet, layout D), banorte (Banorte en su Empresa), santander (Enlace, solo cuentas Santander) o spei (CSV para cualquier banco). Por omisión, el del banco de account. */
-	layout?: "bbva" | "banamex" | "banorte" | "santander" | "spei";
+	/** El formato del banco: bbva (Net Cash), banamex (BancaNet, layout D), banorte (Banorte en su Empresa), santander (Enlace, solo cuentas Santander), hsbc (HSBCnet), scotiabank (ScotiaWeb), inbursa (Inbursa en la Red), banbajio (BajíoNet), afirme (AfirmeNet) o spei (CSV para cualquier banco). Por omisión, el del banco de account. */
+	layout?: "bbva" | "banamex" | "banorte" | "santander" | "hsbc" | "scotiabank" | "inbursa" | "banbajio" | "afirme" | "spei";
 	/** La CLABE de la cuenta de cargo del emisor. Por omisión, la que se usó la última vez en la app, o su primera cuenta bancaria. */
 	account?: string;
 	/** El archivo del día (1 a 99): un segundo archivo el mismo día lleva otro número. Por omisión 1. */
@@ -20403,6 +21105,176 @@ export interface UpdateSelfInvoicingParams {
 	global_concepts?: "ticket" | "summary";
 }
 
+/** Los parámetros de GET /v1/pos/registers. */
+export interface ListPosRegistersParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Cuántos registros devolver, de 1 a 100. Por omisión 25. */
+	limit?: number;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+/** Los parámetros de GET /v1/pos/sessions. */
+export interface ListPosSessionsParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Cuántos turnos devolver, de 1 a 100. Por omisión 25. */
+	limit?: number;
+}
+
+/** Los parámetros de GET /v1/pos/reports. */
+export interface GetPosReportParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Periodo a consultar: `today`, `7d`, `30d` o `month`. Por omisión `today`. */
+	period?: "today" | "7d" | "30d" | "month";
+	/** Limitar el reporte a una sola caja registradora. */
+	register_id?: string;
+}
+
+/** Los parámetros de GET /v1/pos/kds. */
+export interface ListPosKdsOrdersParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Estación: `all`, `cocina` o `barra`. Por omisión `all`. */
+	station?: "all" | "cocina" | "barra";
+	/** Si es `true`, incluye comandas entregadas recientemente. */
+	include_bumped?: boolean;
+	/** Cuántos registros devolver, de 1 a 100. Por omisión 25. */
+	limit?: number;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface CreatePosKdsOrderParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Nombre de la mesa, barra o pedido (ej. «Mesa 4»). */
+	label: string;
+	/** Estación destino: `all` (clasifica cada platillo), `cocina` o `barra`. */
+	station?: "all" | "cocina" | "barra";
+	/** Prioridad en pantalla: `normal` o `rush` (urgente). */
+	priority?: "normal" | "rush";
+	/** Nombre opcional de la caja que envía la comanda. */
+	register_name?: string;
+	/** Nota general para cocina o barra. */
+	note?: string;
+	/** Artículos incluidos en la comanda. */
+	items: {
+		/** Descripción del platillo o bebida. */
+		description: string;
+		/** Cantidad solicitada. */
+		quantity: number;
+		/** Categoría opcional para rutear cocina/barra. */
+		category?: string;
+		/** Modificador o nota del platillo. */
+		note?: string;
+	}[];
+}
+
+export interface UpdatePosKdsOrderParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Nuevo estado de la comanda en pantalla. */
+	status?: "pending" | "preparing" | "ready" | "bumped" | "cancelled";
+	/** Cambiar prioridad (`normal` o `rush`). */
+	priority?: "normal" | "rush";
+	/** Índice del artículo (base 0) a marcar o desmarcar como listo. */
+	toggle_item_index?: number;
+}
+
+/** Los parámetros de GET /v1/pos/gift_cards. */
+export interface ListPosGiftCardsParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Filtrar por tipo: `gift_card`, `store_credit` o `all`. Por omisión `gift_card`. */
+	kind?: "gift_card" | "store_credit" | "all";
+	/** Cuántos registros devolver, de 1 a 100. Por omisión 25. */
+	limit?: number;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface CreatePosGiftCardParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Saldo inicial en pesos MXN. */
+	amount: number;
+	/** Clave SAT de forma de pago del cobro (por omisión `01`). */
+	method?: string;
+	/** Nombre opcional del titular de la tarjeta. */
+	customer_name?: string;
+	/** Correo opcional del titular. */
+	customer_email?: string;
+	/** Teléfono opcional del titular. */
+	customer_phone?: string;
+	/** Nota opcional de emisión. */
+	note?: string;
+}
+
+export interface ReloadPosGiftCardParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Monto a recargar en pesos MXN. */
+	amount: number;
+	/** Clave SAT de forma de pago de la recarga. */
+	method?: string;
+	/** Nota opcional de la recarga. */
+	note?: string;
+}
+
+/** Los parámetros de GET /v1/pos/loyalty. */
+export interface ListPosLoyaltyAccountsParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Buscar por código `LY-…`, nombre, correo, teléfono o RFC. */
+	search?: string;
+	/** Cuántos registros devolver, de 1 a 100. Por omisión 25. */
+	limit?: number;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface CreatePosLoyaltyAccountParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Nombre completo del cliente frecuente. */
+	customer_name: string;
+	/** Correo electrónico del cliente. */
+	customer_email?: string;
+	/** Teléfono del cliente (mínimo 7 dígitos). */
+	customer_phone?: string;
+	/** RFC opcional del cliente. */
+	customer_tax_id?: string;
+	/** Puntos de bienvenida iniciales (por omisión 0). */
+	initial_points?: number;
+}
+
 /** Los parámetros de GET /v1/accounting/journal_entries. */
 export interface ListJournalEntriesParams {
 	/** El mes (AAAA-MM). */
@@ -21475,8 +22347,8 @@ export interface CreateRecurringInvoiceParams {
 	invoice: InvoiceCreate;
 	/** Mandar cada factura al correo del cliente (customer.email o el del catálogo). Por omisión true. */
 	send_email?: boolean;
-	/** Si quedaron periodos sin timbrar (sin timbres, en pausa con su fecha pasada): all los timbra todos, cada uno con su mes; latest solo el más reciente. Por omisión all. */
-	catch_up?: "all" | "latest";
+	/** Si quedaron periodos sin timbrar (sin timbres, el plan vencido): all los timbra todos, cada uno con su mes; latest solo el más reciente; review deja los atrasados como borrador en Recurrentes › Por revisar y timbra solo el más reciente. Pausarla no los acumula. Por omisión all. */
+	catch_up?: "all" | "latest" | "review";
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string>;
 }
@@ -21525,8 +22397,8 @@ export interface UpdateRecurringInvoiceParams {
 	invoice?: InvoiceCreate;
 	/** true para mandar el PDF y el XML por correo al timbrar, con el diseño de Fiscalisto. Por omisión no se envía. A un cliente con «Enviar al timbrar: Nunca» no se le envía aunque sea true: warnings lo dice y POST /v1/invoices/{id}/send sí se la manda. */
 	send_email?: boolean;
-	/** Si quedaron periodos sin timbrar: all los timbra todos, cada uno con su mes; latest solo el más reciente. */
-	catch_up?: "all" | "latest";
+	/** Si quedaron periodos sin timbrar: all los timbra todos, cada uno con su mes; latest solo el más reciente; review deja los atrasados en Por revisar y timbra solo el más reciente. */
+	catch_up?: "all" | "latest" | "review";
 	/** false la pausa; true la reanuda desde hoy, sin timbrar las fechas que pasaron en pausa. */
 	active?: boolean;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
@@ -22961,7 +23833,7 @@ export class SettingChangesResource {
 	/**
 	 * Listar los cambios a los ajustes
 	 *
-	 * Como Ajustes › Cambios en la app: cada ajuste de la empresa que alguien cambió (por ahora la cobranza automática y los horarios), de qué a qué, quién, por dónde y cuándo, del más reciente al más antiguo. Valen para toda la empresa: cualquiera de sus emisores lee los mismos.
+	 * Como Ajustes › Cambios en la app: cada ajuste de la empresa que alguien cambió (la cobranza automática, los horarios, cuándo se piden aprobaciones, los pasos de aprobación de cada flujo, el flujo de compras y cada factura recurrente), de qué a qué, quién, por dónde y cuándo, del más reciente al más antiguo. Valen para toda la empresa: cualquiera de sus emisores lee los mismos.
 	 *
 	 * GET /v1/setting_changes
 	 * @see https://fiscalisto.com/docs/api/referencia/emisores/list-setting-changes
@@ -24213,7 +25085,7 @@ export class PayrollBankFilesResource {
 	/**
 	 * Archivo para pagar la nómina en el banco
 	 *
-	 * El archivo de dispersión que paga el neto de cada empleado desde el portal de su banco: BBVA (Net Cash), Banamex (BancaNet, layout D), Banorte (Banorte en su Empresa), Santander (Enlace) o un CSV de SPEI para cualquier banco. Toma los recibos de nómina timbrados (y no cancelados) con esa fecha de pago, los suma por empleado y le paga a la CLABE de su ficha (clabe en el empleado): a la misma institución por cuenta, a otra por SPEI. No cobra ni mueve dinero: usted lo sube al banco y lo autoriza ahí. Quien no se puede pagar (sin CLABE, otro banco en Santander) va en excluded con su razón. Suba el primero como prueba: cada portal lo valida antes de cargar nada.
+	 * El archivo de dispersión que paga el neto de cada empleado desde el portal de su banco: BBVA (Net Cash), Banamex (BancaNet, layout D), Banorte (Banorte en su Empresa), Santander (Enlace), HSBC (HSBCnet), Scotiabank (ScotiaWeb), Inbursa (Inbursa en la Red), BanBajío (BajíoNet), Afirme (AfirmeNet) o un CSV de SPEI para cualquier banco. Toma los recibos de nómina timbrados (y no cancelados) con esa fecha de pago, los suma por empleado y le paga a la CLABE de su ficha (clabe en el empleado): a la misma institución por cuenta, a otra por SPEI. No cobra ni mueve dinero: usted lo sube al banco y lo autoriza ahí. Quien no se puede pagar (sin CLABE, otro banco en Santander) va en excluded con su razón. Suba el primero como prueba: cada portal lo valida antes de cargar nada.
 	 *
 	 * POST /v1/payroll_bank_files
 	 * @see https://fiscalisto.com/docs/api/referencia/nomina/create-payroll-bank-file
@@ -28263,6 +29135,146 @@ export class TicketsResource {
 	}
 }
 
+/** Punto de venta: fiscalisto.pos. */
+export class PosResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar cajas de Punto de venta
+	 *
+	 * Las cajas registradoras configuradas del emisor, con su giro, modo de corte y banderas de KDS y lealtad.
+	 *
+	 * GET /v1/pos/registers
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/list-pos-registers
+	 */
+	listRegisters(params?: ListPosRegistersParams, options?: RequestOptions): Promise<PosRegisterList> {
+		return this.#client.request({ method: "GET", path: "/v1/pos/registers", query: params }, options);
+	}
+
+	/**
+	 * Listar turnos y cortes de caja
+	 *
+	 * Los turnos abiertos y cerrados de las cajas del emisor, con ventas brutas, fondo inicial y diferencias de Corte Z.
+	 *
+	 * GET /v1/pos/sessions
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/list-pos-sessions
+	 */
+	listSessions(params?: ListPosSessionsParams, options?: RequestOptions): Promise<PosSessionList> {
+		return this.#client.request({ method: "GET", path: "/v1/pos/sessions", query: params }, options);
+	}
+
+	/**
+	 * Consultar reporte operativo de Punto de venta
+	 *
+	 * Resumen de ventas brutas, ventas netas, devoluciones, descuentos, propinas, ticket promedio y alertas antifraude del periodo.
+	 *
+	 * GET /v1/pos/reports
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/get-pos-report
+	 */
+	getReport(params?: GetPosReportParams, options?: RequestOptions): Promise<PosReport> {
+		return this.#client.request({ method: "GET", path: "/v1/pos/reports", query: params }, options);
+	}
+
+	/**
+	 * Listar comandas activas en cocina y barra (KDS)
+	 *
+	 * Las comandas pendientes, en preparación o listas en la pantalla de cocina y barra (KDS), filtrables por estación.
+	 *
+	 * GET /v1/pos/kds
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/list-pos-kds-orders
+	 */
+	listKdsOrders(params?: ListPosKdsOrdersParams, options?: RequestOptions): Promise<PosKdsOrderList> {
+		return this.#client.request({ method: "GET", path: "/v1/pos/kds", query: params }, options);
+	}
+
+	/**
+	 * Enviar comanda a la pantalla de cocina o barra (KDS)
+	 *
+	 * Crea una nueva comanda en el tablero KDS y clasifica automáticamente cada platillo entre cocina y barra.
+	 *
+	 * POST /v1/pos/kds
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/create-pos-kds-order
+	 */
+	createKdsOrder(params: CreatePosKdsOrderParams, options?: RequestOptions): Promise<PosKdsOrder> {
+		return this.#client.request({ method: "POST", path: "/v1/pos/kds", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Actualizar estado o prioridad de una comanda KDS
+	 *
+	 * Cambia el estado de la comanda (`pending`, `preparing`, `ready`, `bumped`, `cancelled`), su prioridad o marca un artículo individual.
+	 *
+	 * POST /v1/pos/kds/{id}/status
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/update-pos-kds-order
+	 */
+	updateKdsOrder(id: string, params?: UpdatePosKdsOrderParams, options?: RequestOptions): Promise<PosKdsOrder> {
+		return this.#client.request({ method: "POST", path: `/v1/pos/kds/${encodeURIComponent(id)}/status`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar tarjetas de regalo y monederos
+	 *
+	 * Devuelve las tarjetas de regalo recargables (`GC-…`) o monederos de tienda (`SC-…`) del emisor con su saldo e historial.
+	 *
+	 * GET /v1/pos/gift_cards
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/list-pos-gift-cards
+	 */
+	listGiftCards(params?: ListPosGiftCardsParams, options?: RequestOptions): Promise<PosGiftCardList> {
+		return this.#client.request({ method: "GET", path: "/v1/pos/gift_cards", query: params }, options);
+	}
+
+	/**
+	 * Emitir una tarjeta de regalo recargable
+	 *
+	 * Genera una tarjeta de regalo recargable (`GC-XXXXXX`) con saldo inicial e historial inmutable de movimientos.
+	 *
+	 * POST /v1/pos/gift_cards
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/create-pos-gift-card
+	 */
+	createGiftCard(params: CreatePosGiftCardParams, options?: RequestOptions): Promise<PosGiftCard> {
+		return this.#client.request({ method: "POST", path: "/v1/pos/gift_cards", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Recargar saldo a una tarjeta de regalo
+	 *
+	 * Suma saldo de forma atómica a una tarjeta de regalo existente (`GC-XXXXXX`) y registra la recarga en su historial.
+	 *
+	 * POST /v1/pos/gift_cards/{code}/reload
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/reload-pos-gift-card
+	 */
+	reloadGiftCard(code: string, params: ReloadPosGiftCardParams, options?: RequestOptions): Promise<PosGiftCard> {
+		return this.#client.request({ method: "POST", path: `/v1/pos/gift_cards/${encodeURIComponent(code)}/reload`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar cuentas de puntos de lealtad
+	 *
+	 * Consulta los clientes frecuentes inscritos al programa de puntos de Punto de venta (`LY-XXXXXX`).
+	 *
+	 * GET /v1/pos/loyalty
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/list-pos-loyalty-accounts
+	 */
+	listLoyaltyAccounts(params?: ListPosLoyaltyAccountsParams, options?: RequestOptions): Promise<PosLoyaltyAccountList> {
+		return this.#client.request({ method: "GET", path: "/v1/pos/loyalty", query: params }, options);
+	}
+
+	/**
+	 * Inscribir un cliente al programa de lealtad
+	 *
+	 * Registra una cuenta de puntos de lealtad (`LY-XXXXXX`) de forma idempotente por correo, teléfono o RFC.
+	 *
+	 * POST /v1/pos/loyalty
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/create-pos-loyalty-account
+	 */
+	createLoyaltyAccount(params: CreatePosLoyaltyAccountParams, options?: RequestOptions): Promise<PosLoyaltyAccount> {
+		return this.#client.request({ method: "POST", path: "/v1/pos/loyalty", body: params, idempotent: true }, options);
+	}
+}
+
 /** Contabilidad: fiscalisto.accounting. */
 export class AccountingResource {
 	readonly #client: Client;
@@ -30355,6 +31367,7 @@ export class FiscalistoApi extends Core {
 	readonly satDeclarations = new SatDeclarationsResource(this);
 	readonly satRefreshes = new SatRefreshesResource(this);
 	readonly tickets = new TicketsResource(this);
+	readonly pos = new PosResource(this);
 	readonly accounting = new AccountingResource(this);
 	readonly manualEntries = new ManualEntriesResource(this);
 	readonly automaticEntries = new AutomaticEntriesResource(this);
