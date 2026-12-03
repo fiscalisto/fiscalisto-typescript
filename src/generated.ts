@@ -732,8 +732,8 @@ export interface AttendanceMark {
 	place: string | null;
 	/** A cuántos metros del lugar estaba, si dio su ubicación; si no, null. */
 	distance_m: number | null;
-	/** Notas para revisar (la marca nunca se rechaza por ellas): no_location (no dio su ubicación), far (lejos del lugar), imprecise (ubicación imprecisa), remote (fuera de la sucursal), new_device (un celular nuevo), offline (se hizo sin conexión y llegó después; at es la hora en que se hizo, corregida por el reloj del celular), code_time (sin conexión, con un código del checador de otra hora). */
-	flags: ("no_location" | "far" | "imprecise" | "remote" | "new_device" | "offline" | "code_time")[];
+	/** Notas para revisar (la marca nunca se rechaza por ellas): no_location (no dio su ubicación), far (lejos del lugar), imprecise (ubicación imprecisa), remote (fuera de la sucursal), new_device (un celular nuevo), offline (se hizo sin conexión y llegó después; at es la hora en que se hizo, corregida por el reloj del celular), code_time (sin conexión, con un código del checador de otra hora), clock_skew (sin conexión, y el reloj del celular o la tableta estaba más de 5 minutos desfasado al enviarla: revise su hora), no_photo (la foto era opcional y no la tomó). */
+	flags: ("no_location" | "far" | "imprecise" | "remote" | "new_device" | "offline" | "code_time" | "clock_skew" | "no_photo")[];
 	/** Por qué se agregó, en una corrección o desde la API (el empleado lo ve); null si la hizo él. */
 	reason: string | null;
 	/** Quién la agregó, en una corrección; null si la hizo él. */
@@ -746,6 +746,12 @@ export interface AttendanceMark {
 	voided_by: string | null;
 	/** Cuándo se quitó, o null. */
 	voided_at: string | null;
+	/** true si tiene una foto tomada al checar que aún se guarda (se ve en la app; la API no la entrega). */
+	photo: boolean;
+	/** Cuándo se tomó su foto (queda aunque la foto ya se haya borrado), o null. */
+	photo_taken_at: string | null;
+	/** El checador aprobado (akc_…) en el que se hizo, o null. */
+	kiosk: string | null;
 }
 
 /** La asistencia de un periodo, por empleado: horas contra su horario, faltas, retardos y horas extra dobles y triples por semana, como Nómina › Asistencia › Registro. */
@@ -770,6 +776,10 @@ export interface AttendanceReport {
 	weekly_hours: number | null;
 	/** Desde cuándo un día da horas extra: agreed, al pasar el horario acordado de cada quien (LFT art. 58); law, al pasar la jornada de la ley para su turno (art. 61). */
 	daily_jornada: "agreed" | "law";
+	/** Cuántos retardos suman una falta, o null si la regla está apagada. */
+	lates_per_absence: number | null;
+	/** Dónde se cuentan los retardos que suman una falta: period (el periodo pedido) o month (el mes de calendario, con sus días antes del periodo). */
+	lates_scope: "period" | "month";
 	/** Cada empleado del emisor en el periodo. */
 	employees: {
 		/** El empleado (emp_…). */
@@ -788,12 +798,29 @@ export interface AttendanceReport {
 		absences: number;
 		/** Días con nota de incapacidad. */
 		disability_days: number;
+		/** Esos días por tipo de incapacidad del IMSS (01 a 04); los que no tienen tipo no aparecen. */
+		disability_by_type: {
+			/** Días de riesgo de trabajo. */
+			"01"?: number;
+			/** Días de enfermedad general. */
+			"02"?: number;
+			/** Días de maternidad. */
+			"03"?: number;
+			/** Días de licencia por cuidados médicos de hijos con cáncer. */
+			"04"?: number;
+		};
 		/** Días con nota de vacaciones. */
 		vacation_days: number;
 		/** Cuántos días llegó tarde. */
 		late_count: number;
 		/** Minutos de retardo en total. */
 		late_minutes: number;
+		/** Faltas por retardos: las que suman sus retardos con «Retardos que suman una falta» (lates_per_absence). Aparte de absences; la nómina las sugiere marcadas como de retardos. */
+		lates_absences: number;
+		/** Cuántos días salió antes de su hora (salida anticipada). */
+		early_leave_count: number;
+		/** Minutos de salida anticipada en total. Se muestran; la nómina no los descuenta. */
+		early_leave_minutes: number;
 		/** Días con una marca sin su pareja (sin salida). */
 		incomplete_days: number;
 		/** Marcas con una nota para revisar (flags). */
@@ -806,14 +833,18 @@ export interface AttendanceReport {
 		overtime_minutes: number;
 		/** De las dobles y triples, los minutos de su horario que pasan de la jornada ordinaria de la semana (ordinary_week_hours, LFT art. 59): un horario de 48 horas en 2027 da 2 horas extra cada semana. */
 		week_excess_minutes: number;
+		/** Horas de guardia (24×24, 24×48) que pasan de la jornada ordinaria de la semana: un aviso, que se paga como horas extra solo con guardia_overtime. */
+		guardia_excess_minutes: number;
 		/** Minutos de más que nadie autorizó: quedan en el registro y no cuentan para la nómina. */
 		unapproved_overtime_minutes: number;
 		/** Minutos de más que la empresa rechazó: quedan en el registro, no cuentan para la nómina y ya no están por autorizar. */
 		rejected_overtime_minutes: number;
-		/** Días de descanso en que trabajó. */
+		/** Días de descanso en que trabajó, uno por semana como máximo (LFT art. 69): salario doble cada uno (art. 73). */
 		rest_days_worked: number;
-		/** Días festivos en que trabajó. */
+		/** Días festivos en que trabajó: salario doble cada uno (art. 75). Un festivo que cae en su descanso cuenta aquí, una vez. */
 		holidays_worked: number;
+		/** Domingos en que trabajó: su prima dominical (LFT art. 71). */
+		sundays_worked: number;
 		/** Semanas que el empleado confirmó en su enlace. */
 		weeks_confirmed: number;
 		/** Las semanas con las que el empleado no está de acuerdo. */
@@ -855,6 +886,10 @@ export interface AttendanceReport {
 			worked_minutes: number;
 			/** Minutos de retardo, pasada la tolerancia. */
 			late_minutes: number;
+			/** Minutos de salida anticipada: antes de la hora de salida, pasada la tolerancia de salida anticipada. Se muestran; la nómina no los descuenta. */
+			early_leave_minutes: number;
+			/** Las marcas (atm_…) que cuentan a otra hora que la marcada, por el redondeo o porque llegar antes no cuenta como horas extra: marca → HH:MM que cuenta. La marca no cambia. */
+			counted: Record<string, string>;
 			/** Minutos de más ese día (horas extra). */
 			overtime_minutes: number;
 			/** De esos, los que cuentan para la nómina: con overtime_policy approval, hasta lo autorizado ese día; con all, todos; con none, ninguno. */
@@ -863,10 +898,18 @@ export interface AttendanceReport {
 			rejected_overtime_minutes: number;
 			/** Minutos de su horario de ese día que pasan de la jornada ordinaria de la semana (ordinary_week_hours, LFT art. 59): son horas extra por ley aunque estén en su horario, y cuentan para la nómina. */
 			week_excess_minutes: number;
+			/** De una guardia (24×24, 24×48), los minutos que pasan de la jornada ordinaria de la semana. Un aviso: cuentan como horas extra (y en week_excess_minutes) solo con guardia_overtime. */
+			guardia_excess_minutes: number;
 			/** La nota del día que puso la empresa, o null. */
 			note: "vacaciones" | "incapacidad" | "permiso_con_goce" | "permiso_sin_goce" | "descanso" | "festivo" | "falta" | null;
+			/** Con nota incapacidad, su tipo del IMSS (c_TipoIncapacidad): 01 riesgo de trabajo, 02 enfermedad general, 03 maternidad, 04 licencia por cuidados médicos de hijos con cáncer; o null. */
+			disability_type: "01" | "02" | "03" | "04" | null;
+			/** Con nota incapacidad, el folio del certificado del IMSS (2 letras y 6 números), o null. */
+			disability_folio: string | null;
 			/** El nombre del día festivo, o null. */
 			holiday: string | null;
+			/** descanso: trabajó su día de descanso de la semana (LFT art. 73); festivo: trabajó un día de descanso obligatorio (art. 75). Se pagan con salario doble y no son horas extra, salvo lo que pase de su jornada. null en un día normal. */
+			worked_on: "descanso" | "festivo" | null;
 		}[] | null;
 		/** Sus marcas, también las quitadas, solo cuando se pide un employee; si no, null. */
 		marks: AttendanceMark[] | null;
@@ -914,6 +957,8 @@ export interface AttendanceShift {
 	break_minutes: number;
 	/** true: el descanso cuenta como jornada (LFT art. 64). */
 	break_paid: boolean;
+	/** true: guardia de más de 12 horas (24×24, 24×48), pactada como jornada continua (LFT art. 59): sus horas son la jornada del día y lo que pase son horas extra. */
+	long_shift: boolean;
 	/** Minutos de jornada del turno. */
 	minutes: number;
 	/** La jornada por ley (LFT art. 60): diurna (entre 6:00 y 20:00), nocturna (entre 20:00 y 6:00) o mixta (con menos de 3 h 30 min de noche; con más es nocturna). Su máximo es de 8 h, 7 h y 7 h 30 min (art. 61). */
@@ -1061,6 +1106,48 @@ export interface AttendanceSettings {
 	daily_jornada: "agreed" | "law";
 	/** Horas que se acepta una marca sin conexión. */
 	offline_hours: number;
+	/** Cómo se checa en la empresa: kiosk_qr, printed_qr, kiosk_pin, remote. */
+	methods: ("kiosk_qr" | "printed_qr" | "kiosk_pin" | "remote")[];
+	/** La ubicación al marcar por teléfono: off, flag (con nota si está lejos) o block (se rechaza fuera del radio). */
+	location_policy: "off" | "flag" | "block";
+	/** Foto al checar: off, optional o required. */
+	photo_policy: "off" | "optional" | "required";
+	/** Días que se guarda cada foto (7 a 365). */
+	photo_days: number;
+	/** Cuándo se aceptó el aviso de privacidad de las fotos, o null si aún no. */
+	photo_privacy_accepted_at: string | null;
+	/** true si el NIP, las marcas sin conexión y los códigos por adelantado solo funcionan en checadores aprobados. */
+	approved_kiosks_only: boolean;
+	/** true si el checador muestra el logo de la empresa. */
+	brand_logo: boolean;
+	/** El color del checador, o null: el de Fiscalisto. */
+	brand_color: "teal" | "blue" | "violet" | "amber" | "rose" | "slate" | null;
+	/** El mensaje de bienvenida del checador, o null. */
+	welcome_message: string | null;
+	/** Tolerancia de horas extra: minutos después de la salida antes de contarlas; null: la de retardo. */
+	overtime_tolerance_minutes: number | null;
+	/** Tolerancia de salida anticipada: minutos antes de la salida que no cuentan; null: la de retardo. */
+	early_leave_tolerance_minutes: number | null;
+	/** Redondeo de marcas: 0 (como se marcó), 5, 10 o 15 minutos. */
+	round_minutes: number;
+	/** Hacia dónde se redondea: nearest (al más cercano), company (a favor de la empresa: entrada hacia arriba, salida hacia abajo) o employee (a favor del empleado). Los retardos y las salidas anticipadas se miden con la marca como se hizo; el redondeo solo mueve el tiempo trabajado. Aviso: a favor de la empresa puede quitarle al trabajador tiempo que sí trabajó; consúltelo con su abogado laboral. */
+	round_mode: "nearest" | "company" | "employee";
+	/** true: llegar antes de la entrada cuenta como horas extra; false: el día cuenta desde la hora de entrada. */
+	early_arrival_overtime: boolean;
+	/** Bloque mínimo de horas extra: 0 (cada minuto), 15, 30 o 60. */
+	overtime_block_minutes: number;
+	/** Retardos que suman una falta (2 a 10), o null: apagado. */
+	lates_per_absence: number | null;
+	/** Dónde se cuentan esos retardos: period (el periodo de pago) o month (el mes). */
+	lates_scope: "period" | "month";
+	/** Horas para emparejar: cuánto espera una entrada a su salida (12 a 26; 26 para guardias de 24 horas). */
+	pair_hours: number;
+	/** Pagar como horas extra lo que pase de la semana legal en guardias (24×24, 24×48). false: solo un aviso (guardia_excess_minutes); true: horas extra dobles y triples. */
+	guardia_overtime: boolean;
+	/** true: los empleados pueden pedir correcciones desde su enlace. */
+	correction_requests: boolean;
+	/** Hasta cuántos días atrás pueden pedirlas (1 a 31). */
+	correction_days: number;
 }
 
 /** Un lugar donde se marca asistencia: una planta, una tienda, una obra. */
@@ -1083,10 +1170,52 @@ export interface AttendanceSite {
 	longitude: number | null;
 	/** Hasta cuántos metros se puede marcar. */
 	radius_m: number;
-	/** true si pide la ubicación al marcar por teléfono. */
+	/** true si pide la ubicación al marcar por teléfono (rules.location_policy no es off). */
 	ask_location: boolean;
-	/** true si su checador pide el PIN de cada persona. */
+	/** true si su checador acepta número y NIP (rules.methods tiene kiosk_pin). */
 	kiosk_pin: boolean;
+	/** Sus propias formas de checar, o null: las de la empresa. */
+	methods: ("kiosk_qr" | "printed_qr" | "kiosk_pin" | "remote")[] | null;
+	/** Su propia regla de ubicación, o null: la de la empresa. */
+	location_policy: "off" | "flag" | "block" | null;
+	/** Su propia foto al checar, o null: la de la empresa. */
+	photo_policy: "off" | "optional" | "required" | null;
+	/** Sus propias horas para marcas sin conexión, o null: las de la empresa. */
+	offline_hours: number | null;
+	/** Las reglas que aplican ahí: las suyas, si no las de la empresa. */
+	rules: {
+		/** Las formas de checar que aplican. */
+		methods: ("kiosk_qr" | "printed_qr" | "kiosk_pin" | "remote")[];
+		/** La regla de ubicación que aplica. */
+		location_policy: "off" | "flag" | "block";
+		/** La foto al checar que aplica. */
+		photo_policy: "off" | "optional" | "required";
+		/** Horas que se acepta una marca sin conexión. */
+		offline_hours: number;
+	};
+	/** Su propia tolerancia de retardo, o null: la de la empresa. */
+	tolerance_minutes: number | null;
+	/** Su propia tolerancia de horas extra, o null: la de la empresa. */
+	overtime_tolerance_minutes: number | null;
+	/** Su propia tolerancia de salida anticipada, o null: la de la empresa. */
+	early_leave_tolerance_minutes: number | null;
+	/** Su propio redondeo de marcas (0, 5, 10 o 15), o null: el de la empresa. */
+	round_minutes: number | null;
+	/** Su propia dirección del redondeo, o null: la de la empresa. */
+	round_mode: "nearest" | "company" | "employee" | null;
+	/** Las tolerancias y el redondeo que aplican ahí: los suyos, si no los de la empresa. */
+	calculation_rules: {
+		/** Tolerancia de retardo, en minutos. */
+		tolerance_minutes: number;
+		/** Tolerancia de horas extra: minutos después de la salida antes de contarlas. */
+		overtime_tolerance_minutes: number;
+		/** Tolerancia de salida anticipada: minutos antes de la salida que no cuentan. */
+		early_leave_tolerance_minutes: number;
+		/** Redondeo de marcas: 0, 5, 10 o 15 minutos. */
+		round_minutes: number;
+		/** Hacia dónde se redondea: nearest (al más cercano), company (a favor de la empresa: entrada hacia arriba, salida hacia abajo) o employee (a favor del empleado). */
+		round_mode: "nearest" | "company" | "employee";
+	};
 	/** El enlace de su checador (tableta), o null si no tiene. */
 	kiosk_url: string | null;
 	/** true si está archivado. */
@@ -1129,8 +1258,169 @@ export interface AttendancePerson {
 	rotation_start: string | null;
 	/** true si puede marcar fuera de su lugar (home office). */
 	remote_allowed: boolean;
+	/** Sus propias formas de checar, o null: las de su lugar. */
+	methods: ("kiosk_qr" | "printed_qr" | "kiosk_pin")[] | null;
+	/** Su propia foto al checar, o null: la de su lugar. */
+	photo_policy: "off" | "optional" | "required" | null;
+	/** Las reglas que le aplican en su lugar. */
+	rules: {
+		/** Las formas de checar que aplican. */
+		methods: ("kiosk_qr" | "printed_qr" | "kiosk_pin" | "remote")[];
+		/** La regla de ubicación que aplica. */
+		location_policy: "off" | "flag" | "block";
+		/** La foto al checar que aplica. */
+		photo_policy: "off" | "optional" | "required";
+		/** Horas que se acepta una marca sin conexión. */
+		offline_hours: number;
+		/** true si puede marcar fuera de su lugar (su lugar lo permite y él también). */
+		remote: boolean;
+	};
 	/** true si ya tiene su enlace para marcar. */
 	has_link: boolean;
+}
+
+/** Una tableta que pidió ser el checador de un lugar (Reloj checador › Checadores): espera con un código hasta que se aprueba, y se puede dar de baja. */
+export interface AttendanceKiosk {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Siempre attendance_kiosk. */
+	object: "attendance_kiosk";
+	/** Su lugar (ast_…). */
+	site: string;
+	/** El nombre de su lugar. */
+	place: string | null;
+	/** Su nombre, o null si aún espera aprobación. */
+	name: string | null;
+	/** pending (espera aprobación con code), approved (funciona) o revoked (dado de baja). */
+	status: "pending" | "approved" | "revoked";
+	/** Los seis números que muestra mientras espera (duran 30 minutos), o null. */
+	code: string | null;
+	/** El navegador de la tableta, o null. */
+	user_agent: string | null;
+	/** Cuándo pidió ser checador. */
+	requested_at: string;
+	/** Cuándo se aprobó, o null. */
+	approved_at: string | null;
+	/** Quién lo aprobó, o null. */
+	approved_by: string | null;
+	/** Cuándo se dio de baja, o null. */
+	revoked_at: string | null;
+	/** La última vez que se usó, o null. */
+	last_seen_at: string | null;
+}
+
+/** Una marca que el Reloj checador rechazó por sus reglas (Reloj checador › Marcas rechazadas): no cuenta, queda para revisar. */
+export interface AttendanceRefusal {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Siempre attendance_refusal. */
+	object: "attendance_refusal";
+	/** Quién quiso marcar (emp_…), o null si no se supo. */
+	employee: string | null;
+	/** Su nombre, o null. */
+	name: string | null;
+	/** Cuándo quiso marcar (UTC). */
+	at: string;
+	/** El día, AAAA-MM-DD en la hora del lugar. */
+	date: string;
+	/** La hora en el lugar, HH:MM. */
+	time: string;
+	/** El lugar (ast_…), o null. */
+	site: string | null;
+	/** El nombre del lugar, o null. */
+	place: string | null;
+	/** El checador aprobado (akc_…), o null. */
+	kiosk: string | null;
+	/** Cómo quiso marcar. */
+	method: "kiosk_qr" | "kiosk_pin" | "printed_qr" | "remote" | "manual" | "api";
+	/** Por qué se rechazó: method (esa forma de checar no está permitida), far (fuera del radio), no_location (sin ubicación), photo (sin foto) o kiosk (checador no aprobado). */
+	reason: "method" | "far" | "no_location" | "photo" | "kiosk";
+	/** Lo que vio la persona. */
+	message: string;
+	/** A cuántos metros del lugar estaba, o null. */
+	distance_m: number | null;
+	/** La precisión de su ubicación en metros, o null. */
+	accuracy_m: number | null;
+}
+
+/** Una entrada del historial de cambios de Asistencia: quién cambió qué, cuándo y por qué. Nadie la puede cambiar ni borrar. */
+export interface AttendanceChange {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Siempre attendance_change. */
+	object: "attendance_change";
+	/** Cuándo se hizo el cambio (UTC). */
+	at: string;
+	/** El empleado al que toca (emp_…), o null si es una regla de la empresa. */
+	employee: string | null;
+	/** Su nombre, o null. */
+	name: string | null;
+	/** El día que toca, AAAA-MM-DD, o null. */
+	date: string | null;
+	/** El tipo de cambio: marks, days (notas de día), overtime, requests (correcciones pedidas), weeks (semanas confirmadas), rules o kiosks. */
+	kind: "marks" | "days" | "overtime" | "requests" | "weeks" | "rules" | "kiosks";
+	/** Qué cambió. */
+	entity: "mark" | "day" | "overtime" | "settings" | "site" | "person" | "kiosk" | "week" | "request" | "shift";
+	/** Qué se hizo (add, void, restore, set, clear, approve, reject, update…). */
+	action: string;
+	/** El cambio en una frase, como en la app. */
+	text: string;
+	/** Cómo estaba, o null. */
+	before: Record<string, unknown> | null;
+	/** Cómo quedó, o null. */
+	after: Record<string, unknown> | null;
+	/** Por qué, o null. */
+	reason: string | null;
+	/** Quién lo hizo (su nombre, o API), o null. */
+	by: string | null;
+	/** Desde dónde: app, api, employee (desde su enlace) o system (automático). */
+	source: "app" | "api" | "employee" | "system";
+}
+
+/** Una corrección que un empleado pidió desde su enlace (Asistencia › Registro › Correcciones pedidas): espera a que se apruebe o se rechace. */
+export interface AttendanceRequest {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Siempre attendance_request. */
+	object: "attendance_request";
+	/** Quién la pidió (emp_…). */
+	employee: string;
+	/** Su nombre, o null. */
+	name: string | null;
+	/** El día de la marca, AAAA-MM-DD. */
+	date: string;
+	/** in: entrada; out: salida. */
+	kind: "in" | "out";
+	/** La hora pedida (UTC). */
+	at: string;
+	/** La hora pedida en el lugar, HH:MM. */
+	time: string;
+	/** forgot (olvidó marcar), wrong (marcó mal: cambia mark) o elsewhere (trabajó en otro lugar). */
+	type: "forgot" | "wrong" | "elsewhere";
+	/** La marca que está mal (atm_…), con type wrong. */
+	mark: string | null;
+	/** Por qué la pide, en sus palabras. */
+	reason: string;
+	/** pending (espera respuesta), approved o rejected. */
+	status: "pending" | "approved" | "rejected";
+	/** Cuándo la pidió. */
+	created_at: string;
+	/** Cuándo se resolvió, o null. */
+	resolved_at: string | null;
+	/** Quién la resolvió, o null. */
+	resolved_by: string | null;
+	/** El comentario al resolverla (el empleado lo ve), o null. */
+	comment: string | null;
+	/** La marca que se hizo al aprobarla (atm_…), o null. */
+	result_mark: string | null;
 }
 
 /** Un traspaso de existencias de un almacén a otro del mismo emisor: sale al mandarlo y entra al recibirlo, al costo con que salió. */
@@ -2613,6 +2903,8 @@ export interface ExtraordinaryPayrollReceiptPreview {
 	calculation: "extraordinary";
 	/** Mándelo en POST /v1/payroll_receipts/extraordinary para timbrar exactamente este recibo: si al timbrar se calcula otro, contesta 409 payroll_calculation_changed sin timbrar. */
 	confirmation_token: string;
+	/** true si se calculó con un end_date supuesto (simulación): el empleado no se dio de baja y este cálculo no se puede timbrar. */
+	simulation: boolean;
 	/** El empleado (emp_…). */
 	employee: string;
 	/** Qué paga: aguinaldo, ptu o finiquito. */
@@ -14948,6 +15240,50 @@ export interface AttendanceSiteList {
 	url: string;
 }
 
+export interface AttendanceKioskList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: AttendanceKiosk[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface AttendanceRefusalList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: AttendanceRefusal[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface AttendanceChangeList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: AttendanceChange[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface AttendanceRequestList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: AttendanceRequest[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
 export interface ExpensePersonList {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "list";
@@ -19877,6 +20213,8 @@ export interface PreviewExtraordinaryPayrollReceiptParams {
 	send_email?: boolean;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string>;
+	/** finiquito: un último día trabajado supuesto, para simular el finiquito o la liquidación sin dar de baja al empleado: no cambia su end_date, no deja movimiento de baja en el IMSS ni timbra (simulation: true). Con exit_reason compare renuncia y despido. payment_date puede ser ese mismo día; el confirmation_token de una simulación no sirve para timbrar: registre la baja (POST /v1/employees/{id} con end_date y exit_reason) y calcúlelo de nuevo. Solo días del año cuyas tablas ya se cargaron. */
+	end_date?: string;
 }
 
 export interface CreatePayrollBatchParams {
@@ -22500,7 +22838,7 @@ export interface GetAttendanceParams {
 	issuer?: string;
 	/** Primer día, AAAA-MM-DD. */
 	from: string;
-	/** Último día, AAAA-MM-DD (hasta 92 días después de from). */
+	/** Último día, AAAA-MM-DD (hasta 366 días después de from). */
 	to: string;
 	/** Solo este empleado (emp_…), con sus días y marcas. */
 	employee?: string;
@@ -22563,6 +22901,8 @@ export interface CreateAttendanceShiftParams {
 	break_paid?: boolean;
 	/** Su color en el calendario. Por omisión teal. */
 	color?: "teal" | "blue" | "violet" | "amber" | "rose" | "slate";
+	/** true: guardia de más de 12 horas (24×24, 24×48), de un tramo y hasta 24 horas (08:00 a 08:00), pactada como jornada continua (LFT art. 59). Sus horas son la jornada del día; lo que pase son horas extra. Por omisión false. */
+	long_shift?: boolean;
 }
 
 export interface UpdateAttendanceShiftParams {
@@ -22581,6 +22921,8 @@ export interface UpdateAttendanceShiftParams {
 	break_paid?: boolean;
 	/** Su color en el calendario. Por omisión teal. */
 	color?: "teal" | "blue" | "violet" | "amber" | "rose" | "slate";
+	/** true: guardia de más de 12 horas (24×24, 24×48), de un tramo y hasta 24 horas (08:00 a 08:00), pactada como jornada continua (LFT art. 59). Sus horas son la jornada del día; lo que pase son horas extra. Por omisión false. */
+	long_shift?: boolean;
 	/** true lo archiva: ya no se puede poner en días ni roles nuevos; los días que ya lo tienen lo conservan. */
 	archived?: boolean;
 }
@@ -22654,6 +22996,48 @@ export interface UpdateAttendanceSettingsParams {
 	daily_jornada?: "agreed" | "law";
 	/** Horas que se acepta una marca guardada sin conexión en el teléfono (0: ninguna). */
 	offline_hours?: number;
+	/** Cómo se checa: kiosk_qr (el código del checador), printed_qr (el QR impreso), kiosk_pin (número y NIP en el checador), remote (desde su celular fuera del lugar, si la persona puede marcar fuera). Al menos una. Un lugar o una persona pueden tener las suyas. */
+	methods?: ("kiosk_qr" | "printed_qr" | "kiosk_pin" | "remote")[];
+	/** La ubicación al marcar por teléfono: off (no se pide), flag (se pide y la marca queda con nota si está lejos) o block (se rechaza fuera del radio del lugar). */
+	location_policy?: "off" | "flag" | "block";
+	/** Foto al checar: off, optional (se pide, puede omitirse y la marca queda con nota) o required (sin foto se rechaza). Para pedirla, antes photo_privacy_ack: true. */
+	photo_policy?: "off" | "optional" | "required";
+	/** Días que se guarda cada foto antes de borrarse (7 a 365). Por omisión 90. */
+	photo_days?: number;
+	/** true acepta el aviso de privacidad de las fotos (la foto de la cara es un dato personal, LFPDPPP): se necesita una vez antes de que photo_policy sea optional o required. Queda la fecha en photo_privacy_accepted_at. */
+	photo_privacy_ack?: boolean;
+	/** true: el NIP, las marcas sin conexión y los códigos por adelantado solo funcionan en tabletas aprobadas como checador. */
+	approved_kiosks_only?: boolean;
+	/** true: el checador y el enlace de cada persona muestran el logo de la empresa. */
+	brand_logo?: boolean;
+	/** El color del checador y del enlace: teal, blue, violet, amber, rose o slate; null el de Fiscalisto. */
+	brand_color?: "teal" | "blue" | "violet" | "amber" | "rose" | "slate" | null;
+	/** Un mensaje de bienvenida en el checador (hasta 140 caracteres), o null. */
+	welcome_message?: string | null;
+	/** Tolerancia de horas extra: minutos después de la salida antes de contar horas extra (0 a 60); null: la misma que tolerance_minutes. */
+	overtime_tolerance_minutes?: number | null;
+	/** Tolerancia de salida anticipada: minutos antes de la salida que no cuentan como salida anticipada (0 a 60); null: la misma que tolerance_minutes. */
+	early_leave_tolerance_minutes?: number | null;
+	/** Redondeo de marcas: 0 (como se marcó), 5, 10 o 15 minutos. La marca no cambia; cuenta redondeada. */
+	round_minutes?: number;
+	/** Hacia dónde se redondea: nearest (al más cercano), company (a favor de la empresa: entrada hacia arriba, salida hacia abajo) o employee (a favor del empleado: entrada hacia abajo, salida hacia arriba). Los retardos y las salidas anticipadas se miden con la marca como se hizo; el redondeo solo mueve el tiempo trabajado. Aviso: redondear a favor de la empresa puede quitarle al trabajador tiempo que sí trabajó; consúltelo con su abogado laboral. */
+	round_mode?: "nearest" | "company" | "employee";
+	/** true (por omisión): llegar antes de la entrada cuenta como horas extra; false: el día cuenta desde la hora de entrada. */
+	early_arrival_overtime?: boolean;
+	/** Bloque mínimo de horas extra: 0 (cada minuto), 15, 30 o 60. Las horas extra cuentan solo en bloques completos. */
+	overtime_block_minutes?: number;
+	/** Retardos que suman una falta (2 a 10), o null para apagarlo. La LFT no lo prevé por sí sola: debe estar en el reglamento interior de trabajo (art. 423). */
+	lates_per_absence?: number | null;
+	/** Dónde se cuentan esos retardos: period (el periodo de pago) o month (el mes de calendario). */
+	lates_scope?: "period" | "month";
+	/** Horas para emparejar: cuánto espera una entrada a su salida (12 a 26; por omisión 16). Ponga 26 para guardias de 24 horas. */
+	pair_hours?: number;
+	/** Pagar como horas extra lo que pase de la semana legal en guardias (24×24, 24×48). false (por omisión): las horas de guardia cuentan en la semana y lo que pase de la jornada semanal sale como aviso (guardia_excess_minutes), sin pagarse como horas extra; true: se pagan como horas extra (dobles y luego triples, con los mismos topes). La ley no lo resuelve: consúltelo con su abogado laboral. */
+	guardia_overtime?: boolean;
+	/** true: cada empleado puede pedir desde su enlace una corrección (una marca que olvidó o que hizo mal), con su motivo; se aprueba o se rechaza con /v1/attendance/requests. Por omisión true en empresas nuevas (al agregar su primer lugar) y false en las que ya usaban Asistencia. */
+	correction_requests?: boolean;
+	/** Hasta cuántos días atrás puede pedirla (1 a 31). Por omisión 7. */
+	correction_days?: number;
 }
 
 /** Los parámetros de GET /v1/attendance/sites. */
@@ -22677,10 +23061,28 @@ export interface CreateAttendanceSiteParams {
 	longitude?: number | null;
 	/** Hasta cuántos metros de ahí se puede marcar (30 a 5,000). Por omisión 150. */
 	radius_m?: number;
-	/** true (por omisión): pide la ubicación al marcar por teléfono. */
+	/** false: no pide la ubicación al marcar por teléfono (location_policy off en este lugar); true la vuelve a pedir. Mejor use location_policy. */
 	ask_location?: boolean;
-	/** true (por omisión): el checador del lugar pide el PIN de cada persona. */
+	/** false quita el NIP de las formas de checar de este lugar; true lo agrega. Mejor use methods. */
 	kiosk_pin?: boolean;
+	/** Sus propias formas de checar (kiosk_qr, printed_qr, kiosk_pin, remote); null: las de la empresa. */
+	methods?: ("kiosk_qr" | "printed_qr" | "kiosk_pin" | "remote")[] | null;
+	/** Su propia regla de ubicación (off, flag, block); null: la de la empresa. */
+	location_policy?: "off" | "flag" | "block" | null;
+	/** Su propia foto al checar (off, optional, required); null: la de la empresa. Pedir foto necesita el aviso de privacidad aceptado. */
+	photo_policy?: "off" | "optional" | "required" | null;
+	/** Sus propias horas para aceptar una marca sin conexión (0 a 168); null: las de la empresa. */
+	offline_hours?: number | null;
+	/** Su propia tolerancia de retardo (0 a 60); null: la de la empresa. */
+	tolerance_minutes?: number | null;
+	/** Su propia tolerancia de horas extra (0 a 60); null: la de la empresa. */
+	overtime_tolerance_minutes?: number | null;
+	/** Su propia tolerancia de salida anticipada (0 a 60); null: la de la empresa. */
+	early_leave_tolerance_minutes?: number | null;
+	/** Su propio redondeo de marcas (0, 5, 10 o 15); null: el de la empresa. */
+	round_minutes?: number | null;
+	/** Su propia dirección del redondeo (nearest, company, employee); null: la de la empresa. Aviso: redondear a favor de la empresa (company) puede quitarle al trabajador tiempo que sí trabajó; consúltelo con su abogado laboral. */
+	round_mode?: "nearest" | "company" | "employee" | null;
 }
 
 export interface UpdateAttendanceSiteParams {
@@ -22696,10 +23098,28 @@ export interface UpdateAttendanceSiteParams {
 	longitude?: number | null;
 	/** Hasta cuántos metros de ahí se puede marcar (30 a 5,000). Por omisión 150. */
 	radius_m?: number;
-	/** true (por omisión): pide la ubicación al marcar por teléfono. */
+	/** false: no pide la ubicación al marcar por teléfono (location_policy off en este lugar); true la vuelve a pedir. Mejor use location_policy. */
 	ask_location?: boolean;
-	/** true (por omisión): el checador del lugar pide el PIN de cada persona. */
+	/** false quita el NIP de las formas de checar de este lugar; true lo agrega. Mejor use methods. */
 	kiosk_pin?: boolean;
+	/** Sus propias formas de checar (kiosk_qr, printed_qr, kiosk_pin, remote); null: las de la empresa. */
+	methods?: ("kiosk_qr" | "printed_qr" | "kiosk_pin" | "remote")[] | null;
+	/** Su propia regla de ubicación (off, flag, block); null: la de la empresa. */
+	location_policy?: "off" | "flag" | "block" | null;
+	/** Su propia foto al checar (off, optional, required); null: la de la empresa. Pedir foto necesita el aviso de privacidad aceptado. */
+	photo_policy?: "off" | "optional" | "required" | null;
+	/** Sus propias horas para aceptar una marca sin conexión (0 a 168); null: las de la empresa. */
+	offline_hours?: number | null;
+	/** Su propia tolerancia de retardo (0 a 60); null: la de la empresa. */
+	tolerance_minutes?: number | null;
+	/** Su propia tolerancia de horas extra (0 a 60); null: la de la empresa. */
+	overtime_tolerance_minutes?: number | null;
+	/** Su propia tolerancia de salida anticipada (0 a 60); null: la de la empresa. */
+	early_leave_tolerance_minutes?: number | null;
+	/** Su propio redondeo de marcas (0, 5, 10 o 15); null: el de la empresa. */
+	round_minutes?: number | null;
+	/** Su propia dirección del redondeo (nearest, company, employee); null: la de la empresa. Aviso: redondear a favor de la empresa (company) puede quitarle al trabajador tiempo que sí trabajó; consúltelo con su abogado laboral. */
+	round_mode?: "nearest" | "company" | "employee" | null;
 	/** true lo archiva (su checador deja de funcionar); false lo regresa. */
 	archived?: boolean;
 }
@@ -22734,6 +23154,97 @@ export interface UpdateAttendancePersonParams {
 	} | null;
 	/** true: puede marcar fuera de su lugar (home office), con su ubicación. */
 	remote_allowed?: boolean;
+	/** Sus propias formas de checar (kiosk_qr, printed_qr, kiosk_pin); null: las de su lugar. Marcar fuera sigue a remote_allowed. */
+	methods?: ("kiosk_qr" | "printed_qr" | "kiosk_pin")[] | null;
+	/** Su propia foto al checar (off, optional, required); null: la de su lugar. Pedir foto necesita el aviso de privacidad aceptado. */
+	photo_policy?: "off" | "optional" | "required" | null;
+}
+
+/** Los parámetros de GET /v1/attendance/kiosks. */
+export interface ListAttendanceKiosksParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+export interface ApproveAttendanceKioskParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** Los seis números que muestra la tableta al abrir el checador del lugar (duran 30 minutos). */
+	code: string;
+	/** Su nombre: «Tableta de la entrada». Por omisión «Checador N de <lugar>». */
+	name?: string;
+}
+
+export interface UpdateAttendanceKioskParams {
+	/** Su nombre. */
+	name?: string;
+	/** true lo da de baja (o rechaza uno que espera): deja de funcionar al momento y hay que aprobarlo de nuevo. */
+	revoked?: true;
+}
+
+/** Los parámetros de GET /v1/attendance/refusals. */
+export interface ListAttendanceRefusalsParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** Desde cuándo, AAAA-MM-DD (hora de la Ciudad de México) o ISO 8601. Por omisión hace 30 días. */
+	from?: string;
+	/** Solo las de este empleado (emp_…). */
+	employee?: string;
+}
+
+/** Los parámetros de GET /v1/attendance/audit. */
+export interface ListAttendanceAuditParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** Solo los de este empleado (emp_…). */
+	employee?: string;
+	/** Solo un tipo: marks (marcas), days (notas de día), overtime (horas extra), requests (correcciones pedidas), weeks (semanas confirmadas), rules (reglas, lugares, personas y turnos) o kiosks (checadores). */
+	kind?: string;
+	/** Hechos desde este día, AAAA-MM-DD (hora de la Ciudad de México). */
+	from?: string;
+	/** Hechos hasta este día, AAAA-MM-DD. */
+	to?: string;
+	/** Que tocan días desde este, AAAA-MM-DD (el día de la marca o la nota). */
+	day_from?: string;
+	/** Que tocan días hasta este, AAAA-MM-DD. */
+	day_to?: string;
+}
+
+/** Los parámetros de GET /v1/attendance/requests. */
+export interface ListAttendanceRequestsParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** pending (por omisión), approved, rejected o all. */
+	status?: string;
+	/** Solo las de este empleado (emp_…). */
+	employee?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface ResolveAttendanceRequestParams {
+	/** approved: se hace la marca pedida (o se cambia la que estaba mal), con el motivo del empleado; rejected: no se hace, y el empleado ve comment en su enlace. */
+	status: "approved" | "rejected";
+	/** Por qué (obligatorio al rechazar; el empleado lo ve). */
+	comment?: string;
 }
 
 /** Los parámetros de GET /v1/attendance/calendar. */
@@ -30364,7 +30875,7 @@ export class PayrollReceiptsResource {
 	/**
 	 * Calcular un aguinaldo, PTU o finiquito sin timbrar
 	 *
-	 * El recibo extraordinario como se timbraría (lo que paga, su parte exenta, el ISR con los dos cálculos y el neto), sin timbrar ni usar timbres, con el confirmation_token que lo timbra tal cual.
+	 * El recibo extraordinario como se timbraría (lo que paga, su parte exenta, el ISR con los dos cálculos y el neto), sin timbrar ni usar timbres, con el confirmation_token que lo timbra tal cual. Con end_date simula el finiquito o la liquidación de un empleado sin baja registrada (cuánto costaría que se vaya): no lo da de baja, no deja movimiento en el IMSS y no se puede timbrar.
 	 *
 	 * POST /v1/payroll_receipts/extraordinary/preview
 	 * @see https://fiscalisto.com/docs/api/referencia/nomina/preview-extraordinary-payroll-receipt
@@ -32824,7 +33335,7 @@ export class AttendanceResource {
 	/**
 	 * Ver la asistencia de un periodo
 	 *
-	 * El registro de jornada del emisor (LFT art. 132) del periodo, por empleado: minutos trabajados contra su horario, faltas, retardos, días sin salida, marcas con notas y horas extra dobles y triples por semana. Con employee, también cada día y cada marca (con sus correcciones). Hasta 92 días a la vez.
+	 * El registro de jornada del emisor (LFT art. 132) del periodo, por empleado: minutos trabajados contra su horario, faltas, retardos, días sin salida, marcas con notas y horas extra dobles y triples por semana. Con employee, también cada día y cada marca (con sus correcciones). Hasta 366 días (un año) a la vez.
 	 *
 	 * GET /v1/attendance
 	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/get-attendance
@@ -32944,7 +33455,7 @@ export class AttendanceResource {
 	/**
 	 * Ver las reglas de asistencia
 	 *
-	 * Como Asistencia › Horario y reglas: la tolerancia, la jornada de la empresa, cómo llegan las horas extra a la nómina, los días festivos propios y cuánto se aceptan las marcas sin conexión.
+	 * Como Asistencia › Horario y reglas y Reloj checador: la tolerancia, la jornada de la empresa, cómo llegan las horas extra a la nómina, los días festivos propios, cuánto se aceptan las marcas sin conexión, cómo se checa (formas, ubicación, foto), si solo funcionan checadores aprobados y la apariencia del checador.
 	 *
 	 * GET /v1/attendance/settings
 	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/get-attendance-settings
@@ -32956,7 +33467,7 @@ export class AttendanceResource {
 	/**
 	 * Cambiar las reglas de asistencia
 	 *
-	 * Cambia solo lo que manda. Son de toda la empresa: una llave limitada a algunos emisores no las cambia (issuer_not_allowed). Un horario que la ley no permite: 400 attendance_invalid.
+	 * Cambia solo lo que manda. Son de toda la empresa: una llave limitada a algunos emisores no las cambia (issuer_not_allowed). Un horario que la ley no permite, o pedir foto sin aceptar antes el aviso de privacidad (photo_privacy_ack): 400 attendance_invalid.
 	 *
 	 * POST /v1/attendance/settings
 	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/update-attendance-settings
@@ -32992,7 +33503,7 @@ export class AttendanceResource {
 	/**
 	 * Actualizar un lugar de asistencia
 	 *
-	 * Cambia solo lo que manda; con archived: true lo archiva y su checador deja de funcionar.
+	 * Cambia solo lo que manda; con archived: true lo archiva y su checador deja de funcionar. Sus reglas (methods, location_policy, photo_policy, offline_hours) son suyas; null vuelve a las de la empresa.
 	 *
 	 * POST /v1/attendance/sites/{id}
 	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/update-attendance-site
@@ -33016,13 +33527,97 @@ export class AttendanceResource {
 	/**
 	 * Cambiar la asistencia de un empleado
 	 *
-	 * Su lugar, su horario propio (null: el de la empresa), su rol de turnos (desde un día) o home office; lo que no mande queda igual.
+	 * Su lugar, su horario propio (null: el de la empresa), su rol de turnos (desde un día), home office, sus formas de checar y su foto al checar (null: las de su lugar); lo que no mande queda igual.
 	 *
 	 * POST /v1/attendance/people/{id}
 	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/update-attendance-person
 	 */
 	updatePerson(id: string, params?: UpdateAttendancePersonParams, options?: RequestOptions): Promise<AttendancePerson> {
 		return this.#client.request({ method: "POST", path: `/v1/attendance/people/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar los checadores
+	 *
+	 * Las tabletas de Reloj checador › Checadores (akc_…): las aprobadas, las que esperan aprobación (con el código que muestran) y las dadas de baja. Todas en una página.
+	 *
+	 * GET /v1/attendance/kiosks
+	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/list-attendance-kiosks
+	 */
+	listKiosks(params?: ListAttendanceKiosksParams, options?: RequestOptions): Promise<AttendanceKioskList> {
+		return this.#client.request({ method: "GET", path: "/v1/attendance/kiosks", query: params }, options);
+	}
+
+	/**
+	 * Aprobar un checador
+	 *
+	 * Aprueba la tableta que muestra code al abrir el checador de un lugar (el código dura 30 minutos), con un nombre. Desde ahí acepta NIP y marcas sin conexión aunque «Solo checadores aprobados» esté activo.
+	 *
+	 * POST /v1/attendance/kiosks/approve
+	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/approve-attendance-kiosk
+	 */
+	approveKiosk(params: ApproveAttendanceKioskParams, options?: RequestOptions): Promise<AttendanceKiosk> {
+		return this.#client.request({ method: "POST", path: "/v1/attendance/kiosks/approve", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Cambiar o dar de baja un checador
+	 *
+	 * Le cambia el nombre, o con revoked: true lo da de baja (o rechaza uno que espera): deja de funcionar al momento y hay que aprobarlo de nuevo.
+	 *
+	 * POST /v1/attendance/kiosks/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/update-attendance-kiosk
+	 */
+	updateKiosk(id: string, params?: UpdateAttendanceKioskParams, options?: RequestOptions): Promise<AttendanceKiosk> {
+		return this.#client.request({ method: "POST", path: `/v1/attendance/kiosks/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar las marcas rechazadas
+	 *
+	 * Las marcas que el Reloj checador rechazó por sus reglas (forma de checar no permitida, fuera del radio, sin ubicación, sin foto, checador no aprobado), de la más nueva a la más vieja. Por omisión los últimos 30 días.
+	 *
+	 * GET /v1/attendance/refusals
+	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/list-attendance-refusals
+	 */
+	listRefusals(params?: ListAttendanceRefusalsParams, options?: RequestOptions): List<AttendanceRefusal> {
+		return this.#client.list({ path: "/v1/attendance/refusals", query: params }, options);
+	}
+
+	/**
+	 * Listar el historial de cambios
+	 *
+	 * Cada cambio al registro y a sus reglas, del más nuevo al más viejo: marcas agregadas, cambiadas, quitadas o restauradas, notas de día (vacaciones, incapacidades…), horas extra autorizadas o rechazadas, correcciones pedidas por el empleado, semanas confirmadas y cambios de reglas, lugares, turnos y checadores, con quién, cuándo y por qué. Solo se lee: nadie lo puede cambiar ni borrar.
+	 *
+	 * GET /v1/attendance/audit
+	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/list-attendance-audit
+	 */
+	listAudit(params?: ListAttendanceAuditParams, options?: RequestOptions): List<AttendanceChange> {
+		return this.#client.list({ path: "/v1/attendance/audit", query: params }, options);
+	}
+
+	/**
+	 * Listar las correcciones pedidas
+	 *
+	 * Las correcciones que los empleados pidieron desde su enlace (una marca que olvidaron o que hicieron mal, con su motivo), de la más nueva a la más vieja. Por omisión solo las que esperan respuesta.
+	 *
+	 * GET /v1/attendance/requests
+	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/list-attendance-requests
+	 */
+	listRequests(params?: ListAttendanceRequestsParams, options?: RequestOptions): List<AttendanceRequest> {
+		return this.#client.list({ path: "/v1/attendance/requests", query: params }, options);
+	}
+
+	/**
+	 * Aprobar o rechazar una corrección
+	 *
+	 * Aprobada, se hace la marca que pidió el empleado (o se cambia la que estaba mal, que queda tachada) con su motivo; rechazada, no se hace nada y el empleado ve comment en su enlace. Las dos quedan en el historial y le llega un aviso al empleado. Una corrección se resuelve una sola vez.
+	 *
+	 * POST /v1/attendance/requests/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/resolve-attendance-request
+	 */
+	resolveRequest(id: string, params: ResolveAttendanceRequestParams, options?: RequestOptions): Promise<AttendanceRequest> {
+		return this.#client.request({ method: "POST", path: `/v1/attendance/requests/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
 	}
 
 	/**
@@ -36540,7 +37135,7 @@ export class PosResource {
 	/**
 	 * Abrir un turno de caja
 	 *
-	 * Abre el turno de una caja con su fondo inicial, como «Abrir turno» en la caja. La llave cobra como la persona que la creó: necesita su permiso de Punto de venta y su RFC, y si esa persona es un cajero (Configurar caja › Cajeros y PIN), solo en sus cajas; una caja con PIN de cajero obligatorio solo la abre uno de sus cajeros. Queda marcado «vía API» en el corte.
+	 * Abre el turno de una caja con su fondo inicial, como «Abrir turno» en la caja. La llave cobra como la persona que la creó: necesita su permiso de Punto de venta y su RFC, y si esa persona es un cajero (Configurar caja › Cajeros y PIN), solo en sus cajas; una caja con PIN de cajero obligatorio solo la abre uno de sus cajeros. Su corte muestra quién lo abrió, marcado «vía API».
 	 *
 	 * POST /v1/pos/sessions
 	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/open-pos-session
@@ -36588,7 +37183,7 @@ export class PosResource {
 	/**
 	 * Cerrar un turno (corte de caja)
 	 *
-	 * Cierra el turno con el efectivo contado y guarda su Corte Z. Con corte ciego, quien no es supervisor no ve el efectivo esperado ni la diferencia. Avisa con el webhook pos.shift_closed.
+	 * Cierra el turno con el efectivo contado y guarda su Corte Z. El corte y el Historial de cortes muestran quién lo cerró, marcado «vía API». Con corte ciego, quien no es supervisor no ve el efectivo esperado ni la diferencia. Avisa con el webhook pos.shift_closed.
 	 *
 	 * POST /v1/pos/sessions/{id}/close
 	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/close-pos-session
