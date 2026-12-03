@@ -1142,7 +1142,7 @@ export interface AttendanceSettings {
 	lates_scope: "period" | "month";
 	/** Horas para emparejar: cuánto espera una entrada a su salida (12 a 26; 26 para guardias de 24 horas). */
 	pair_hours: number;
-	/** Pagar como horas extra lo que pase de la semana legal en guardias (24×24, 24×48). false: solo un aviso (guardia_excess_minutes); true: horas extra dobles y triples. */
+	/** Pagar como horas extra lo que pase de la semana legal en guardias (24×24, 24×48). true (por omisión): horas extra dobles y triples; false: solo un aviso (guardia_excess_minutes). */
 	guardia_overtime: boolean;
 	/** true: los empleados pueden pedir correcciones desde su enlace. */
 	correction_requests: boolean;
@@ -23032,9 +23032,9 @@ export interface UpdateAttendanceSettingsParams {
 	lates_scope?: "period" | "month";
 	/** Horas para emparejar: cuánto espera una entrada a su salida (12 a 26; por omisión 16). Ponga 26 para guardias de 24 horas. */
 	pair_hours?: number;
-	/** Pagar como horas extra lo que pase de la semana legal en guardias (24×24, 24×48). false (por omisión): las horas de guardia cuentan en la semana y lo que pase de la jornada semanal sale como aviso (guardia_excess_minutes), sin pagarse como horas extra; true: se pagan como horas extra (dobles y luego triples, con los mismos topes). La ley no lo resuelve: consúltelo con su abogado laboral. */
+	/** Pagar como horas extra lo que pase de la semana legal en guardias (24×24, 24×48). Las horas de guardia cuentan en la semana. true (por omisión): lo que pase de la jornada semanal se paga como horas extra (dobles y luego triples, con los mismos topes); los tribunales lo tratan como tiempo extra aunque el empleado haya aceptado la guardia. false: solo un aviso (guardia_excess_minutes). */
 	guardia_overtime?: boolean;
-	/** true: cada empleado puede pedir desde su enlace una corrección (una marca que olvidó o que hizo mal), con su motivo; se aprueba o se rechaza con /v1/attendance/requests. Por omisión true en empresas nuevas (al agregar su primer lugar) y false en las que ya usaban Asistencia. */
+	/** true: cada empleado puede pedir desde su enlace una corrección (una marca que olvidó o que hizo mal), con su motivo; se aprueba o se rechaza con /v1/attendance/requests. Por omisión true. */
 	correction_requests?: boolean;
 	/** Hasta cuántos días atrás puede pedirla (1 a 31). Por omisión 7. */
 	correction_days?: number;
