@@ -31,6 +31,14 @@ export const ErrorCode = {
 	ApiKeysPermissionRequired: "api_keys_permission_required",
 	/** No existe esa versión de la API (en Fiscalisto-Version o api_version). El mensaje dice cuáles hay; vea Versiones. */
 	ApiVersionInvalid: "api_version_invalid",
+	/** Timbrar la factura aprobada pide confirmar un aviso (posible duplicado, cliente en la lista 69-B…). warnings trae cada uno con su key: si está de acuerdo, repita la solicitud con esas claves en acknowledged. No se aprobó ni timbró nada. */
+	ApprovalNeedsConfirmation: "approval_needs_confirmation",
+	/** Esta llave no puede resolver el paso de aprobación que espera (una factura, una cancelación o una factura de proveedor): el paso nombra a personas que lo aprueban en la app, o ya aprobó otro paso y la empresa pide que cada paso lo apruebe alguien distinto. message dice cuál. */
+	ApprovalNotAllowed: "approval_not_allowed",
+	/** La solicitud de aprobación ya no espera: se aprobó, se rechazó, se retiró o el borrador cambió. GET /v1/approval_requests/{id} dice cómo quedó. */
+	ApprovalNotPending: "approval_not_pending",
+	/** La factura necesita la aprobación de un administrador (Equipo › Aprobaciones), así que no puede timbrarse sola: decídalo en la app o deje que se proponga (apply propose). */
+	ApprovalRequired: "approval_required",
 	/** El activo fijo ya se vendió o se dio de baja: deshaga esa baja con DELETE /v1/accounting/fixed_assets/{id}/disposal si fue un error. */
 	AssetAlreadyDisposed: "asset_already_disposed",
 	/** El activo llegó con su CFDI y no se borra: véndalo o dele de baja con POST /v1/accounting/fixed_assets/{id}/dispose. */
@@ -49,6 +57,8 @@ export const ErrorCode = {
 	BankTransactionInvalid: "bank_transaction_invalid",
 	/** Una factura del lote no pasa la revisión; param dice cuál (invoices.3.items.0.unit_price). Ninguna del lote se timbró. */
 	BatchInvalid: "batch_invalid",
+	/** El lote se está timbrando todavía, o no le quedan facturas fallidas ni borradores por timbrar. message dice cuál. */
+	BatchNotRetryable: "batch_not_retryable",
 	/** El cuerpo pasa de 10 MB. Divida el trabajo en varios lotes. */
 	BodyTooLarge: "body_too_large",
 	/** La sucursal ya facturó, así que no se borra: archívela con archived: true y sus facturas la siguen nombrando. */
@@ -57,8 +67,12 @@ export const ErrorCode = {
 	BrowserNotSupported: "browser_not_supported",
 	/** Mezcló las dos formas de emitir un recibo de nómina: POST /v1/payroll_receipts calcula el recibo con los datos del empleado (emp_…); POST /v1/payroll_receipts/external timbra los importes que calculó su sistema. Use el endpoint que corresponde. */
 	CalculationModeAmbiguous: "calculation_mode_ambiguous",
+	/** No se pudo responder la solicitud de cancelación: falta el CSD (o la e.firma, si otro PAC timbró el CFDI) del RFC receptor en Fiscalisto, el SAT no la tiene lista todavía o no aceptó la respuesta. message dice cuál y qué hacer. No se respondió nada. */
+	CancellationAnswerFailed: "cancellation_answer_failed",
 	/** El SAT no aceptó la solicitud de cancelación; message dice por qué. */
 	CancellationFailed: "cancellation_failed",
+	/** La solicitud de cancelación ya no espera respuesta: se respondió (aquí, en la app o en el portal del SAT), venció o el proveedor la retiró. GET /v1/cancellation_requests/{id} dice cómo quedó. */
+	CancellationRequestNotPending: "cancellation_request_not_pending",
 	/** El SAT todavía no registra el comprobante: tarda unos minutos después de timbrarlo (en pruebas, hasta 5). No se canceló ni costó nada: repita la misma solicitud después de Retry-After. */
 	CancellationTooEarly: "cancellation_too_early",
 	/** El catálogo del SAT no respondió (503). Reintente en unos segundos. */
@@ -67,6 +81,8 @@ export const ErrorCode = {
 	CertificateInvalid: "certificate_invalid",
 	/** Suba primero el CSD del emisor; después firme el contrato con su e.firma. */
 	CertificateRequired: "certificate_required",
+	/** La cobranza automática no se pudo guardar: los avisos, los correos de copia o respuesta o sus textos no son válidos. El mensaje dice cuál. */
+	CollectionInvalid: "collection_invalid",
 	/** No se pudo conectar con la API (connection_error). */
 	ConnectionFailed: "connection_failed",
 	/** El emisor ya tiene un centro de costo con ese nombre (sin importar mayúsculas). Si está archivado, restáurelo con archived: false. */
@@ -123,6 +139,26 @@ export const ErrorCode = {
 	IdempotencyKeyMissing: "idempotency_key_missing",
 	/** Esa Idempotency-Key ya se usó en las últimas 24 horas con otra solicitud (otra ruta u otro cuerpo). Use una nueva para cada operación distinta. */
 	IdempotencyKeyReused: "idempotency_key_reused",
+	/** El IDSE del IMSS rechazó la e.firma configurada (certificado vencido, revocado o sin permisos en el portal del IMSS). */
+	IdseAuthFailed: "idse_auth_failed",
+	/** Ya hay un envío, prueba o revisión usando esta conexión o la misma e.firma ante el IDSE (409). Espere un minuto y reintente. */
+	IdseBusy: "idse_busy",
+	/** No se puede cambiar o desconectar el IDSE mientras hay una operación en curso o envíos esperando confirmación del IMSS (409). */
+	IdseConflict: "idse_conflict",
+	/** No se pudo guardar o usar la conexión con el IDSE (falta la e.firma del emisor, el representante legal no es persona física o el certificado está vencido). El mensaje dice por qué. */
+	IdseConnectionError: "idse_connection_error",
+	/** El emisor no tiene una conexión configurada con el IDSE. Conéctelo primero con POST /v1/issuers/{id}/idse. */
+	IdseNotConnected: "idse_not_connected",
+	/** La conexión con el IDSE tiene send_enabled: false (solo lectura). Actívelo con POST /v1/issuers/{id}/idse para enviar movimientos. */
+	IdseSendDisabled: "idse_send_disabled",
+	/** La conexión con el IDSE se probó o revisó hace poco. Espere los segundos que indica Retry-After antes de repetir. */
+	IdseTooSoon: "idse_too_soon",
+	/** El portal IDSE del IMSS no contestó o cortó la sesión (502). Los timbres de movimientos que no llegaron a enviarse se devuelven al saldo. */
+	IdseUnavailable: "idse_unavailable",
+	/** Ese ajuste por INPC ya se decidió (aceptado o con el precio mantenido) o ya no está por decidir. Vea los abiertos en GET /v1/inpc_adjustments. */
+	InpcAdjustmentDecided: "inpc_adjustment_decided",
+	/** La actualización por INPC no se pudo guardar o aplicar: el mes, el INPC base, el tope y el mínimo, o el factor no son válidos, o falta el INPC (mande factor). El mensaje dice cuál. */
+	InpcInvalid: "inpc_invalid",
 	/** La cuenta no tiene timbres de producción: para timbrar, revisar RFC en las listas, consultar constancias, pedir descargas o traer declaraciones, opinión o buzón del SAT. Compre un paquete en Desarrolladores › Timbres y pagos. En pruebas nunca pasa. Para enterarse antes, escuche balance.low o active la recarga automática. */
 	InsufficientBalance: "insufficient_balance",
 	/** Algo falló de nuestro lado. Repita la solicitud con la misma Idempotency-Key: nunca se timbra dos veces. Si sigue, escríbanos con el request_id. */
@@ -143,10 +179,16 @@ export const ErrorCode = {
 	InvoiceNotCanceled: "invoice_not_canceled",
 	/** La factura ya está timbrada: no se edita con su cuerpo completo, no se borra (se cancela o se sustituye) y no hay nada que timbrar. */
 	InvoiceNotDraft: "invoice_not_draft",
+	/** Solo se duplica una factura de ingreso timbrada con sus conceptos: los complementos de pago, las notas de crédito y los recibos de nómina no. */
+	InvoiceNotDuplicable: "invoice_not_duplicable",
 	/** Solo una factura de ingreso PUE vigente se marca pagada o por cobrar; una PPD se paga con su complemento de pago (type P). */
 	InvoiceNotMarkable: "invoice_not_markable",
+	/** La factura no está en cola: solo se reintenta o descarta una que espera al PAC (GET /v1/stamp_queue). Una que ya se timbró o se descartó no vuelve a la cola. */
+	InvoiceNotQueued: "invoice_not_queued",
 	/** La acción es para facturas timbradas (enviar, cancelar, sustituir). */
 	InvoiceNotStamped: "invoice_not_stamped",
+	/** La factura no está timbrada y vigente (es un borrador, se canceló o el PAC la rechazó): no se comparte ni se sustituye. */
+	InvoiceNotValid: "invoice_not_valid",
 	/** El PAC o el SAT no la aceptaron. sat_code trae su código (CFDI40xxx), message qué corregir y doc_url su explicación en [Rechazos del SAT](/docs/api/rechazos-del-sat). La factura queda como rejected; no se usó ningún timbre. */
 	InvoiceRejected: "invoice_rejected",
 	/** La llave solo funciona desde algunas IP (Solo desde estas IP, en Desarrolladores › Llaves) y la solicitud llegó desde otra. El mensaje dice desde cuál. */
@@ -187,6 +229,18 @@ export const ErrorCode = {
 	MissingApiKey: "missing_api_key",
 	/** En el plan Gratis, la API ya hizo sus solicitudes de producción de los últimos 30 días: 10,000 más 500 por cada timbre que usó. Con un plan de paga son 100,000 más 500 por timbre, y al pasarlas la API solo va más despacio (10 solicitudes cada 10 segundos, rate_limit). Use webhooks en vez de consultar seguido; para más, escriba a soporte@fiscalisto.com. */
 	MonthlyAllowance: "monthly_allowance",
+	/** El movimiento del IMSS ya fue presentado y no puede enviarse de nuevo. */
+	MovementAlreadyReported: "movement_already_reported",
+	/** El movimiento ya pertenece a un envío al IDSE en curso; espere su lote o libere el envío si no llegó al IMSS. */
+	MovementAlreadySubmitted: "movement_already_submitted",
+	/** El movimiento tiene datos faltantes o inválidos que el IMSS rechazaría (NSS, CURP, salario o fecha). Corríjalo antes de enviarlo. */
+	MovementInvalid: "movement_invalid",
+	/** La serie o el folio no se pueden: la serie no cumple el patrón del SAT, el folio no es mayor que el último emitido en la serie, o la serie ya es la predeterminada de otro tipo. message dice cuál. */
+	NumberingInvalid: "numbering_invalid",
+	/** Las reglas o el cobro en línea no se pudieron guardar (un monto mínimo mayor que el máximo, una factura cancelada…). El mensaje dice qué. */
+	OnlinePaymentInvalid: "online_payment_invalid",
+	/** El organigrama no lo permite: el mensaje dice por qué (un jefe que le reporta a esa persona, un área dentro de sí misma, un nombre repetido). */
+	OrgChartInvalid: "org_chart_invalid",
 	/** Un campo tiene un valor que no se acepta (formato, catálogo del SAT, rango). param dice cuál y message cómo corregirlo. */
 	ParameterInvalid: "parameter_invalid",
 	/** Falta un campo obligatorio. param dice cuál. */
@@ -217,6 +271,8 @@ export const ErrorCode = {
 	PayrollReplacementInvalid: "payroll_replacement_invalid",
 	/** No se pudo dibujar el PDF de ese CFDI (su XML trae algo que el generador no lee). Descargue el XML: es el documento válido ante el SAT. */
 	PdfUnavailable: "pdf_unavailable",
+	/** Ese pendiente no se esconde: se resuelve (timbrarlo, decidirlo o contestarle al cliente). */
+	PendingItemNotDismissible: "pending_item_not_dismissible",
 	/** Ese mes de la contabilidad está cerrado: no se registra, corrige ni borra nada con fecha en él. Reábralo con POST /v1/accounting/closed_period si hay que corregirlo. */
 	PeriodClosed: "period_closed",
 	/** El ticket de compra no se puede guardar, corregir o pedir así (un archivo que no es foto ni PDF, un RFC o uso que no corresponde, una tienda que no factura con Fiscalisto, faltan datos fiscales del emisor…). El mensaje dice por qué. */
@@ -243,6 +299,8 @@ export const ErrorCode = {
 	RecurringPaused: "recurring_paused",
 	/** Ese emisor no presenta la declaración anual de persona moral del régimen general: es persona física, RESICO, no lucrativa o tiene otro régimen de ISR en Impuestos. */
 	RegimeNotApplicable: "regime_not_applicable",
+	/** Ese recordatorio ya no está pendiente para mandarse por WhatsApp: ya se mandó, le pagaron o cambió la ficha del cliente. Vuelva a leer GET /v1/collection_reminders. */
+	ReminderNotPending: "reminder_not_pending",
 	/** Otra solicitud con la misma Idempotency-Key sigue en proceso, otra solicitud está cambiando el mismo objeto (dos actualizaciones del mismo cliente a la vez esperan su turno hasta 15 segundos), u otro comprobante que se timbra a la vez no terminó en unos segundos (otro recibo de nómina del mismo empleado, otro pago de la misma factura) (409, con Retry-After). Repítala en un momento con la misma llave: contestará lo mismo. */
 	RequestInProgress: "request_in_progress",
 	/** No existe un objeto con ese id (o es de otro emisor o del otro modo). */

@@ -2,6 +2,643 @@
 
 import { type Client, Core, type List, type RequestOptions } from "./core.js";
 
+/** La cobranza automática de la empresa (Ajustes › Cobranza automática): cuándo y cómo les recuerda a sus clientes lo que deben. Vale para todos sus RFC. */
+export interface CollectionSettings {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "collection_settings";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Si manda los recordatorios cada mañana. */
+	enabled: boolean;
+	/** Días de crédito de la empresa (un cliente o su grupo pueden tener los suyos). */
+	credit_days: number;
+	/** Los avisos, en días desde el vencimiento (negativo antes, 0 el día). */
+	steps: number[];
+	/** Después del último aviso, cada cuántos días se repite; null: no se repite. */
+	repeat_days: number | null;
+	/** Cuántas veces como máximo se repite. */
+	repeat_times: number;
+	/** No se le escribe a quien debe menos de esto (pesos). */
+	min_balance: number;
+	/** Solo de lunes a viernes. */
+	business_days_only: boolean;
+	/** Si recuerda también las PUE por cobrar. */
+	include_pue: boolean;
+	/** Si las PUE nuevas empiezan por cobrar en lugar de pagadas. */
+	pue_unpaid_by_default: boolean;
+	/** Si adjunta el estado de cuenta en PDF. */
+	attach_statement: boolean;
+	/** Si pone el enlace a su portal. */
+	portal_link: boolean;
+	/** Si agradece cuando le pagan lo recordado. */
+	thank_you: boolean;
+	/** Solo WhatsApp: no sale ningún correo; se mandan a mano por WhatsApp. */
+	whatsapp_only: boolean;
+	/** Días mínimos entre dos correos al mismo cliente. */
+	min_days_between: number;
+	/** Solo facturas desde este día; null: todas. */
+	since: string | null;
+	/** A quién le llega copia de cada recordatorio. */
+	cc: string[];
+	/** A dónde llegan las respuestas; null: al correo de la empresa. */
+	reply_to: string | null;
+	/** El texto de cada mensaje. */
+	templates: {
+		/** Su propio asunto y texto, o null: el de Fiscalisto. */
+		before_due: {
+			/** El asunto del correo. */
+			subject: string;
+			/** El texto del correo. */
+			body: string;
+		} | null;
+		/** Su propio asunto y texto, o null: el de Fiscalisto. */
+		due_today: {
+			/** El asunto del correo. */
+			subject: string;
+			/** El texto del correo. */
+			body: string;
+		} | null;
+		/** Su propio asunto y texto, o null: el de Fiscalisto. */
+		overdue: {
+			/** El asunto del correo. */
+			subject: string;
+			/** El texto del correo. */
+			body: string;
+		} | null;
+		/** Su propio asunto y texto, o null: el de Fiscalisto. */
+		thank_you: {
+			/** El asunto del correo. */
+			subject: string;
+			/** El texto del correo. */
+			body: string;
+		} | null;
+	};
+	/** Cuándo se cambió por última vez; null: nunca. */
+	updated_at: string | null;
+}
+
+/** Un recordatorio de cobro a un cliente: el que le toca en los próximos días o uno que no salió, con por qué. */
+export interface CollectionReminder {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "collection_reminder";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** upcoming: le toca en los próximos 14 días; not_sent: le tocaba y no salió. */
+	status: "upcoming" | "not_sent";
+	/** El día en que sale (o en que tocaba), AAAA-MM-DD. */
+	date: string;
+	/** A quién. */
+	customer: {
+		/** Su id (cus_…), si está en sus clientes. */
+		id: string | null;
+		/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+		tax_id: string;
+		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
+		legal_name: string | null;
+	};
+	/** Qué mensaje: before_due antes de que venza, due_today el día que vence, overdue ya vencida, thank_you gracias por su pago. */
+	message: "before_due" | "due_today" | "overdue" | "thank_you";
+	/** A qué correos sale. */
+	emails: string[];
+	/** El WhatsApp al que se manda a mano (reason whatsapp); si no, null. */
+	whatsapp: string | null;
+	/** Lo que debe de las facturas que lista. */
+	amount_due: number;
+	/** El vencimiento más antiguo de las que lista. */
+	due_date: string | null;
+	/** Cuántos días va vencida la más antigua. */
+	days_late: number | null;
+	/** Cuántas facturas lista. */
+	invoice_count: number;
+	/** Las facturas que lista (vacía en not_sent). */
+	invoices: {
+		/** Folio fiscal que asigna el SAT (UUID del Timbre Fiscal Digital), en mayúsculas. */
+		uuid: string;
+		/** La serie de la factura, si tiene. */
+		series: string | null;
+		/** El folio de la factura, si tiene. */
+		folio: string | null;
+		/** Fecha de emisión (Fecha), hora de la Ciudad de México. */
+		date: string;
+		/** Total en la moneda del comprobante (Total). */
+		total: number | null;
+		/** Lo que falta por cobrar de esta factura. */
+		amount_due: number | null;
+		/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
+		currency: string;
+		/** Cuándo vence, AAAA-MM-DD. */
+		due_date: string;
+	}[];
+	/** Por qué no sale (o no salió): off no se le recuerda, paused en pausa, no_email sin correo, no_whatsapp sin WhatsApp (Solo WhatsApp), below_minimum debe menos del mínimo, recently se le escribió hace poco, whatsapp se le manda a mano por WhatsApp, no_mail el correo no estaba configurado, failed el envío falló. null: sale. */
+	reason: "off" | "paused" | "no_email" | "no_whatsapp" | "below_minimum" | "recently" | "whatsapp" | "no_mail" | "failed" | null;
+	/** En pausa hasta este día, o null. */
+	paused_until: string | null;
+}
+
+/** Un recordatorio para mandar por WhatsApp: Fiscalisto no lo envía; quedó registrado como enviado. */
+export interface CollectionWhatsapp {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "collection_whatsapp";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El RFC del cliente. */
+	customer: string;
+	/** Su WhatsApp, como se muestra. */
+	to: string;
+	/** El enlace de WhatsApp (wa.me) con el mensaje escrito, para mandarlo usted. */
+	url: string;
+}
+
+/** La cobranza de un cliente: si se le recuerda, si está en pausa y cómo puede pagar en línea. */
+export interface CustomerCollection {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "customer_collection";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El cliente (cus_…). */
+	customer: string;
+	/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+	tax_id: string;
+	/** auto: la cobranza automática le recuerda; off: nunca. */
+	reminders: "auto" | "off";
+	/** Sin recordatorios hasta este día, o null. */
+	paused_until: string | null;
+	/** Sus días de crédito; null: los de su grupo o los de la empresa. */
+	credit_days: number | null;
+	/** Su cobro en línea: auto las reglas del emisor, off solo SPEI, always todos los procesadores, stripe o mercadopago solo ese. */
+	online_payments: "auto" | "off" | "always" | "stripe" | "mercadopago";
+}
+
+/** Dónde, para qué facturas y con qué procesador aparece «Pagar en línea». */
+export interface OnlinePaymentRules {
+	/** Tarjeta con Stripe. */
+	stripe: {
+		/** Dónde aparece. */
+		channels: {
+			/** En el enlace de la factura y su PDF. */
+			invoice: boolean;
+			/** En el portal del cliente. */
+			portal: boolean;
+			/** En Punto de venta. */
+			pos: boolean;
+		};
+		/** Qué monedas. */
+		currencies: "all" | "MXN" | "USD";
+		/** Monto mínimo en pesos, o null. */
+		min_amount: number | null;
+		/** Monto máximo en pesos, o null. */
+		max_amount: number | null;
+	};
+	/** Mercado Pago. */
+	mercadopago: {
+		/** Dónde aparece. */
+		channels: {
+			/** En el enlace de la factura y su PDF. */
+			invoice: boolean;
+			/** En el portal del cliente. */
+			portal: boolean;
+			/** En Punto de venta. */
+			pos: boolean;
+		};
+		/** Monto mínimo en pesos, o null. */
+		min_amount: number | null;
+		/** Monto máximo en pesos, o null. */
+		max_amount: number | null;
+		/** Si se puede pagar en OXXO. */
+		allow_cash: boolean;
+		/** Si se puede pagar con transferencia. */
+		allow_transfer: boolean;
+		/** Hasta cuántos meses; null: los que ofrezca Mercado Pago. */
+		max_installments: number | null;
+	};
+	/** De qué método de pago. */
+	payment_method: "all" | "PPD" | "PUE";
+	/** all todas las series; include solo las de series; exclude todas menos esas. */
+	series_mode: "all" | "include" | "exclude";
+	/** Las series de series_mode. */
+	series: string[];
+	/** always desde que se emite; overdue solo ya vencida. */
+	timing: "always" | "overdue";
+	/** Con overdue: días vencida como mínimo. */
+	overdue_min_days: number;
+	/** El que se muestra primero. */
+	primary_provider: "stripe" | "mercadopago";
+	/** Si aplican los dos: ambos, o solo el principal. */
+	provider_display: "both" | "primary_only";
+	/** Si se pagan varias facturas juntas desde el portal. */
+	portal_multi_invoice: boolean;
+}
+
+/** Los cobros en línea del RFC de un emisor (Ajustes › Cobros en línea): sus procesadores y sus reglas. */
+export interface OnlinePaymentSettings {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "online_payment_settings";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Stripe (tarjeta). */
+	stripe: {
+		/** Si tiene su cuenta de Stripe conectada. */
+		connected: boolean;
+		/** Si cobra con Stripe. */
+		enabled: boolean;
+		/** Si Stripe ya le permite cobrar. */
+		charges_enabled: boolean;
+	};
+	/** Mercado Pago. */
+	mercadopago: {
+		/** Si tiene su cuenta de Mercado Pago conectada. */
+		connected: boolean;
+		/** Si cobra con Mercado Pago. */
+		enabled: boolean;
+	};
+	/** Si timbra solo el complemento de pago de lo cobrado en línea. */
+	auto_payment_complement: boolean;
+	/** Si el PDF trae «Pague en línea» con QR y enlace. */
+	pdf_pay_link: boolean;
+	rules: OnlinePaymentRules;
+}
+
+/** El cobro en línea de una factura y si ahora se puede pagar en línea. */
+export interface InvoiceOnlinePayment {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "invoice_online_payment";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** La factura (inv_…). */
+	invoice: string;
+	/** Lo que se eligió para esta factura. */
+	mode: "auto" | "allow" | "off" | "stripe" | "mercadopago";
+	/** Si ahora se puede pagar con Stripe. */
+	stripe: boolean;
+	/** Si ahora se puede pagar con Mercado Pago. */
+	mercadopago: boolean;
+	/** Por qué, en pocas palabras. */
+	reason: string;
+}
+
+/** Algo que ya pasó y necesita una factura o una decisión (Pendientes en la app), con por qué y su siguiente paso. */
+export interface PendingItem {
+	/** Su clave (draft:…, quote:…, inpc:…): para esconderlo. */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "pending_item";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Qué es: recurring un borrador de una recurrente, approved uno que el cliente aprobó, repeat un cliente que toca facturar, data datos fiscales que mandó, recurring_error una recurrente que falló, quote una cotización aceptada, portal_payment un pago que reportó, portal_correction una corrección que pidió, scheduled un borrador programado, global una factura global de tickets, inpc un ajuste por INPC, advance_note una nota de aplicación de anticipo que falta. */
+	kind: "recurring" | "approved" | "repeat" | "data" | "recurring_error" | "quote" | "portal_payment" | "portal_correction" | "scheduled" | "global" | "inpc" | "advance_note";
+	/** ready listo para hacerse, ask espera una decisión suya, waiting espera al cliente, scheduled se timbra solo, suggested una sugerencia. */
+	group: "ready" | "ask" | "waiting" | "scheduled" | "suggested";
+	/** Cuándo o por qué apareció. */
+	label: string;
+	/** Qué es, en una línea. */
+	title: string;
+	/** Por qué se lo proponemos. */
+	why: string;
+	/** Cuánto, o null. */
+	amount: number | null;
+	/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
+	currency: string;
+	/** El cliente, o null. */
+	customer: {
+		/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+		tax_id: string | null;
+		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
+		legal_name: string | null;
+	} | null;
+	/** Los conceptos del pendiente. */
+	lines: {
+		/** Descripción. */
+		description: string;
+		/** Clave del producto o servicio (ClaveProdServ), 8 dígitos de c_ClaveProdServ. Búsquela con GET /v1/sat_catalogs/product_keys?q=… */
+		product_key: string | null;
+		/** Cantidad (Cantidad). Por omisión 1. */
+		quantity: number;
+		/** El importe del concepto. */
+		amount: number;
+	}[];
+	/** El borrador (inv_…): se timbra con POST /v1/invoices/{id}/stamp. */
+	invoice: string | null;
+	/** Su factura recurrente (rin_…), o null. */
+	recurring_invoice: string | null;
+	/** La cotización aceptada (quo_…), o null. */
+	quote: string | null;
+	/** El ajuste por INPC (ipa_…): se decide con POST /v1/inpc_adjustments/{id}/accept o …/keep. */
+	inpc_adjustment: string | null;
+	/** Cuándo se timbra solo, si está programado. */
+	scheduled_at: string | null;
+	/** Por qué falló su timbrado programado, o null. */
+	error: string | null;
+	/** Si se puede esconder (POST /v1/pending_items/{id}/dismiss). */
+	dismissible: boolean;
+	/** Solo al esconderlo: hasta cuándo. */
+	dismissed_until?: "next_month" | "one_week";
+}
+
+/** «Actualizar con el INPC cada año» de una factura recurrente (una renta, una iguala). */
+export interface RecurringInvoiceInpc {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "recurring_invoice_inpc";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** La factura recurrente (rin_…). */
+	recurring_invoice: string;
+	/** Si su precio se actualiza con el INPC cada año. */
+	enabled: boolean;
+	/** El mes del ajuste (1 a 12). */
+	month: number | null;
+	/** El INPC base, AAAA-MM. */
+	base_period: string | null;
+	/** Cómo se redondea: al centavo, al peso o a la decena. */
+	rounding: "cent" | "peso" | "ten" | null;
+	/** Tope anual en %, o null. */
+	cap_percent: number | null;
+	/** Mínimo anual en %, o null. */
+	floor_percent: number | null;
+	/** propose: espera a que lo decida; auto: se aplica solo. */
+	apply: "propose" | "auto" | null;
+	/** Si se le escribe al cliente. */
+	notify_customer: boolean | null;
+	/** Si Fiscalisto lee el INPC solo (si no, se escribe el factor cada año). */
+	automatic_index: boolean;
+}
+
+/** El ajuste anual por INPC de una factura recurrente, por decidir: aceptarlo, cambiarlo o mantener el precio. */
+export interface InpcAdjustment {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "inpc_adjustment";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** La factura recurrente (rin_…). */
+	recurring_invoice: string;
+	/** El nombre de la recurrente. */
+	name: string;
+	/** proposed: el ajuste calculado, por decidir; waiting_for_index: falta el INPC (acéptelo con factor); applied: aceptado; kept: se mantuvo el precio. */
+	status: "proposed" | "waiting_for_index" | "applied" | "kept";
+	/** El cliente. */
+	customer: {
+		/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+		tax_id: string;
+		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
+		legal_name: string | null;
+	};
+	/** La fecha de la factura que sube. */
+	invoice_date: string;
+	/** El importe antes de impuestos, antes del ajuste. */
+	old_amount: number;
+	/** El importe nuevo antes de impuestos. */
+	new_amount: number | null;
+	/** El total nuevo con impuestos. */
+	new_total: number | null;
+	/** Cuánto sube, en %. */
+	percent: number | null;
+	/** El factor de actualización. */
+	factor: number | null;
+	/** El INPC base, AAAA-MM. */
+	base_period: string;
+	/** El INPC más reciente usado, AAAA-MM. */
+	latest_period: string | null;
+	/** El ajuste en una línea. */
+	headline: string;
+	/** Cómo se calculó, línea por línea. */
+	explanation: string[];
+	/** Al aceptarlo: por qué no se pudo avisar al cliente, o null. */
+	customer_notice_error: string | null;
+}
+
+/** Las series y folios de un emisor, como Ajustes › Series y folios: la serie predeterminada de cada tipo de CFDI y el siguiente folio de cada serie. */
+export interface InvoiceNumbering {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "invoice_numbering";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** La serie que usa cada tipo de CFDI cuando no se manda una; null: sin serie. */
+	default_series: {
+		/** La serie predeterminada de las facturas de ingreso. */
+		income: string | null;
+		/** La de las notas de crédito. */
+		credit_note: string | null;
+		/** La de los complementos de pago. */
+		payment: string | null;
+		/** La de los recibos de nómina. */
+		payroll: string | null;
+	};
+	/** Cada serie en uso, con su siguiente folio. */
+	series: {
+		/** La serie ("" es sin serie). */
+		series: string;
+		/** El tipo de CFDI para el que es; null: cualquiera. */
+		type: "income" | "credit_note" | "payment" | "payroll" | null;
+		/** El folio que tomará el siguiente CFDI de la serie. */
+		next_folio: number;
+		/** El folio más alto ya emitido en la serie, o null. */
+		highest_issued: number | null;
+	}[];
+}
+
+/** Un enlace temporal para descargar el PDF y el XML de una factura timbrada, como «Compartir» en la app. */
+export interface InvoiceShareLink {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "invoice_share_link";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** La factura (inv_…). */
+	invoice: string;
+	/** La página con su PDF y su XML, que abre cualquiera con el enlace. */
+	url: string;
+	/** Descarga directa del PDF. */
+	pdf_url: string;
+	/** Descarga directa del XML. */
+	xml_url: string;
+	/** Cuándo deja de servir. */
+	expires_at: string;
+}
+
+/** Una factura «En cola»: se mandó a timbrar cuando el PAC no respondía y Fiscalisto la reintenta sola. Su id es el de la factura (GET /v1/invoices/{id}, status processing). */
+export interface QueuedInvoice {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "queued_invoice";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Qué comprobante es: invoice, payment, credit_note, payroll… como lo guarda la app. */
+	type: string | null;
+	/** Su serie, o null. */
+	series: string | null;
+	/** Su folio, o null. */
+	folio: string | null;
+	/** El cliente: su RFC y su nombre. */
+	customer: {
+		/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+		tax_id: string;
+		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
+		legal_name: string | null;
+	};
+	/** El total que se mandó a timbrar. */
+	total: number | null;
+	/** waiting: espera al PAC y se reintenta sola; discarding: se pidió descartarla y falta que el PAC confirme que no la timbró. */
+	state: "waiting" | "discarding";
+	/** Desde cuándo está en cola. */
+	queued_at: string | null;
+	/** Cuándo se vuelve a intentar sola. */
+	next_attempt_at: string | null;
+	/** Cuántas veces se ha intentado. */
+	attempts: number;
+	/** Desde cuándo el PAC no responde a esta empresa, o null si ya responde. */
+	pac_failing_since: string | null;
+}
+
+/** El contrarecibo de una factura de proveedor aprobada: el comprobante de que la empresa la recibió y cuándo la pagará. */
+export interface Contrarecibo {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "contrarecibo";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** La factura de proveedor (spi_…). */
+	supplier_invoice: string;
+	/** El folio del contrarecibo. */
+	folio: number;
+	/** El día en que se dio (AAAA-MM-DD), al aprobar la factura. */
+	issued_on: string;
+	/** La empresa que la recibe: su RFC y su razón social. */
+	company: {
+		/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+		tax_id: string;
+		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
+		legal_name: string | null;
+	};
+	/** El proveedor: su RFC y su nombre. */
+	supplier: {
+		/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+		tax_id: string;
+		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
+		legal_name: string | null;
+	};
+	/** El día en que vence su pago (AAAA-MM-DD), o null. */
+	due_on: string | null;
+}
+
+/** Una solicitud de aprobación de la app (Pendientes › Por aprobar): un miembro pidió timbrar una factura o cancelar una timbrada y espera a que alguien que puede la apruebe. */
+export interface ApprovalRequest {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "approval_request";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** invoice: timbrar una factura; cancellation: cancelar una factura timbrada. */
+	type: "invoice" | "cancellation";
+	/** pending: espera aprobación; approved: se aprobó (la factura se timbró o la cancelación se mandó al SAT); rejected: se rechazó; withdrawn: se retiró (o el borrador cambió). */
+	status: "pending" | "approved" | "rejected" | "withdrawn";
+	/** La factura (inv_…): el borrador por timbrar, o la timbrada que se pide cancelar. */
+	invoice: string | null;
+	/** Lo que se pide cancelar (type cancellation); null en una factura. */
+	cancellation: {
+		/** El motivo de cancelación del SAT (01 a 04). */
+		motive: string;
+		/** El folio fiscal de la factura que la sustituye (motivo 01), o null. */
+		substitution: string | null;
+	} | null;
+	/** El cliente de la factura. */
+	customer_name: string | null;
+	/** El monto en pesos, como se compara con el límite. */
+	amount: number | null;
+	/** La moneda de la factura por timbrar (MXN, USD…); null si no aplica o ya se resolvió. */
+	currency: string | null;
+	/** El primer concepto de la factura, o null. */
+	description: string | null;
+	/** Quién la pidió (su nombre o correo); null si la pidió una factura recurrente o ya se resolvió. */
+	requested_by: string | null;
+	/** Cuándo se pidió. */
+	requested_at: string | null;
+	/** Cuándo se aprobó, rechazó o retiró, o null. */
+	decided_at: string | null;
+	/** El comentario del rechazo, o null. */
+	comment: string | null;
+	/** true si esta llave puede aprobar o rechazar el paso que espera: con pasos de aprobación, solo un paso que no nombra a nadie; uno con personas lo aprueban ellas en la app. */
+	can_approve: boolean;
+	/** Sus pasos de aprobación (Aprobaciones › Pasos), si tiene; null si no. */
+	steps: {
+		/** El paso que espera (1 es el primero). */
+		current: number;
+		/** Cuántos pasos tiene. */
+		total: number;
+		/** El nombre del paso que espera. */
+		name: string | null;
+		/** Quiénes pueden aprobar el paso que espera (nombre o correo). */
+		waiting_for: string[];
+		/** true si aprobar este paso la termina. */
+		last: boolean;
+		/** Por qué esta llave no puede aprobar el paso que espera, o null. */
+		why_not: string | null;
+	} | null;
+}
+
+/** La solicitud de un proveedor para cancelar un CFDI que el emisor recibió, como sale en la app para «Responder». Aceptarla cancela el CFDI ante el SAT; rechazarla lo deja vigente. */
+export interface CancellationRequest {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "cancellation_request";
+	/** El emisor (iss_…), el receptor del CFDI. */
+	issuer: string;
+	/** La factura recibida (sat_…), la misma que id: GET /v1/sat_invoices/{id}. */
+	sat_invoice: string;
+	/** El folio fiscal del CFDI. */
+	uuid: string;
+	/** El proveedor que pidió cancelarla. */
+	issued_by: {
+		/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+		tax_id: string;
+		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
+		legal_name: string | null;
+	};
+	/** La serie del CFDI, o null. */
+	series: string | null;
+	/** El folio del CFDI, o null. */
+	folio: string | null;
+	/** La fecha del CFDI. */
+	date: string | null;
+	/** El total del CFDI. */
+	total: number | null;
+	/** La moneda del CFDI. */
+	currency: string | null;
+	/** pending: espera su respuesta; accepted: se canceló (la aceptó usted o el SAT); rejected: la rechazó y el CFDI sigue vigente; expired: venció el plazo. */
+	status: "pending" | "accepted" | "rejected" | "expired";
+	/** Cuándo vio Fiscalisto la solicitud por primera vez (el SAT no dice cuándo se hizo), o null. */
+	requested_at: string | null;
+	/** El último día para responder (AAAA-MM-DD), 3 días hábiles después de requested_at: sin respuesta, el SAT la da por aceptada. null si ya no está pendiente. */
+	answer_by: string | null;
+	/** La respuesta que se está mandando en el portal del SAT en este momento (un CFDI que timbró otro PAC tarda uno o dos minutos), o null. */
+	answering: "accept" | "reject" | null;
+}
+
 /** La cuenta API de la llave que hizo la solicitud. */
 export interface Account {
 	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
@@ -384,6 +1021,371 @@ export interface AttendanceCalendarChange {
 	cleared: boolean;
 }
 
+/** Las reglas de asistencia de la empresa (Asistencia › Horario y reglas). */
+export interface AttendanceSettings {
+	/** Siempre attendance_settings. */
+	object: "attendance_settings";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Minutos de tolerancia antes de un retardo. */
+	tolerance_minutes: number;
+	/** La jornada de la empresa, de domingo a sábado; null es descanso. */
+	default_schedule: ({
+		/** Entrada, HH:MM. */
+		start: string;
+		/** Salida, HH:MM. */
+		end: string;
+		/** Minutos de comida. */
+		break_minutes: number;
+		/** Los tramos de un turno partido; vacío si es uno. */
+		segments: {
+			/** Entrada del tramo. */
+			start: string;
+			/** Salida del tramo. */
+			end: string;
+		}[];
+		/** true si el descanso cuenta como jornada. */
+		break_paid: boolean;
+	} | null)[];
+	/** Días festivos propios: AAAA-MM-DD → nombre. */
+	extra_holidays: Record<string, string>;
+	/** true si cada persona confirma su semana. */
+	week_confirm: boolean;
+	/** Cómo llegan las horas extra a la nómina. */
+	overtime_policy: "approval" | "all" | "none";
+	/** Jornada semanal de la empresa en horas; null: la de la ley. */
+	weekly_hours: number | null;
+	/** Desde cuándo un día da horas extra. */
+	daily_jornada: "agreed" | "law";
+	/** Horas que se acepta una marca sin conexión. */
+	offline_hours: number;
+}
+
+/** Un lugar donde se marca asistencia: una planta, una tienda, una obra. */
+export interface AttendanceSite {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Siempre attendance_site. */
+	object: "attendance_site";
+	/** Su nombre. */
+	name: string;
+	/** Su sucursal (brn_…), o null. */
+	branch: string | null;
+	/** Su zona horaria (America/Mexico_City…). */
+	zone: string;
+	/** Su latitud, o null. */
+	latitude: number | null;
+	/** Su longitud, o null. */
+	longitude: number | null;
+	/** Hasta cuántos metros se puede marcar. */
+	radius_m: number;
+	/** true si pide la ubicación al marcar por teléfono. */
+	ask_location: boolean;
+	/** true si su checador pide el PIN de cada persona. */
+	kiosk_pin: boolean;
+	/** El enlace de su checador (tableta), o null si no tiene. */
+	kiosk_url: string | null;
+	/** true si está archivado. */
+	archived: boolean;
+}
+
+/** Cómo marca asistencia un empleado: su lugar, su horario y su rol de turnos. */
+export interface AttendancePerson {
+	/** Siempre attendance_person. */
+	object: "attendance_person";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El empleado (emp_…). */
+	employee: string;
+	/** Dónde marca (ast_…), o null: en cualquier lugar. */
+	site: string | null;
+	/** true si tiene horario propio; false: el de la empresa. */
+	own_schedule: boolean;
+	/** Su horario de domingo a sábado; null es descanso. */
+	schedule: ({
+		/** Entrada, HH:MM. */
+		start: string;
+		/** Salida, HH:MM. */
+		end: string;
+		/** Minutos de comida. */
+		break_minutes: number;
+		/** Los tramos de un turno partido; vacío si es uno. */
+		segments: {
+			/** Entrada del tramo. */
+			start: string;
+			/** Salida del tramo. */
+			end: string;
+		}[];
+		/** true si el descanso cuenta como jornada. */
+		break_paid: boolean;
+	} | null)[];
+	/** Su rol de turnos (atr_…), o null. */
+	rotation: string | null;
+	/** El día en que cae el primer día del rol, o null. */
+	rotation_start: string | null;
+	/** true si puede marcar fuera de su lugar (home office). */
+	remote_allowed: boolean;
+	/** true si ya tiene su enlace para marcar. */
+	has_link: boolean;
+}
+
+/** Un traspaso de existencias de un almacén a otro del mismo emisor: sale al mandarlo y entra al recibirlo, al costo con que salió. */
+export interface StockTransfer {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Siempre stock_transfer. */
+	object: "stock_transfer";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Su folio, como lo muestra la app. */
+	number: number;
+	/** draft (borrador: nada se movió), in_transit (salió del origen), received (llegó) o canceled. */
+	status: "draft" | "in_transit" | "received" | "canceled";
+	/** El almacén de donde sale (whs_…). */
+	from_warehouse: string;
+	/** El almacén al que llega (whs_…). */
+	to_warehouse: string;
+	/** Su nota, o null. */
+	note: string | null;
+	/** Lo que se traspasa. */
+	lines: {
+		/** El producto (prd_…). */
+		product: string;
+		/** El lote o número de serie, o null. */
+		lot: string | null;
+		/** Cuánto sale. */
+		quantity: number;
+		/** Cuánto llegó, o null si no ha llegado. Menos que quantity: se perdió en el camino. */
+		quantity_received: number | null;
+	}[];
+	/** Cuándo se hizo. */
+	created_at: string | null;
+	/** Cuándo salió, o null. */
+	sent_at: string | null;
+	/** Cuándo llegó, o null. */
+	received_at: string | null;
+}
+
+/** Un conteo físico de un almacén: lo que se cuenta de cada producto contra lo que dice el sistema; al aplicarlo, las diferencias son un ajuste «Conteo físico». */
+export interface StockCount {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Siempre stock_count. */
+	object: "stock_count";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El almacén que se cuenta (whs_…). */
+	warehouse: string;
+	/** Su nombre. */
+	name: string;
+	/** open (contando), pending_approval (sus diferencias esperan aprobación en su ajuste), applied o canceled. */
+	status: "open" | "pending_approval" | "applied" | "canceled";
+	/** true si es a ciegas: la app no muestra lo esperado a quien cuenta. */
+	blind: boolean;
+	/** Cuántas líneas tiene (producto y lote). */
+	lines: number;
+	/** Cuántas ya se contaron. */
+	counted: number;
+	/** El ajuste (adj_…) con sus diferencias, al aplicarlo; null si no hubo o no se ha aplicado. */
+	adjustment: string | null;
+	/** Cuándo se empezó. */
+	created_at: string | null;
+	/** Cuándo se aplicó, o null. */
+	applied_at: string | null;
+}
+
+/** Un producto (y lote) de un conteo: lo esperado y lo contado. */
+export interface StockCountLine {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Siempre stock_count_line. */
+	object: "stock_count_line";
+	/** El conteo (cnt_…). */
+	count: string;
+	/** El producto (prd_…). */
+	product: string;
+	/** El lote o número de serie, o null. */
+	lot: string | null;
+	/** Lo que el sistema esperaba al empezar el conteo. */
+	expected: number;
+	/** Lo que se contó, o null si falta contarlo. */
+	counted: number | null;
+	/** counted − expected, o null si falta contarlo. */
+	difference: number | null;
+	/** Cuándo se contó, o null. */
+	counted_at: string | null;
+}
+
+/** La configuración del inventario (Inventario › Configurar inventario): sus funciones y reglas son de toda la empresa; el método de valuación, de cada emisor. */
+export interface InventorySettings {
+	/** Siempre inventory_settings. */
+	object: "inventory_settings";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** true si el inventario está encendido. */
+	enabled: boolean;
+	/** Las funciones encendidas (ver POST /v1/inventory_settings). */
+	features: string[];
+	/** Al facturar más de lo que hay: warn, allow o block. */
+	negative_stock: "allow" | "warn" | "block";
+	/** Desde cuánto (pesos) un ajuste espera aprobación con approvals encendido; null: todos. */
+	approval_over: number | null;
+	/** A quién se avisa cuando un producto baja de su mínimo. */
+	low_stock_emails: string[];
+	/** Cómo se valúan las salidas del emisor: average (costo promedio) o fifo (PEPS). */
+	valuation_method: "average" | "fifo";
+}
+
+/** Un producto bajo su mínimo («Por surtir»), con cuánto pedir y a quién. */
+export interface ReorderSuggestion {
+	/** Siempre reorder_suggestion. */
+	object: "reorder_suggestion";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El producto (prd_…). */
+	product: string;
+	/** El almacén (whs_…) donde bajó de su mínimo. */
+	warehouse: string;
+	/** Lo que hay. */
+	on_hand: number;
+	/** Su mínimo en ese almacén. */
+	min_stock: number;
+	/** Lo que ya viene en órdenes de compra abiertas. */
+	on_order: number;
+	/** Cuánto pedir: hasta su máximo, su cantidad de reorden o su mínimo. */
+	suggested_quantity: number;
+	/** El proveedor preferido (o el de la última compra), o null. */
+	supplier: {
+		/** Su RFC. */
+		tax_id: string;
+		/** Su nombre, o null. */
+		name: string | null;
+	} | null;
+	/** Lo que costó por unidad con ese proveedor, sin IVA, o null. */
+	last_cost: number | null;
+}
+
+/** Un reporte de Inventario › Reportes: valuación a una fecha, rotación, sin movimiento, por caducar o ABC. */
+export interface InventoryReport {
+	/** Siempre inventory_report. */
+	object: "inventory_report";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Qué reporte es (ver GET /v1/inventory_report). */
+	type: "valuation" | "rotation" | "slow_moving" | "expiring" | "abc";
+	/** El almacén (whs_…), o null: todos. */
+	warehouse: string | null;
+	/** valuation: el día al cierre del cual se valúa; si no, null. */
+	date: string | null;
+	/** El periodo en días; null en valuation. */
+	days: number | null;
+	/** Cuántas filas tiene el reporte completo. */
+	total_rows: number;
+	/** Lo que valen sus existencias, en pesos sin IVA. */
+	total_value: number;
+	/** Sus filas, hasta las primeras del reporte; cada una con los campos de su tipo. */
+	rows: {
+		/** El producto (prd_…). */
+		product: string;
+		/** Su nombre. */
+		name: string;
+		/** Su SKU, o null. */
+		sku: string | null;
+		/** Lo que hay (al día, en valuation). */
+		quantity: number;
+		/** Lo que vale, en pesos sin IVA. */
+		value: number;
+		/** valuation: su precio de lista sin IVA. */
+		unit_price: number | null;
+		/** rotation, slow_moving: lo vendido en el periodo. */
+		sold: number | null;
+		/** rotation, slow_moving, abc: lo que costó lo vendido en el periodo. */
+		cost_of_sales: number | null;
+		/** rotation: cuántos días dura lo que hay al ritmo del periodo. */
+		days_of_stock: number | null;
+		/** rotation: cuántas veces rotó en el periodo. */
+		turns: number | null;
+		/** rotation, slow_moving: su última salida (AAAA-MM-DD). */
+		last_exit: string | null;
+		/** rotation: un mínimo que cubre su tiempo de entrega más una semana. */
+		suggested_min: number | null;
+		/** expiring: el lote. */
+		lot: string | null;
+		/** expiring: su caducidad (AAAA-MM-DD). */
+		expires_on: string | null;
+		/** expiring: el almacén (whs_…) donde está. */
+		warehouse: string | null;
+		/** abc: su parte del costo de ventas, en %. */
+		share: number | null;
+		/** abc: la parte acumulada, en %. */
+		cumulative_share: number | null;
+		/** abc: su grupo. */
+		group: "A" | "B" | "C" | null;
+	}[];
+}
+
+/** El organigrama de la empresa: sus áreas y quién le reporta a quién. */
+export interface OrgChart {
+	/** Siempre org_chart. */
+	object: "org_chart";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…) de la empresa. */
+	issuer: string;
+	/** Las áreas, en el orden de la app. */
+	areas: {
+		/** Su id («ar_…»). */
+		id: string;
+		/** Su nombre. */
+		name: string;
+		/** El área de arriba, o null. */
+		parent: string | null;
+		/** Quien la encabeza (mem_…), o null. */
+		lead: string | null;
+	}[];
+	/** Las personas con jefe, área o puesto. */
+	people: {
+		/** El miembro (mem_…). */
+		member: string;
+		/** Su jefe (mem_…), o null. */
+		manager: string | null;
+		/** Su área, o null. */
+		area: string | null;
+		/** Su puesto, o null. */
+		title: string | null;
+	}[];
+}
+
+/** Las aprobaciones de facturas de la empresa (Aprobaciones › Facturas). */
+export interface ApprovalPolicy {
+	/** Siempre approval_policy. */
+	object: "approval_policy";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…) de la empresa. */
+	issuer: string;
+	/** true si las facturas de quien no puede aprobar esperan aprobación. */
+	invoices: boolean;
+	/** Solo las de más de este total, en pesos; null: todas. */
+	threshold: number | null;
+	/** true si las cancelaciones también esperan aprobación. */
+	cancellations: boolean;
+}
+
 /** Timbres de producción de la cuenta, por paquete, el que vence antes primero. */
 export interface Balance {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
@@ -531,6 +1533,19 @@ export interface Issuer {
 	};
 	/** Registro patronal ante el IMSS (RegistroPatronal), 11 caracteres. Necesario para timbrar nómina. */
 	employer_registration: string | null;
+	/** Catálogo de registros patronales del emisor ante el IMSS (uno o varios por RFC). */
+	employer_registrations: {
+		/** Registro patronal ante el IMSS (11 caracteres). */
+		registration: string;
+		/** Etiqueta opcional para identificar la sucursal o centro de trabajo. */
+		label: string | null;
+		/** Guía de 5 dígitos de su subdelegación del IMSS. */
+		imss_guide: string | null;
+		/** Prima de riesgo de trabajo de este registro (como fracción). */
+		risk_premium: number | null;
+		/** true si es el registro patronal principal del emisor. */
+		is_default: boolean;
+	}[];
 	/** CURP, 18 caracteres. */
 	curp: string | null;
 	/** Donataria autorizada (régimen 603): el oficio del SAT que la autoriza a recibir donativos deducibles (o su renovación). Va en cada recibo de donativo (`donation` de POST /v1/invoices); null lo quita. El emisor debe tener tax_system 603. En pruebas sirve cualquier número y una fecha pasada. */
@@ -1393,6 +2408,8 @@ export interface Employee {
 	family_medicine_unit: string | null;
 	/** Causa de la baja ante el IMSS cuando tiene end_date (2 separación voluntaria por omisión), o null. */
 	exit_reason: string | null;
+	/** Registro patronal asignado al empleado, o null si usa el principal del emisor. */
+	employer_registration: string | null;
 	/** Lo que el SAT podría observar de sus datos, antes de timbrar. */
 	warnings: string[];
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
@@ -2202,6 +3219,8 @@ export interface ImssMovement {
 	object: "imss_movement";
 	/** El emisor (iss_…). */
 	issuer: string;
+	/** Registro patronal ante el IMSS en el que se presenta el movimiento. */
+	employer_registration: string | null;
 	/** El empleado (emp_…). */
 	employee: string;
 	/** Su número de empleado. */
@@ -2232,6 +3251,15 @@ export interface ImssMovement {
 		reason: string;
 		/** Cuándo lo anotó (el acuse que se subió o la llamada que lo mandó en rejected). */
 		rejected_at: string;
+	} | null;
+	/** El último día para presentarlo: 5 días hábiles después de su fecha (LSS art. 15); la modificación bimestral de salario variable, el quinto día hábil del bimestre. null si ya se presentó. */
+	due_date: string | null;
+	/** Enviado al IDSE desde la app (Enviar al IDSE en Nómina › IMSS) y esperando la respuesta del IMSS: no se puede cambiar ni borrar hasta entonces. null si no. */
+	idse_submission: {
+		/** sending: se está subiendo; sent: el IDSE lo recibió en un lote y falta su resultado; unconfirmed: no se supo si llegó (la app lo busca en los lotes del IDSE). */
+		status: "sending" | "sent" | "unconfirmed";
+		/** El número de lote del IDSE. */
+		lote: string | null;
 	} | null;
 	/** Lo que el IMSS rechazaría en su renglón (vacío: listo para el archivo). */
 	problems: string[];
@@ -4055,6 +5083,8 @@ export interface ImssFiles {
 		file_name: string;
 		/** Qué lleva, en palabras. */
 		description: string;
+		/** Registro patronal de los movimientos incluidos en el archivo. */
+		employer_registration: string | null;
 		/** Cuántos movimientos lleva. */
 		count: number;
 		/** El archivo como texto, renglones terminados en CR LF. */
@@ -4073,6 +5103,368 @@ export interface ImssFiles {
 		/** Lo que el IMSS rechazaría en su renglón. */
 		problems: string[];
 	}[];
+}
+
+/** La conexión directa con el IDSE del IMSS de un emisor. */
+export interface IdseConnection {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "idse_connection";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…) dueño de la conexión. */
+	issuer: string;
+	/** true si este emisor tiene una conexión configurada con el IDSE. */
+	connected: boolean;
+	/** e.firma usada para iniciar sesión: own o representative. */
+	signer: "own" | "representative" | null;
+	/** RFC de la e.firma con la que se firma ante el IDSE. */
+	signer_rfc: string | null;
+	/** Vigencia del certificado de la e.firma (ISO 8601). */
+	certificate_valid_to: string | null;
+	/** Registros patronales devueltos por el IDSE al probar la conexión. */
+	employer_registrations: string[];
+	/** Estado de la conexión: untested, ok o error. */
+	status: "untested" | "ok" | "error" | null;
+	/** Si permite enviar movimientos directos al IDSE. */
+	send_enabled: boolean;
+	/** Si revisa lotes, constancias y emisiones automáticamente. */
+	sync_enabled: boolean;
+	/** Última prueba de conexión. */
+	checked_at: string | null;
+	/** Última revisión exitosa del IDSE. */
+	synced_at: string | null;
+	/** Próxima revisión programada. */
+	next_sync_at: string | null;
+	/** Fallos seguidos al revisar el IDSE (se reinicia al éxito). */
+	sync_failures: number;
+	/** Último error al iniciar sesión o revisar el IDSE. */
+	last_error: {
+		/** Tipo de error del IDSE. */
+		kind: "firewall" | "login" | "fiel" | "network" | "idse" | "session" | null;
+		/** Código devuelto por el IDSE. */
+		code: string | null;
+		/** Detalle legible del último error. */
+		message: string;
+	} | null;
+}
+
+/** Resultado de una revisión manual del IDSE para un emisor. */
+export interface IdseSync {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "idse_sync";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Timbres consumidos por esta revisión (1 en producción, 0 en pruebas). */
+	timbres_charged: number;
+	/** Lotes nuevos encontrados en el IDSE. */
+	new_lotes: number;
+	/** Envíos sin confirmar que se emparejaron con su lote. */
+	settled_sends: number;
+	/** Lotes procesados cuyo resultado se aplicó a los movimientos. */
+	applied_lotes: number;
+	/** Movimientos aceptados por el IMSS en esta revisión. */
+	accepted_movements: number;
+	/** Movimientos rechazados por el IMSS en esta revisión. */
+	rejected_movements: number;
+	/** Periodo (AAAA-MM) de la emisión EMA/EBA descargada, si hubo nueva. */
+	emision_period: string | null;
+	connection: IdseConnection;
+}
+
+/** Un archivo DISPMAG firmado y enviado directamente al IDSE del IMSS. */
+export interface IdseSubmission {
+	/** Identificador del envío (ids_…). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "idse_submission";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Registro patronal de 11 caracteres con el que se envió el archivo. */
+	employer_registration: string;
+	/** Clave IMSS del archivo: 08 altas/reingresos, 07 modificaciones, 02 bajas. */
+	kind_code: "08" | "07" | "02";
+	/** Tipo de movimientos incluidos en este envío. */
+	movement_kind: "alta_reingreso" | "modificacion_salario" | "baja";
+	/** Nombre del archivo DISPMAG subido al IDSE. */
+	file_name: string;
+	/** Huella SHA-256 del archivo DISPMAG en Windows-1252. */
+	content_sha256: string;
+	/** Cantidad de movimientos en el envío. */
+	movements_count: number;
+	/** Los movimientos (imv_…) incluidos en el envío. */
+	movement_ids: string[];
+	/** Estado del envío: sending, sent, unconfirmed o failed. */
+	status: "sending" | "sent" | "unconfirmed" | "failed";
+	/** Número de lote asignado por el IMSS. */
+	lote: string | null;
+	/** El objeto lote (idl_…) una vez registrado por la revisión. */
+	lote_id: string | null;
+	/** Motivo si el envío falló o quedó sin confirmar. */
+	error: string | null;
+	/** RFC de la e.firma que firmó el envío. */
+	signer_rfc: string | null;
+	/** Número de serie del certificado que firmó el envío. */
+	certificate_serial: string | null;
+	/** Cuándo inició el envío. */
+	started_at: string | null;
+	/** Cuándo terminó el envío. */
+	finished_at: string | null;
+}
+
+/** Los envíos creados al presentar movimientos en el IDSE (uno por tipo de movimiento). */
+export interface IdseSubmissionBatch {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Dirección https de su servidor que recibe los avisos. */
+	url: string;
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** Timbres consumidos por los movimientos efectivamente enviados (0 en pruebas). */
+	timbres_charged: number;
+	/** Los objetos de esta página. */
+	data: IdseSubmission[];
+}
+
+/** Un envío sin confirmar liberado para reintentar sus movimientos. */
+export interface IdseSubmissionRelease {
+	/** Identificador del envío (ids_…). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "idse_submission";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Registro patronal de 11 caracteres con el que se envió el archivo. */
+	employer_registration: string;
+	/** Clave IMSS del archivo: 08 altas/reingresos, 07 modificaciones, 02 bajas. */
+	kind_code: "08" | "07" | "02";
+	/** Tipo de movimientos incluidos en este envío. */
+	movement_kind: "alta_reingreso" | "modificacion_salario" | "baja";
+	/** Nombre del archivo DISPMAG subido al IDSE. */
+	file_name: string;
+	/** Huella SHA-256 del archivo DISPMAG en Windows-1252. */
+	content_sha256: string;
+	/** Cantidad de movimientos en el envío. */
+	movements_count: number;
+	/** Los movimientos (imv_…) incluidos en el envío. */
+	movement_ids: string[];
+	/** Estado del envío: sending, sent, unconfirmed o failed. */
+	status: "sending" | "sent" | "unconfirmed" | "failed";
+	/** Número de lote asignado por el IMSS. */
+	lote: string | null;
+	/** El objeto lote (idl_…) una vez registrado por la revisión. */
+	lote_id: string | null;
+	/** Motivo si el envío falló o quedó sin confirmar. */
+	error: string | null;
+	/** RFC de la e.firma que firmó el envío. */
+	signer_rfc: string | null;
+	/** Número de serie del certificado que firmó el envío. */
+	certificate_serial: string | null;
+	/** Cuándo inició el envío. */
+	started_at: string | null;
+	/** Cuándo terminó el envío. */
+	finished_at: string | null;
+	/** Movimientos devueltos a pendientes para poder enviarse de nuevo. */
+	released_movements: number;
+}
+
+/** Un lote registrado en el IDSE del IMSS con su resultado y constancias. */
+export interface IdseLote {
+	/** Identificador del lote (idl_…). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "idse_lote";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Registro patronal del lote. */
+	employer_registration: string;
+	/** Número de lote asignado por el IMSS. */
+	lote: string;
+	/** fiscalisto si se envió desde Fiscalisto; portal si se subió directo en el IDSE. */
+	source: "fiscalisto" | "portal";
+	/** El envío (ids_…) que originó este lote, o null si vino del portal. */
+	submission: string | null;
+	/** sent mientras el IMSS lo procesa; processed cuando ya tiene resultado. */
+	state: "sent" | "processed";
+	/** Fecha y hora en que el IMSS recibió el lote (hora Ciudad de México). */
+	received_at: string | null;
+	/** Cuándo aplicó Fiscalisto el resultado a los movimientos. */
+	applied_at: string | null;
+	/** Total de movimientos en el lote. */
+	total: number | null;
+	/** Movimientos aceptados por el IMSS. */
+	accepted: number | null;
+	/** Movimientos rechazados por el IMSS. */
+	rejected: number | null;
+	/** true si la constancia PDF está lista en GET /v1/idse_lotes/{id}/pdf. */
+	constancia_pdf: boolean;
+	/** true si la constancia CSV está lista en GET /v1/idse_lotes/{id}/csv. */
+	constancia_csv: boolean;
+	/** Resultado renglón por renglón cuando state es processed. */
+	rows: {
+		/** Número de Seguridad Social (11 dígitos). */
+		nss: string;
+		/** Nombre del trabajador en la constancia. */
+		name: string;
+		/** CURP del trabajador, si viene. */
+		curp: string | null;
+		/** Clave IMSS del movimiento (08, 07 o 02). */
+		kind_code: string;
+		/** Fecha del movimiento (AAAA-MM-DD). */
+		date: string | null;
+		/** Salario Base de Cotización reportado. */
+		integrated_daily_salary: number | null;
+		/** Resultado individual del IMSS. */
+		status: "accepted" | "rejected";
+		/** Código de rechazo del IMSS, si fue rechazado. */
+		error_code: string | null;
+		/** Descripción del rechazo del IMSS, si fue rechazado. */
+		error_message: string | null;
+		/** Movimiento (imv_…) emparejado en Fiscalisto, si existe. */
+		movement_id: string | null;
+	}[];
+}
+
+/** Emisión mensual (EMA) y bimestral (EBA) descargada del IDSE con confronta en vivo. */
+export interface IdseEmision {
+	/** Identificador de la emisión (ide_…). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "idse_emision";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Mes de la emisión en formato AAAA-MM. */
+	period: string;
+	/** Registro patronal principal del periodo. */
+	employer_registration: string;
+	/** Total mensual (EMA) sumado entre los registros patronales del periodo. */
+	ema_total: number | null;
+	/** Total bimestral (EBA, RCV e Infonavit) cuando el mes cierra bimestre. */
+	eba_total: number | null;
+	/** Trabajadores únicos facturados por el IMSS en el periodo. */
+	workers: number | null;
+	/** true si la confronta también revisó créditos Infonavit contra la EBA. */
+	infonavit_checked: boolean;
+	/** Trabajadores con al menos una diferencia entre el IMSS y la nómina. */
+	differences_count: number | null;
+	/** Confronta en vivo entre la emisión del IMSS y los empleados actuales. */
+	differences: {
+		/** Tipo de diferencia detectada en la confronta. */
+		kind: "missing_alta" | "missing_baja" | "unknown_worker" | "wrong_registration" | "salary_mismatch" | "days_mismatch" | "infonavit_mismatch";
+		/** NSS del trabajador. */
+		nss: string;
+		/** Nombre del trabajador. */
+		name: string;
+		/** Empleado (emp_…) en Fiscalisto, si existe. */
+		employee_id: string | null;
+		/** Registro patronal donde el IMSS cobra al trabajador. */
+		employer_registration: string | null;
+		/** Registro patronal asignado al empleado en la nómina de Fiscalisto. */
+		payroll_registration: string | null;
+		/** Días y SBC que cobra el IMSS en la emisión. */
+		imss: {
+			/** Días pagados (NumDiasPagados). Por omisión, todos los del periodo que le tocan. */
+			days: number;
+			/** Salario diario integrado (SalarioDiarioIntegrado): no menor al salario diario. */
+			integrated_daily_salary: number;
+		} | null;
+		/** Días, SBC y fechas que tiene la nómina de Fiscalisto. */
+		payroll: {
+			/** Días pagados (NumDiasPagados). Por omisión, todos los del periodo que le tocan. */
+			days: number;
+			/** Salario diario integrado (SalarioDiarioIntegrado): no menor al salario diario. */
+			integrated_daily_salary: number;
+			/** Fecha de inicio de la relación laboral (FechaInicioRelLaboral), AAAA-MM-DD. */
+			start_date: string;
+			/** Último día trabajado si ya no trabaja ahí, AAAA-MM-DD. */
+			end_date: string | null;
+		} | null;
+		/** Desglose de incapacidades y faltas cuando difieren los días. */
+		leave: {
+			/** Días de incapacidad en recibos timbrados. */
+			disability_days: number;
+			/** Días de faltas en recibos timbrados. */
+			absence_days: number;
+			/** Días de ausentismo o incapacidad que reportó la EMA. */
+			imss_days: number;
+		} | null;
+		/** Detalle cuando difiere el crédito Infonavit de la EBA. */
+		infonavit: {
+			/** Motivo de la diferencia del crédito Infonavit. */
+			problem: "missing_discount" | "no_credit" | "credit_number_mismatch" | "discount_type_mismatch" | "discount_value_mismatch";
+			/** Datos del crédito Infonavit facturados en la EBA. */
+			imss: {
+				/** Número de crédito Infonavit en la EBA. */
+				credit_number: string | null;
+				/** Tipo de descuento en la EBA (porcentaje, cuota fija o VSM). */
+				discount_type: string | null;
+				/** Valor o factor de descuento en la EBA. */
+				discount_value: number | null;
+				/** Amortización cobrada en el bimestre por la EBA. */
+				amortization: number;
+			} | null;
+			/** El recibo de nómina 1.2: empleado, periodo, percepciones, deducciones y otros pagos. */
+			payroll: {
+				/** Número de crédito Infonavit configurado en la nómina. */
+				credit_number: string | null;
+				/** Medio en que va esa cantidad (CvesTransporte), c_CveTransporte. */
+				mode: string;
+				/** Valor de la mercancía (ValorMercancia); obligatorio en transporte aéreo. */
+				value: number;
+			} | null;
+		} | null;
+	}[] | null;
+	/** Desglose por registro patronal y sus archivos descargables. */
+	registrations: {
+		/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+		id: string;
+		/** Registro patronal ante el IMSS (RegistroPatronal), 11 caracteres. Necesario para timbrar nómina. */
+		employer_registration: string;
+		/** Clave de subdelegación de 2 dígitos leída de la emisión. */
+		subdelegacion: string | null;
+		/** Prima de riesgo de trabajo (fracción) leída de la emisión EMA. */
+		risk_premium: number | null;
+		/** Total mensual (EMA) de este registro patronal. */
+		ema_total: number | null;
+		/** Total bimestral (EBA) de este registro patronal. */
+		eba_total: number | null;
+		/** Trabajadores en la emisión de este registro patronal. */
+		workers: number | null;
+		/** Archivos originales descargables de este registro patronal. */
+		files: {
+			/** Tipo de archivo (ema_pdf, eba_pdf, ema_xls, eba_xls). */
+			kind: string;
+			/** Nombre. */
+			name: string;
+		}[];
+	}[];
+	/** Última actualización de la emisión. */
+	updated_at: string | null;
+}
+
+/** Resultado de alinear el registro patronal de los empleados con el que lista la emisión del IMSS. */
+export interface IdseEmisionAlignment {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "idse_emision_alignment";
+	/** La emisión usada (ide_…). */
+	id: string;
+	/** Emisor (iss_…). */
+	issuer: string;
+	/** Periodo de la emisión (AAAA-MM). */
+	period: string;
+	/** Empleados a los que se les cambió el registro patronal. */
+	updated: number;
+	/** Registros patronales que aparecen en la emisión. */
+	employer_registrations: string[];
 }
 
 /** Una clave de un catálogo del SAT. */
@@ -5959,6 +7351,899 @@ export interface ProductionOrder {
 	canceled_at: string | null;
 }
 
+/** Una orden de compra: lo que se le pide a un proveedor, aprobado si hace falta, enviado, recibido, facturado y pagado. */
+export interface PurchaseOrder {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "purchase_order";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Su número, con la serie de Ajustes › Series y folios: OC-12. */
+	number: string;
+	/** draft (borrador), sent (enviada), partially_received (llegó una parte), received (llegó todo), closed (cerrada) o canceled. */
+	status: "draft" | "sent" | "partially_received" | "received" | "closed" | "canceled";
+	/** null si no necesita aprobación (o aún no se pide); pending espera, approved o rejected. */
+	approval: "pending" | "approved" | "rejected" | null;
+	/** El comentario de quien la aprobó o rechazó. */
+	approval_note: string | null;
+	/** El proveedor. */
+	supplier: {
+		/** Su RFC (o la clave EXT-… de un proveedor extranjero). */
+		tax_id: string;
+		/** Su nombre. */
+		name: string | null;
+		/** A dónde se le mandan las órdenes. */
+		email: string | null;
+	};
+	/** El almacén donde se recibe (whs_…). */
+	warehouse: string;
+	/** true si es una compra registrada (POST /v1/direct_purchases): ya pagada, nunca se envía. */
+	direct: boolean;
+	/** false cuando no llegará factura (una nota a mano): no es deducible. */
+	invoice_expected: boolean;
+	/** ISO 4217: sus precios están en ella. */
+	currency: string;
+	/** Pesos por unidad de la moneda; null en MXN. */
+	exchange_rate: number | null;
+	/** Cuándo debe llegar (AAAA-MM-DD). */
+	expected_date: string | null;
+	/** Su nota. */
+	note: string | null;
+	/** Lo que se pide. */
+	lines: {
+		/** La línea (pol_…), para recibirla. */
+		id: string;
+		/** El producto (prd_…). */
+		product: string;
+		/** El nombre del producto. */
+		description: string | null;
+		/** Su SKU. */
+		sku: string | null;
+		/** Lo pedido, en la unidad del producto. */
+		quantity: number;
+		/** Precio por unidad antes de impuestos, en la moneda de la orden. */
+		unit_price: number;
+		/** Su tasa de IVA. */
+		iva_rate: "0" | "0.16" | "0.08" | "exempt";
+		/** Su descuento, en %. */
+		discount_percent: number | null;
+		/** Su IEPS como % del importe. */
+		ieps_rate: number | null;
+		/** Su IEPS en pesos por unidad. */
+		ieps_quota: number | null;
+		/** El código del proveedor. */
+		supplier_code: string | null;
+		/** Lo que el proveedor dijo que puede mandar, en su página; null si no ha dicho. */
+		quantity_confirmed: number | null;
+		/** Lo que ha llegado. */
+		quantity_received: number;
+		/** Lo que ha facturado el proveedor. */
+		quantity_invoiced: number;
+		/** Lo que falta por llegar. */
+		quantity_pending: number;
+	}[];
+	/** Un descuento a toda la orden, en %. */
+	discount_percent: number | null;
+	/** Un descuento a toda la orden, en su moneda. */
+	discount_amount: number | null;
+	/** El ISR que se le retiene, en %. */
+	isr_withholding_rate: number | null;
+	/** El IVA que se le retiene, en %. */
+	iva_withholding_rate: number | null;
+	/** Antes de descuentos e impuestos. */
+	subtotal: number;
+	/** Su IVA. */
+	tax: number;
+	/** Lo que se paga: menos descuentos, más IEPS e IVA, menos retenciones. */
+	total: number;
+	/** Lo pagado: su anticipo y los pagos no anulados. */
+	amount_paid: number;
+	/** Sin pagar, en parte o pagada. */
+	payment_status: "unpaid" | "partial" | "paid";
+	/** Lo que respondió el proveedor en su página: confirmed, o changes (propuso cambios; POST /v1/purchase_orders/{id}/accept_changes los acepta). */
+	supplier_response: "confirmed" | "changes" | null;
+	/** La nota del proveedor con su respuesta. */
+	supplier_note: string | null;
+	/** Cuándo se creó, ISO 8601 con la hora de la Ciudad de México (-06:00). */
+	created_at: string | null;
+	/** Cuándo se envió. */
+	sent_at: string | null;
+	/** La última vez que llegó mercancía. */
+	received_at: string | null;
+	/** Cuándo se cerró o canceló. */
+	closed_at: string | null;
+	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
+	metadata: Record<string, string>;
+}
+
+/** Un paso del historial de una orden de compra, o un comentario. */
+export interface PurchaseOrderHistoryEntry {
+	/** La entrada (poe_…). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "purchase_order_history_entry";
+	/** La orden (pur_…). */
+	purchase_order: string;
+	/** Qué pasó: created, edited, approval_requested, approved, rejected, sent, viewed, supplier_confirmed, supplier_proposed_changes, invoice, received, registered, closed, canceled, reopened, payment, payment_voided, comment… */
+	type: string;
+	/** Lo que se muestra: qué cambió, el comentario, la factura. */
+	detail: string | null;
+	/** El motivo de cambio, si se dio. */
+	reason: string | null;
+	/** Quién: user (alguien en la app), api (una llave) o null (el proveedor o Fiscalisto). */
+	by: "user" | "api" | null;
+	/** Cuándo se creó, ISO 8601 con la hora de la Ciudad de México (-06:00). */
+	created_at: string | null;
+}
+
+/** Un pago al proveedor registrado en una orden de compra. */
+export interface PurchaseOrderPayment {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "purchase_order_payment";
+	/** La orden (pur_…). */
+	purchase_order: string;
+	/** Cuánto, en la moneda de la orden. */
+	amount: number;
+	/** Cuándo se pagó (AAAA-MM-DD). */
+	paid_on: string;
+	/** Cómo: forma de pago del SAT (03…) o una de la empresa (m_…). */
+	method: string;
+	/** La referencia. */
+	reference: string | null;
+	/** Una nota. */
+	note: string | null;
+	/** valid, o voided si se anuló. */
+	status: "valid" | "voided";
+	/** Por qué se anuló. */
+	void_reason: string | null;
+	/** Cuándo se creó, ISO 8601 con la hora de la Ciudad de México (-06:00). */
+	created_at: string | null;
+	/** Cuándo se anuló. */
+	voided_at: string | null;
+}
+
+/** Lo que pasó con cada orden de una acción sobre varias. */
+export interface PurchaseOrderBulkResult {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "purchase_order_bulk_result";
+	/** Lo que se hizo. */
+	action: "send" | "cancel" | "tag" | "untag";
+	/** A cuántas. */
+	done: number;
+	/** cancel: a cuántos proveedores se avisó por correo. */
+	suppliers_notified: number;
+	/** Las que se quedaron como estaban, cada una con su motivo. */
+	skipped: {
+		/** La orden (pur_…). */
+		id: string;
+		/** Su número. */
+		number: string;
+		/** Por qué se quedó como estaba. */
+		reason: string;
+	}[];
+}
+
+/** Un CFDI recibido de una orden de compra: su anticipo, sus facturas, sus aplicaciones de anticipo y notas. */
+export interface PurchaseOrderInvoice {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "purchase_order_invoice";
+	/** La orden (pur_…). */
+	purchase_order: string;
+	/** Su folio fiscal. */
+	uuid: string;
+	/** advance: CFDI de anticipo; invoice: factura; advance_application: egreso que aplica un anticipo (relación 07); credit_note: nota de crédito. */
+	type: "advance" | "invoice" | "advance_application" | "credit_note";
+	/** Con IVA, en la moneda de la orden (o su parte, si cubre varias órdenes). */
+	total: number;
+	/** Su fecha (AAAA-MM-DD). */
+	date: string;
+	/** Su serie y folio. */
+	series_folio: string | null;
+	/** PUE o PPD. */
+	payment_method: string | null;
+	/** Su forma de pago del SAT. */
+	payment_form: string | null;
+	/** Cómo llegó a la orden: con su recepción, por el Portal de proveedores, la encontró Fiscalisto (anticipos, aplicaciones, servicios con el folio de la orden) o se vinculó a mano. Solo las automatic y manual se desvinculan. */
+	source: "receipt" | "portal" | "automatic" | "manual";
+	/** Los anticipos a los que se relaciona con 07. */
+	related_advances: string[];
+	/** Lo que le falta según el SAT (Anexo 20, Apéndice 6): método PUE de un anticipo, la forma 30 de una aplicación… */
+	notes: string[];
+}
+
+/** Una factura recibida del proveedor de la orden (de 90 días antes de la orden en adelante) que se puede vincular a ella. */
+export interface PurchaseOrderLinkableInvoice {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "purchase_order_linkable_invoice";
+	/** Su folio fiscal. */
+	uuid: string;
+	/** Qué es, como en PurchaseOrderInvoice. */
+	type: "advance" | "invoice" | "advance_application" | "credit_note" | null;
+	/** Con IVA. */
+	total: number;
+	/** Su fecha (AAAA-MM-DD). */
+	date: string;
+	/** Su serie y folio. */
+	series_folio: string | null;
+	/** La orden (pur_…) de la que ya es, si es de otra: no se puede vincular a esta. */
+	other_purchase_order: string | null;
+}
+
+/** El plan de pagos de una orden de compra: en cuántas partes la factura el proveedor, cuándo se paga cada una y cuánto lleva facturado. */
+export interface PurchaseOrderPaymentPlan {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "purchase_order_payment_plan";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** La orden (pur_…). */
+	purchase_order: string;
+	/** La moneda de la orden. */
+	currency: string;
+	/** El total de la orden. */
+	total: number;
+	/** Sus pagos, en orden; [] sin plan (se factura y paga conforme llega). */
+	steps: {
+		/** Su nombre: «Anticipo», «Finiquito». */
+		label: string;
+		/** percent: un % del total; amount: un monto fijo con IVA; rest: lo que falta. */
+		share: "percent" | "amount" | "rest";
+		/** El % o el monto; null con rest. */
+		value: number | null;
+		/** Desde cuándo cuenta: confirmation (el proveedor confirma), delivery (entrega todo) o date. */
+		from: "confirmation" | "delivery" | "date";
+		/** Días o meses después (negativo: antes de la entrega). */
+		offset: number;
+		/** days o months. */
+		unit: "days" | "months";
+		/** Con from date, el día (AAAA-MM-DD). */
+		date: string | null;
+		/** advance: un CFDI de anticipo (clave 84111506), antes de la entrega; partial: una factura por esa parte. */
+		invoice: "advance" | "partial";
+		/** Cuánto es esa parte. */
+		amount: number;
+		/** Lo que ya facturó el proveedor de esa parte. */
+		invoiced: number;
+		/** Cuánto se facturó. */
+		status: "pending" | "partial" | "invoiced";
+		/** Cuándo se paga (AAAA-MM-DD). */
+		due_on: string | null;
+		/** true si la fecha aún es un estimado (no ha confirmado o entregado). */
+		due_estimated: boolean;
+		/** Se paga antes de que llegue la mercancía: el Portal de proveedores no la retiene por «no recibido». */
+		before_delivery: boolean;
+		/** Los folios fiscales que la cubren. */
+		invoices: string[];
+	}[];
+	/** Lo facturado de la orden (sin anticipos aplicados ni notas). */
+	invoiced: number;
+	/** Lo que falta por facturar. */
+	pending: number;
+	/** Lo facturado de más (p. ej. la factura del total que espera su aplicación). */
+	over: number;
+	/** Anticipos que la factura del total relaciona con 07 y aún no aplica un egreso. */
+	advances_awaiting_application: {
+		/** Folio fiscal que asigna el SAT (UUID del Timbre Fiscal Digital), en mayúsculas. */
+		uuid: string;
+		/** Total en la moneda del comprobante (Total). */
+		total: number;
+	}[];
+	/** Los CFDI de la orden. */
+	invoices: PurchaseOrderInvoice[];
+}
+
+/** Una diferencia abierta entre la factura de un proveedor y su orden de compra: se retiene de su pago hasta que se acepta o llega una nota de crédito. */
+export interface PurchaseOrderDifference {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "purchase_order_difference";
+	/** La orden (pur_…). */
+	purchase_order: string;
+	/** La factura del portal (spi_…). */
+	supplier_invoice: string;
+	/** Su folio fiscal. */
+	uuid: string;
+	/** La línea de la factura (-1: su total). */
+	line: number;
+	/** La descripción del concepto facturado. */
+	description: string | null;
+	/** Qué no coincide: price (más caro), qty (más de lo pedido), not_received, not_ordered, tax, total o anticipo. */
+	kinds: ("price" | "qty" | "not_received" | "not_ordered" | "tax" | "total" | "anticipo")[];
+	/** La diferencia en palabras, como la ve la app. */
+	text: string;
+	/** El precio facturado por unidad. */
+	invoiced_price: number;
+	/** El de la orden. */
+	agreed_price: number | null;
+	/** La diferencia, sin IVA. */
+	amount: number;
+	/** La diferencia con IVA: lo que se retiene del pago. */
+	amount_with_tax: number;
+	/** La moneda de la factura. */
+	currency: string;
+	/** Cuándo se le pidió al proveedor que la corrija. */
+	claimed_at: string | null;
+}
+
+/** Un plan de pagos listo o de la empresa (Configurar compras › Planes de pago), para usar en sus órdenes. */
+export interface PaymentPlanTemplate {
+	/** Su id (para template). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "payment_plan_template";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Su nombre. */
+	name: string;
+	/** true si viene listo en Fiscalisto (no se borra). */
+	built_in: boolean;
+	/** Sus pagos. */
+	steps: {
+		/** Su nombre: «Anticipo», «Finiquito». */
+		label: string;
+		/** percent: un % del total; amount: un monto fijo con IVA; rest: lo que falta. */
+		share: "percent" | "amount" | "rest";
+		/** El % o el monto; null con rest. */
+		value: number | null;
+		/** Desde cuándo cuenta: confirmation (el proveedor confirma), delivery (entrega todo) o date. */
+		from: "confirmation" | "delivery" | "date";
+		/** Días o meses después (negativo: antes de la entrega). */
+		offset: number;
+		/** days o months. */
+		unit: "days" | "months";
+		/** Con from date, el día (AAAA-MM-DD). */
+		date: string | null;
+		/** advance: un CFDI de anticipo (clave 84111506), antes de la entrega; partial: una factura por esa parte. */
+		invoice: "advance" | "partial";
+	}[];
+}
+
+/** Cada línea de una factura del portal contra su orden de compra y lo recibido, y lo que se retiene de su pago. */
+export interface SupplierInvoiceDifferences {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "supplier_invoice_differences";
+	/** La factura (spi_…). */
+	supplier_invoice: string;
+	/** ok: coincide; open: tiene diferencias abiertas; closed: ya se resolvieron; null si no va contra una orden. */
+	status: "ok" | "open" | "closed" | null;
+	/** El número de su orden (OC-12). */
+	purchase_order_number: string | null;
+	/** Su moneda. */
+	currency: string;
+	/** Su total. */
+	total: number;
+	/** Lo retenido del pago por diferencias, con IVA. */
+	held: number;
+	/** Lo de las diferencias abiertas, con IVA. */
+	open: number;
+	/** Lo que se paga. */
+	payable: number;
+	/** Cada línea contra su orden y lo recibido. */
+	lines: {
+		/** La línea de la factura (-1: su total). */
+		line: number;
+		/** La descripción del concepto facturado. */
+		description: string | null;
+		/** Su NoIdentificacion. */
+		code: string | null;
+		/** La cantidad facturada. */
+		quantity: number;
+		/** El precio facturado. */
+		unit_price: number;
+		/** Lo pedido. */
+		ordered_quantity: number | null;
+		/** El precio de la orden. */
+		ordered_price: number | null;
+		/** Lo recibido. */
+		received_quantity: number | null;
+		/** Lo que ya se había facturado de esa línea. */
+		invoiced_before: number;
+		/** Qué no coincide ([] si coincide). */
+		kinds: ("price" | "qty" | "not_received" | "not_ordered" | "tax" | "total" | "anticipo")[];
+		/** En palabras. */
+		text: string;
+		/** La diferencia, sin IVA. */
+		amount: number;
+		/** La diferencia con IVA. */
+		amount_with_tax: number;
+		/** ok, open (se retiene), accepted (se paga como se facturó), credited (la cubre una nota de crédito) o replaced (otra factura la sustituye). */
+		status: "ok" | "open" | "accepted" | "credited" | "replaced";
+		/** Cuándo se aceptó. */
+		accepted_at: string | null;
+		/** La nota o factura que la cerró. */
+		closed_by_uuid: string | null;
+		/** Cuándo se le pidió que la corrija. */
+		claimed_at: string | null;
+	}[];
+}
+
+/** Los «Pasos de aprobación» de las órdenes de compra de la empresa (Configurar compras): en qué orden y quién aprueba, y cuándo aplica cada paso. */
+export interface PurchaseApprovalSteps {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "purchase_approval_steps";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Una persona aprueba un solo paso de una orden. */
+	separate_duties: boolean;
+	/** Los pasos, en orden. */
+	steps: {
+		/** Su nombre. */
+		name: string;
+		/** Desde este total (MXN, con IVA). */
+		min_amount: number | null;
+		/** Hasta este total. */
+		max_amount: number | null;
+		/** Condiciones «es»: basta un valor de cada lista. */
+		conditions: {
+			/** Categorías, por ruta. */
+			categories?: string[];
+			/** Productos (prd_…). */
+			products?: string[];
+			/** Proveedores, por RFC. */
+			suppliers?: string[];
+			/** RFC de la empresa que compra. */
+			rfcs?: string[];
+			/** Almacenes (whs_…). */
+			warehouses?: string[];
+			/** Proyectos (prj_…). */
+			projects?: string[];
+			/** Quién hizo la orden (mem_…). */
+			members?: string[];
+			/** Áreas del organigrama. */
+			areas?: string[];
+			/** Monedas. */
+			currencies?: string[];
+			/** Cómo se paga: contado, credito o anticipo. */
+			payment?: string[];
+		};
+		/** Condiciones «no es». */
+		exclude: {
+			/** Categorías, por ruta. */
+			categories?: string[];
+			/** Productos (prd_…). */
+			products?: string[];
+			/** Proveedores, por RFC. */
+			suppliers?: string[];
+			/** RFC de la empresa que compra. */
+			rfcs?: string[];
+			/** Almacenes (whs_…). */
+			warehouses?: string[];
+			/** Proyectos (prj_…). */
+			projects?: string[];
+			/** Quién hizo la orden (mem_…). */
+			members?: string[];
+			/** Áreas del organigrama. */
+			areas?: string[];
+			/** Monedas. */
+			currencies?: string[];
+			/** Cómo se paga: contado, credito o anticipo. */
+			payment?: string[];
+		};
+		/** Solo si subió un precio. */
+		price_rise: boolean;
+		/** Solo a un proveedor del extranjero. */
+		foreign_supplier: boolean;
+		/** Solo la primera orden a un proveedor. */
+		new_supplier: boolean;
+		/** Grupos de condiciones. */
+		groups: {
+			/** all o any. */
+			match: "all" | "any";
+			/** Sus filas. */
+			rows: {
+				/** La condición. */
+				field: string;
+				/** is o not. */
+				operator?: "is" | "not";
+				/** Sus valores. */
+				values?: string[];
+				/** Con amount: desde. */
+				min?: number | null;
+				/** Con amount: hasta. */
+				max?: number | null;
+			}[];
+		}[];
+		/** all: todas sus condiciones; any: basta una. */
+		match: "all" | "any";
+		/** Quién aprueba: members, roles, manager (el jefe en el organigrama) o anyone. */
+		approvers: "members" | "roles" | "manager" | "anyone";
+		/** Con members: las personas (mem_…). */
+		members: string[];
+		/** Con roles: los roles. */
+		roles: string[];
+		/** Con manager: cuántos jefes hacia arriba. */
+		levels: number;
+		/** any: basta una persona; all: todas. */
+		mode: "any" | "all";
+		/** Recordar tras estos días. */
+		remind_after_days: number | null;
+		/** Escalar tras estos días. */
+		escalate_after_days: number | null;
+		/** A quién se escala (mem_…). */
+		escalate_to: string[];
+		/** Espera junto con el paso anterior. */
+		parallel: boolean;
+		/** Se aprueba sola cuando cumple sus condiciones. */
+		auto: boolean;
+	}[];
+}
+
+/** Un proyecto de compras (Compras › Proyectos): lo que se compra para un trabajo. Es de toda la empresa. */
+export interface PurchaseProject {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "purchase_project";
+	/** Su nombre. */
+	name: string;
+	/** Para quién es. */
+	client: string | null;
+	/** Su color en la app. */
+	color: "blue" | "green" | "yellow" | "red" | "gray";
+	/** active, done o canceled. */
+	status: "active" | "done" | "canceled";
+	/** Su presupuesto, sin impuestos. null también si quien creó la llave no ve costos (inventario:costos). */
+	budget: number | null;
+	/** Cuándo empieza. */
+	starts_on: string | null;
+	/** Cuándo termina. */
+	ends_on: string | null;
+	/** Su nota. */
+	note: string | null;
+	/** Lo pedido para él en órdenes enviadas de este emisor, sin impuestos. null sin inventario:costos. */
+	ordered: number | null;
+	/** Lo que está en órdenes en borrador. null sin inventario:costos. */
+	draft: number | null;
+	/** Lo recibido. null sin inventario:costos. */
+	received: number | null;
+	/** Cuántas órdenes de este emisor tienen algo suyo. */
+	purchase_orders: number;
+}
+
+/** A qué proyectos va una orden de compra. */
+export interface PurchaseOrderProjects {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "purchase_order_projects";
+	/** La orden (pur_…). */
+	purchase_order: string;
+	/** El proyecto de la orden (o de lo que no se reparte). */
+	project: string | null;
+	/** Partes de líneas a otros proyectos. */
+	lines: {
+		/** La línea (pol_…). */
+		line: string;
+		/** Su proyecto. */
+		project: string;
+		/** Cuánto; null: lo que queda de la línea. */
+		quantity: number | null;
+	}[];
+	/** Cómo queda repartida. */
+	projects: {
+		/** El proyecto. */
+		project: string;
+		/** Su nombre. */
+		name: string;
+		/** Cuánto de la orden es suyo, sin impuestos. null sin inventario:costos. */
+		amount: number | null;
+	}[];
+	/** Lo que no es de ningún proyecto. null sin inventario:costos. */
+	unassigned: number | null;
+}
+
+/** Una compra frecuente (Compras › Compras frecuentes): lo mismo al mismo proveedor en sus días, como recordatorio o como borrador de orden. */
+export interface PurchaseSchedule {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "purchase_schedule";
+	/** Su nombre. */
+	name: string;
+	/** El almacén (whs_…). */
+	warehouse: string;
+	/** El proveedor. */
+	supplier: {
+		/** Su RFC. */
+		tax_id: string;
+		/** Su nombre. */
+		name: string | null;
+	};
+	/** weekly, monthly o none. */
+	repeat: "weekly" | "monthly" | "none";
+	/** Sus días. */
+	days: number[];
+	/** remind: recuerda; draft: hace el borrador. */
+	action: "remind" | "draft";
+	/** A quién le avisa (mem_…). */
+	notify: string[];
+	/** true si está pausada. */
+	paused: boolean;
+	/** Cuándo corre la siguiente vez. */
+	next_on: string | null;
+	/** Cuándo corrió la última vez. */
+	last_run_on: string | null;
+	/** La última orden que hizo (pur_…). */
+	last_purchase_order: string | null;
+	/** Lo que se pide. */
+	lines: {
+		/** El producto (prd_…). */
+		product: string;
+		/** Su nombre. */
+		description: string;
+		/** Cuánto se pide. */
+		quantity: number;
+		/** Su precio, si se dio. null también sin inventario:costos. */
+		unit_price: number | null;
+	}[];
+	/** Lo que costaría, antes de IVA, al último precio del proveedor. null sin inventario:costos. */
+	estimate: number | null;
+}
+
+/** Cómo está configurado el Portal de proveedores de un RFC (Requisitos y reglas). */
+export interface SupplierPortalSettings {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "supplier_portal_settings";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Si el portal está encendido. */
+	enabled: boolean;
+	/** El mensaje que ven los proveedores. */
+	welcome_message: string | null;
+	/** El correo para dudas de pagos. */
+	contact_email: string | null;
+	/** Sus reglas como las guarda la app: requireApproval, poMode, tolerance, payReceivedOnly, earlyPayRate, payTerms, checks, usos, metodos, monedas… (guía «Portal de proveedores»). */
+	rules: Record<string, unknown>;
+	/** El enlace de alta abierta, si está encendida. */
+	open_signup_url: string | null;
+}
+
+/** Algo que el Portal de proveedores pide: un documento o un dato, en el alta o con cada factura. */
+export interface SupplierPortalRequirement {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "supplier_portal_requirement";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** onboarding: en su alta; invoice: con cada factura. */
+	scope: "onboarding" | "invoice";
+	/** document o field. */
+	kind: "document" | "field";
+	/** El documento (csf, opinion_32d, repse…). */
+	preset: string | null;
+	/** Su nombre. */
+	label: string;
+	/** Sus indicaciones. */
+	help: string | null;
+	/** Un campo: su tipo. */
+	field_type: string | null;
+	/** Con select: sus opciones. */
+	options: string[];
+	/** Un campo: sus validaciones. */
+	validation: Record<string, unknown> | null;
+	/** Obligatorio. */
+	required: boolean;
+	/** A quién se le pide. */
+	applies_to: "todos" | "morales" | "fisicas" | "repse";
+	/** Cada cuánto vence. */
+	renewal: "nunca" | "mensual" | "trimestral" | "anual" | "dias";
+	/** Con dias: cuántos. */
+	renewal_days: number | null;
+	/** Un documento: los archivos que acepta. */
+	formats: string[];
+}
+
+/** Lo que un proveedor del portal subió para un requisito de su alta, y su revisión. */
+export interface PortalSupplierRequirement {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "portal_supplier_requirement";
+	/** El requisito que se le pide al proveedor. */
+	requirement: SupplierPortalRequirement;
+	/** missing, pending (espera revisión), rejected, approved, expiring o expired. */
+	status: "missing" | "pending" | "rejected" | "approved" | "expiring" | "expired";
+	/** Un campo: lo que contestó. */
+	value: string | null;
+	/** Un documento: su archivo. */
+	file_name: string | null;
+	/** Lo que Fiscalisto vio mal al leerlo. */
+	problem: string | null;
+	/** Su fecha de emisión. */
+	issued_on: string | null;
+	/** Cuándo vence. */
+	expires_on: string | null;
+	/** El motivo del rechazo. */
+	note: string | null;
+	/** Cuándo lo subió. */
+	submitted_at: string | null;
+	/** Cuándo se revisó. */
+	reviewed_at: string | null;
+}
+
+/** Una requisición: lo que un almacén le pide a Compras. */
+export interface Requisition {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "requisition";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Su número: REQ-3. */
+	number: string;
+	/** pending (espera a Compras), ordered (ya tiene orden), rejected o canceled. */
+	status: "pending" | "ordered" | "rejected" | "canceled";
+	/** El almacén que lo pide (whs_…). */
+	warehouse: string;
+	/** Para cuándo (AAAA-MM-DD). */
+	needed_by: string | null;
+	/** Su nota. */
+	note: string | null;
+	/** Lo que se pide. */
+	lines: {
+		/** La línea (rql_…). */
+		id: string;
+		/** El producto (prd_…). */
+		product: string;
+		/** El nombre del producto. */
+		description: string | null;
+		/** Cuánto se pide. */
+		quantity: number;
+		/** Su nota. */
+		note: string | null;
+		/** La orden de compra a la que fue (pur_…), o null si aún espera. */
+		purchase_order: string | null;
+	}[];
+	/** Las órdenes de compra que salieron de ella. */
+	purchase_orders: string[];
+	/** Por qué se rechazó. */
+	rejection_reason: string | null;
+	/** Cuándo se creó, ISO 8601 con la hora de la Ciudad de México (-06:00). */
+	created_at: string | null;
+	/** Cuándo Compras la atendió o rechazó. */
+	decided_at: string | null;
+}
+
+/** Las órdenes de compra que salieron de unas requisiciones. */
+export interface RequisitionOrdersResult {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "requisition_orders_result";
+	/** Las órdenes en borrador que se hicieron (pur_…). */
+	purchase_orders: string[];
+	/** Las líneas sin proveedor conocido (rql_…): su requisición sigue esperando. */
+	skipped_lines: string[];
+	/** Las requisiciones que quedaron atendidas (prq_…). */
+	requisitions_done: string[];
+}
+
+/** Un producto en el catálogo de un proveedor, con su precio y condiciones. */
+export interface SupplierProduct {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "supplier_product";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El proveedor (su RFC). */
+	supplier: string;
+	/** El producto (prd_…). */
+	product: string;
+	/** El nombre del producto. */
+	description: string | null;
+	/** Su SKU. */
+	sku: string | null;
+	/** El código del proveedor para el producto. */
+	supplier_code: string | null;
+	/** Su último precio por unidad sin impuestos. */
+	price: number | null;
+	/** El precio de antes, para ver cuánto subió. */
+	previous_price: number | null;
+	/** La moneda del precio (null: MXN). */
+	currency: string | null;
+	/** Desde cuándo tiene ese precio (AAAA-MM-DD). */
+	price_date: string | null;
+	/** Lo mínimo que vende. */
+	min_quantity: number | null;
+	/** En cuántos días entrega. */
+	lead_days: number | null;
+	/** Si es a quien se le compra este producto. */
+	preferred: boolean;
+	/** El descuento que da, en %. */
+	discount_percent: number | null;
+	/** Su IEPS como % del precio. */
+	ieps_rate: number | null;
+	/** Su IEPS en pesos por unidad. */
+	ieps_quota: number | null;
+}
+
+/** Un producto que salió del catálogo de un proveedor. */
+export interface DeletedSupplierProduct {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "supplier_product";
+	/** El proveedor (su RFC). */
+	supplier: string;
+	/** El producto (prd_…). */
+	product: string;
+	/** Siempre true: ya no está en su catálogo. */
+	deleted: true;
+}
+
+/** Lo que hizo una lista de precios importada. */
+export interface SupplierPriceImport {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "supplier_price_import";
+	/** El proveedor (su RFC). */
+	supplier: string;
+	/** Cuántos precios cambiaron o se agregaron. */
+	saved: number;
+	/** Cuántos productos nuevos se crearon (create_products). */
+	created: number;
+	/** Cuántos ya tenían ese precio. */
+	unchanged: number;
+	/** Los renglones que se quedaron fuera. */
+	unmatched: {
+		/** El renglón (desde 0) de rows. */
+		row: number;
+		/** Por qué no se encontró su producto. */
+		reason: string;
+	}[];
+}
+
+/** Precios nuevos que un proveedor propone en el Portal de proveedores. */
+export interface SupplierPriceRequest {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "supplier_price_request";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El proveedor (su RFC). */
+	supplier: string;
+	/** pending espera, approved, partial (aprobada en parte), rejected o withdrawn (el proveedor la retiró). */
+	status: "pending" | "approved" | "partial" | "rejected" | "withdrawn";
+	/** Desde cuándo valen los precios aprobados (AAAA-MM-DD). */
+	starts_on: string;
+	/** Por qué, en palabras del proveedor. */
+	note: string | null;
+	/** Lo que se le respondió. */
+	decision_note: string | null;
+	/** Cada producto con su precio de antes y el propuesto. */
+	lines: {
+		/** El producto (prd_…). */
+		product: string;
+		/** Su nombre cuando se propuso. */
+		description: string;
+		/** El código del proveedor. */
+		supplier_code: string | null;
+		/** El precio que tenía. */
+		previous_price: number | null;
+		/** El que propone. */
+		price: number;
+		/** Cuánto cambia, en %. */
+		change_percent: number | null;
+		/** Cómo quedó este producto. */
+		status: "pending" | "approved" | "rejected" | "withdrawn";
+	}[];
+	/** Cuándo se creó, ISO 8601 con la hora de la Ciudad de México (-06:00). */
+	created_at: string | null;
+	/** Cuándo se decidió. */
+	decided_at: string | null;
+}
+
 /** La opinión de cumplimiento de obligaciones fiscales (32-D) más reciente del emisor, como la dio el SAT. */
 export interface ComplianceOpinion {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
@@ -7448,6 +9733,27 @@ export interface PayrollProvision {
 		base: number;
 		/** Importe. */
 		amount: number;
+	}[];
+	/** Desglose por registro patronal con su prima de riesgo, trabajadores y cuotas patronales. */
+	registrations: {
+		/** Registro patronal ante el IMSS (11 caracteres). */
+		employer_registration: string;
+		/** Etiqueta opcional para identificar la sucursal o centro de trabajo. */
+		label: string | null;
+		/** Prima de riesgo de trabajo de este registro (como fracción). */
+		employer_risk_premium: number;
+		/** true si la prima de riesgo de este registro fue guardada explícitamente. */
+		employer_risk_premium_saved: boolean;
+		/** Prima de riesgo de trabajo (fracción) leída de la emisión EMA. */
+		emision_risk_premium: number | null;
+		/** Trabajadores en la emisión de este registro patronal. */
+		employees_count: number;
+		/** Cuotas patronales al IMSS de este registro patronal. */
+		imss: number;
+		/** Retiro y cesantía y vejez de este registro patronal. */
+		sar: number;
+		/** Aportación al Infonavit de este registro patronal. */
+		infonavit: number;
 	}[];
 	/** La póliza de provisión (mje_…) si ya se registró, o null. Es una póliza a mano de tipo adjustment. */
 	manual_entry: string | null;
@@ -9826,6 +12132,284 @@ export interface VatRefund {
 	} | null;
 }
 
+/** El seguimiento de una solicitud de devolución de IVA presentada (o por presentar) en el SAT, con sus plazos. Registrarla no presenta nada en el SAT. */
+export interface VatRefundRequest {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "vat_refund_request";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El mes del saldo a favor (AAAA-MM). */
+	month: string;
+	/** preparing (por presentar), filed (presentada), information_requested (con requerimiento), authorized, partially_authorized (en parte), deposited, denied (negada) o withdrawn (desistida). */
+	status: "preparing" | "filed" | "information_requested" | "authorized" | "partially_authorized" | "deposited" | "denied" | "withdrawn";
+	/** El monto que pide de vuelta. */
+	amount: number;
+	/** true si es un remanente. */
+	remainder: boolean;
+	/** El número de control del SAT, o null. */
+	control_number: string | null;
+	/** Cuándo se presentó, o null. */
+	filed_on: string | null;
+	/** Sus requerimientos de información. */
+	information_requests: {
+		/** Cuándo se notificó. */
+		notified_on: string;
+		/** Días hábiles para contestarlo (20 o 10). */
+		business_days: number;
+		/** Cuándo se contestó, o null si está pendiente. */
+		answered_on: string | null;
+	}[];
+	/** Cuándo se notificó la resolución, o null. */
+	resolved_on: string | null;
+	/** Lo autorizado, o null. */
+	amount_authorized: number | null;
+	/** Cuándo se depositó, o null. */
+	deposited_on: string | null;
+	/** Lo depositado, o null. */
+	amount_deposited: number | null;
+	/** La CLABE del depósito, o null. */
+	clabe: string | null;
+	/** Notas, o null. */
+	notes: string | null;
+	/** Los plazos que calcula Fiscalisto. */
+	deadlines: {
+		/** El día en que el SAT debe resolver (40 días hábiles, CFF art. 22), o null antes de presentarla o con un requerimiento pendiente. */
+		sat_resolves_by: string | null;
+		/** Días hábiles hasta sat_resolves_by; negativo si el SAT va tarde. */
+		business_days_to_resolve: number | null;
+		/** El último día para contestar el requerimiento pendiente, o null. */
+		information_request_due: string | null;
+		/** Días hábiles que el plazo se detuvo por requerimientos. */
+		suspended_business_days: number;
+		/** true si el SAT no resolvió en plazo: debe intereses (CFF art. 22-A). */
+		sat_late: boolean;
+		/** Negada: el último día para el recurso de revocación, o null. */
+		appeal_until: string | null;
+	};
+	/** Cuándo se registró. */
+	created_at: string;
+	/** Cuándo cambió por última vez. */
+	updated_at: string;
+}
+
+/** El Calendario fiscal del emisor: sus obligaciones con fecha límite y si ya se presentaron. */
+export interface TaxDeadlines {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "tax_deadlines";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Hoy, para el SAT (AAAA-MM-DD). */
+	today: string;
+	/** Las obligaciones de hace 60 días a 120 días adelante. */
+	deadlines: {
+		/** mensual, diot, balanza, anual, nomina_anual… */
+		obligation: string;
+		/** El paso que la marca en POST /v1/accounting/close_steps. */
+		step: string;
+		/** AAAA-MM, o AAAA si es anual. */
+		period: string;
+		/** Qué es, en palabras. */
+		title: string;
+		/** Su fecha límite. */
+		due_on: string;
+		/** Con la prórroga por el sexto dígito del RFC, o null. */
+		due_extended_on: string | null;
+		/** Días hábiles hasta due_on; negativo si venció. */
+		business_days_left: number;
+		/** Su fundamento. */
+		basis: string;
+		/** Lo que falta saber para decir si se debe, o null. */
+		to_confirm: string | null;
+		/** Persona física: el año cuyos ingresos deciden si se presenta (regla 2.8.1.17), o null. */
+		depends_on_income_of: number | null;
+		/** Cuándo se presentó (por el SAT o la marca de una persona), o null. */
+		filed_on: string | null;
+		/** sat si lo muestra el SAT; manual si solo una persona lo marcó; null. */
+		filed_by: "sat" | "manual" | null;
+		/** true si una persona la marcó presentada. */
+		marked: boolean;
+		/** Lo que muestra el SAT de esa obligación, o null. */
+		sat_record: {
+			/** declaration (una declaración) o electronic_accounting (un envío de balanza). */
+			kind: "declaration" | "electronic_accounting";
+			/** filed (la declaración aparece presentada), accepted, received o rejected (el estado del envío). */
+			status: "filed" | "accepted" | "received" | "rejected";
+			/** Su fecha (AAAA-MM-DD), o null. */
+			date: string | null;
+			/** Número de operación o folio. */
+			folio: string;
+			/** Lo que dejó por pagar según su acuse, o null. */
+			amount_due: number | null;
+			/** Los motivos de un rechazo, o null. */
+			messages: string | null;
+		} | null;
+	}[];
+	/** Persona física: la pregunta de la regla 2.8.1.17 por año. */
+	income_questions: {
+		/** El año de los ingresos. */
+		income_year: number;
+		/** El ejercicio cuya DIOT y contabilidad electrónica decide. */
+		decides_year: number;
+		/** La respuesta, o null si falta (POST /v1/accounting/income_up_to_4m). */
+		up_to_4m: boolean | null;
+		/** Lo que suman sus CFDI emitidos ese año (una pista), o null. */
+		invoiced: number | null;
+	}[];
+}
+
+/** Un paso del cierre marcado (o desmarcado). */
+export interface CloseStep {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "close_step";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** AAAA-MM, o AAAA. */
+	period: string;
+	/** El paso. */
+	step: string;
+	/** true si quedó hecho. */
+	done: boolean;
+	/** Su nota, o null. */
+	note: string | null;
+}
+
+/** Si los ingresos de un año de una persona física llegaron a $4,000,000 (regla 2.8.1.17). */
+export interface IncomeUpTo4m {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "income_up_to_4m";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El año de los ingresos. */
+	income_year: number;
+	/** El ejercicio que decide. */
+	decides_year: number;
+	/** La respuesta, o null (borrada). */
+	up_to_4m: boolean | null;
+}
+
+/** Un archivo guardado con una póliza a mano: el estado de cuenta, un contrato, el cálculo de una provisión. */
+export interface ManualEntryFile {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "manual_entry_file";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Su póliza (mje_…). */
+	manual_entry: string;
+	/** Su nombre. */
+	file_name: string;
+	/** Su tipo (application/pdf…). */
+	content_type: string;
+	/** Su tamaño en bytes. */
+	size: number;
+	/** Quién lo subió (su nombre), o null si fue la API de un emisor. */
+	uploaded_by: string | null;
+	/** Cuándo se subió. */
+	created_at: string;
+}
+
+/** Qué cambió en un mes cerrado desde que se cerró. */
+export interface ClosedPeriodChanges {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "closed_period_changes";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El mes (AAAA-MM). */
+	month: string;
+	/** true si algo cambió desde que se cerró; false si no está cerrado, se cerró antes de guardar sus saldos o nada cambió. */
+	changed: boolean;
+	/** Cuándo se cerró, o null. */
+	closed_at: string | null;
+	/** Las cuentas cuyos cargos, abonos o saldo cambiaron. */
+	accounts: {
+		/** El número de cuenta. */
+		number: string;
+		/** Su nombre. */
+		name: string;
+		/** Al cerrar. */
+		before: {
+			/** Cargos. */
+			debit: number;
+			/** Abonos. */
+			credit: number;
+			/** Saldo final. */
+			balance: number;
+		};
+		/** Ahora. */
+		now: {
+			/** Cargos. */
+			debit: number;
+			/** Abonos. */
+			credit: number;
+			/** Saldo final. */
+			balance: number;
+		};
+	}[];
+	/** Los CFDI del mes que probablemente lo cambiaron (hasta 50). */
+	cfdi: {
+		/** Su folio fiscal. */
+		uuid: string;
+		/** Su fecha (AAAA-MM-DD). */
+		date: string;
+		/** Su tipo de comprobante (I, E, P…). */
+		type: string;
+		/** Su total. */
+		total: number;
+		/** El cliente o proveedor. */
+		counterparty: string;
+		/** new (llegó después del cierre) o canceled (se canceló después). */
+		reason: "new" | "canceled";
+	}[];
+}
+
+/** La contabilidad electrónica que el SAT tiene recibida del RFC del emisor en un año, leída con su e.firma. */
+export interface ElectronicAccountingReceipts {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "electronic_accounting_receipts";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El ejercicio. */
+	year: number;
+	/** Los envíos de ese año, por mes. */
+	receipts: {
+		/** El mes (1 a 12; 13 la balanza ajustada al cierre). */
+		month: number;
+		/** trial_balance (balanza), chart_of_accounts (catálogo) u other. */
+		kind: "trial_balance" | "chart_of_accounts" | "other";
+		/** El tipo de archivo, como lo dice el SAT. */
+		file_type: string;
+		/** Normal o complementaria, como lo dice el SAT. */
+		submission_type: string | null;
+		/** El motivo de un envío de pólizas o auxiliares, o null. */
+		reason: string | null;
+		/** Su folio. */
+		folio: string;
+		/** Cuándo lo recibió el SAT, o null. */
+		received_at: string | null;
+		/** Su estado en el SAT (Aceptado, Rechazado…). */
+		status: string;
+		/** Los motivos de un rechazo, o null. */
+		messages: string | null;
+	}[];
+}
+
 /** Una tienda de Shopify, WooCommerce, Tiendanube, Mercado Libre o Amazon cuyos pedidos pagados se vuelven tickets de autofactura del emisor. */
 export interface StoreConnection {
 	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
@@ -10346,10 +12930,16 @@ export interface PayoutTransfer {
 	invoices: {
 		/** Folio fiscal que asigna el SAT (UUID del Timbre Fiscal Digital), en mayúsculas. */
 		uuid: string | null;
-		/** Importe. */
+		/** Lo que se paga de la factura, en su moneda (currency). */
 		amount: number;
 		/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
 		currency: string;
+		/** Lo mismo en pesos: lo que sale por SPEI. Igual a amount en una factura en pesos. */
+		amount_mxn: number;
+		/** En otra moneda, los pesos por 1 con que se convirtió (hasta 6 decimales); null en pesos. */
+		exchange_rate: number | null;
+		/** De dónde salió exchange_rate: official (el oficial del día: DOF o Banxico), invoice (el de la factura), agreed (acordado con el proveedor: agreed_exchange_rates) o manual. null en pesos. */
+		exchange_rate_source: "official" | "invoice" | "agreed" | "manual" | null;
 		/** true si es un pago sin factura (anticipo, depósito…). */
 		without_invoice: boolean;
 		/** Descripción. */
@@ -11303,7 +13893,7 @@ export interface CfdiVerification {
 }
 
 /** Lo que puede pasar: el tipo de cada evento. */
-export type EventType = "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched";
+export type EventType = "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "idse_lote.processed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched";
 
 /** Algo que pasó en su cuenta: el objeto completo como quedó. Se manda a sus webhooks firmado (Standard Webhooks). */
 export interface EventBase<T extends EventType = EventType, O = unknown> {
@@ -11311,7 +13901,7 @@ export interface EventBase<T extends EventType = EventType, O = unknown> {
 	id: string;
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "event";
-	/** Qué pasó: invoice.stamped, invoice.failed, invoice.canceled, invoice.cancellation_pending, invoice.cancellation_rejected, invoice.cancellation_failed, invoice.paid, invoice.partially_paid, retention.stamped, retention.failed, retention.canceled, invoice_batch.completed, payroll_batch.completed, customer.created, customer.updated, customer.deleted, product.created, product.updated, product.deleted, customer_data_request.completed, sat_download.completed, sat_download.failed, sat_declaration.created, sat_declaration.updated, sat_refresh.completed, sat_refresh.failed, ticket.invoiced, ticket.included_in_global, pos.shift_closed, recurring_invoice.failed, quote.viewed, quote.accepted, quote.changes_requested, quote.rejected, quote.withdrawn, sales_order.confirmed, sales_order.customer_confirmed, sales_order.delivered, sales_order.paid, sales_order.canceled, supplier_invoice.received, supplier_invoice.approved, supplier_invoice.rejected, supplier_invoice.scheduled, supplier_invoice.paid, portal_supplier.approved, payout.approved, payout.paid, payout.partially_paid, payout.failed, payout.canceled, payout_transfer.succeeded, payout_transfer.failed, payout_transfer.returned, issuer.ready, balance.low, usage.high, test_clock.ready o rule.matched. */
+	/** Qué pasó: invoice.stamped, invoice.failed, invoice.canceled, invoice.cancellation_pending, invoice.cancellation_rejected, invoice.cancellation_failed, invoice.paid, invoice.partially_paid, retention.stamped, retention.failed, retention.canceled, invoice_batch.completed, payroll_batch.completed, customer.created, customer.updated, customer.deleted, product.created, product.updated, product.deleted, customer_data_request.completed, sat_download.completed, sat_download.failed, sat_declaration.created, sat_declaration.updated, sat_refresh.completed, sat_refresh.failed, idse_lote.processed, idse_emision.ready, idse_connection.failed, ticket.invoiced, ticket.included_in_global, pos.shift_closed, recurring_invoice.failed, quote.viewed, quote.accepted, quote.changes_requested, quote.rejected, quote.withdrawn, sales_order.confirmed, sales_order.customer_confirmed, sales_order.delivered, sales_order.paid, sales_order.canceled, purchase_order.created, purchase_order.approved, purchase_order.rejected, purchase_order.sent, purchase_order.partially_received, purchase_order.received, purchase_order.paid, purchase_order.closed, purchase_order.canceled, supplier_invoice.received, supplier_invoice.approved, supplier_invoice.rejected, supplier_invoice.scheduled, supplier_invoice.paid, portal_supplier.approved, payout.approved, payout.paid, payout.partially_paid, payout.failed, payout.canceled, payout_transfer.succeeded, payout_transfer.failed, payout_transfer.returned, issuer.ready, balance.low, usage.high, test_clock.ready o rule.matched. */
 	type: T;
 	/** Versión de la API con que se armó el objeto. */
 	api_version: string;
@@ -11343,6 +13933,9 @@ export type Event =
 	| EventBase<"retention.canceled", Retention>
 	| EventBase<"invoice_batch.completed", InvoiceBatch>
 	| EventBase<"payroll_batch.completed", PayrollBatch>
+	| EventBase<"idse_lote.processed", IdseLote>
+	| EventBase<"idse_emision.ready", IdseEmision>
+	| EventBase<"idse_connection.failed", IdseConnection>
 	| EventBase<"customer.created", Customer>
 	| EventBase<"customer.updated", Customer>
 	| EventBase<"customer.deleted", Customer>
@@ -11370,6 +13963,15 @@ export type Event =
 	| EventBase<"sales_order.delivered", SalesOrder>
 	| EventBase<"sales_order.paid", SalesOrder>
 	| EventBase<"sales_order.canceled", SalesOrder>
+	| EventBase<"purchase_order.created", PurchaseOrder>
+	| EventBase<"purchase_order.approved", PurchaseOrder>
+	| EventBase<"purchase_order.rejected", PurchaseOrder>
+	| EventBase<"purchase_order.sent", PurchaseOrder>
+	| EventBase<"purchase_order.partially_received", PurchaseOrder>
+	| EventBase<"purchase_order.received", PurchaseOrder>
+	| EventBase<"purchase_order.paid", PurchaseOrder>
+	| EventBase<"purchase_order.closed", PurchaseOrder>
+	| EventBase<"purchase_order.canceled", PurchaseOrder>
 	| EventBase<"supplier_invoice.received", SupplierInvoice>
 	| EventBase<"supplier_invoice.approved", SupplierInvoice>
 	| EventBase<"supplier_invoice.rejected", SupplierInvoice>
@@ -11675,6 +14277,165 @@ export interface PosLoyaltyAccount {
 	created_at: string;
 }
 
+/** Un ingreso o retiro de efectivo del cajón durante un turno. */
+export interface PosCashMovement {
+	/** Identificador del movimiento. */
+	id: string;
+	/** Tipo de objeto (`pos_cash_movement`). */
+	object: "pos_cash_movement";
+	/** true en producción, false en pruebas. */
+	livemode: boolean;
+	/** El emisor (iss_…) dueño del turno. */
+	issuer: string;
+	/** El turno donde se registró. */
+	session_id: string;
+	/** `in`: ingreso o fondo al cajón; `out`: retiro o sangría. */
+	kind: "in" | "out";
+	/** El monto, en pesos. */
+	amount: number;
+	/** El motivo. */
+	reason: string;
+	/** Cuándo se registró. */
+	created_at: string;
+}
+
+/** Una venta de Punto de venta: su ticket, con los totales, impuestos y existencias como si se cobrara en la caja. */
+export interface PosSale {
+	/** La venta: su `ticket_id` al devolverla (POST /v1/pos/sessions/{id}/returns). */
+	id: string;
+	/** Tipo de objeto (`pos_sale`). */
+	object: "pos_sale";
+	/** true en producción, false en pruebas. */
+	livemode: boolean;
+	/** El emisor (iss_…) que vendió. */
+	issuer: string;
+	/** Su ticket (tkt_…): se ve en GET /v1/tickets/{id} y se factura a un cliente con POST /v1/tickets/{id}/invoice. */
+	ticket: string;
+	/** El turno donde se cobró. */
+	session_id: string;
+	/** La caja del turno. */
+	register_id: string | null;
+	/** Folio del ticket. */
+	folio: string;
+	/** Código del ticket con su dígito verificador: con él se factura. */
+	code: string;
+	/** Cuándo se vendió. */
+	sold_at: string;
+	/** RFC del cliente. */
+	customer_tax_id: string | null;
+	/** Nombre del cliente. */
+	customer_name: string | null;
+	/** Correo del cliente. */
+	customer_email: string | null;
+	/** Los renglones, con los precios e impuestos de la caja. */
+	lines: {
+		/** Su número de renglón: el que se manda al devolverlo. */
+		line_index: number;
+		/** El producto del catálogo, o null en un concepto libre. */
+		product_id: number | null;
+		/** Descripción. */
+		description: string;
+		/** Clave de producto del SAT. */
+		product_key: string;
+		/** Clave de unidad del SAT. */
+		unit_key: string;
+		/** Cantidad. */
+		quantity: number;
+		/** Precio unitario con impuestos, antes de descuentos. */
+		unit_price: number;
+		/** Descuento del renglón, con impuestos. */
+		discount: number;
+		/** Importe sin impuestos. */
+		subtotal: number;
+		/** IVA trasladado. */
+		iva: number;
+		/** IEPS trasladado. */
+		ieps: number;
+		/** Lo que se cobró del renglón. */
+		total: number;
+	}[];
+	/** Suma sin impuestos. */
+	subtotal: number;
+	/** Descuentos, con impuestos. */
+	discount_total: number;
+	/** IEPS trasladado. */
+	ieps_total: number;
+	/** IVA trasladado. */
+	iva_total: number;
+	/** Impuestos locales. */
+	local_tax_total: number;
+	/** Total de la venta (sin propina). */
+	total: number;
+	/** Propina. */
+	tip: number;
+	/** Cómo se pagó. */
+	payments: {
+		/** Forma de pago de la caja. */
+		method: string;
+		/** Lo que se aplicó a la venta. */
+		amount: number;
+		/** Lo que entregó el cliente. */
+		tendered: number;
+		/** El cambio que se le dio. */
+		change: number;
+		/** Referencia del cobro. */
+		reference: string | null;
+	}[];
+	/** Lo que entregó el cliente en total. */
+	amount_tendered: number;
+	/** El cambio. */
+	change: number;
+	/** La liga para que el cliente facture el ticket en el portal de autofactura, o null si el emisor no lo tiene. */
+	self_invoice_url: string | null;
+	/** A quién se mandó el ticket por correo (receipt_email), o null. */
+	receipt_emailed_to: string | null;
+	/** Si se pidió receipt_email y no se pudo mandar, por qué (la venta queda hecha). */
+	receipt_email_error: string | null;
+}
+
+/** Una devolución de Punto de venta, total o parcial. */
+export interface PosReturn {
+	/** Identificador de la devolución. */
+	id: string;
+	/** Tipo de objeto (`pos_return`). */
+	object: "pos_return";
+	/** true en producción, false en pruebas. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El turno donde se registró. */
+	session_id: string;
+	/** La venta que se devolvió. */
+	ticket_id: string;
+	/** Lo que regresó. */
+	items: {
+		/** El renglón de la venta. */
+		line_index: number;
+		/** El producto, o null. */
+		product_id: number | null;
+		/** Descripción. */
+		description: string;
+		/** Cuánto regresó. */
+		quantity: number;
+		/** Lo que se reembolsa por él. */
+		refund_total: number;
+		/** `restock` regresó al inventario; `merma` se dio de baja. */
+		disposition: "restock" | "merma";
+	}[];
+	/** Cómo se reembolsó. */
+	refund_method: string;
+	/** Lo reembolsado. */
+	refund_amount: number;
+	/** El saldo a favor (SC-…) emitido, si se reembolsó así. */
+	store_credit_code: string | null;
+	/** La nota de crédito timbrada, si la venta estaba facturada. */
+	credit_note_uuid: string | null;
+	/** El motivo. */
+	reason: string;
+	/** Cuándo se registró. */
+	created_at: string;
+}
+
 /** Confirmación de que se borró. */
 export interface Deleted {
 	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
@@ -11763,6 +14524,17 @@ export interface ReceivableList {
 	object: "list";
 	/** Los objetos de esta página. */
 	data: Receivable[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface CollectionReminderList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: CollectionReminder[];
 	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
 	has_more: boolean;
 	/** La ruta de esta lista. */
@@ -11862,6 +14634,39 @@ export interface ImssMovementList {
 	object: "list";
 	/** Los objetos de esta página. */
 	data: ImssMovement[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface IdseSubmissionList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: IdseSubmission[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface IdseLoteList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: IdseLote[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface IdseEmisionList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: IdseEmision[];
 	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
 	has_more: boolean;
 	/** La ruta de esta lista. */
@@ -12132,6 +14937,17 @@ export interface AttendanceRotationList {
 	url: string;
 }
 
+export interface AttendanceSiteList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: AttendanceSite[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
 export interface ExpensePersonList {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "list";
@@ -12308,6 +15124,204 @@ export interface ProductionOrderList {
 	url: string;
 }
 
+export interface PurchaseOrderList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PurchaseOrder[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PurchaseOrderHistoryEntryList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PurchaseOrderHistoryEntry[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PurchaseOrderPaymentList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PurchaseOrderPayment[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PurchaseOrderInvoiceList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PurchaseOrderInvoice[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PurchaseOrderLinkableInvoiceList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PurchaseOrderLinkableInvoice[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PurchaseOrderDifferenceList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PurchaseOrderDifference[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PurchaseProjectList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PurchaseProject[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PurchaseScheduleList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PurchaseSchedule[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface SupplierPortalRequirementList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: SupplierPortalRequirement[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PortalSupplierRequirementList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PortalSupplierRequirement[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PaymentPlanTemplateList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PaymentPlanTemplate[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface RequisitionList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: Requisition[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface SupplierProductList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: SupplierProduct[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface SupplierPriceRequestList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: SupplierPriceRequest[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface StockTransferList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: StockTransfer[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface StockCountList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: StockCount[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface StockCountLineList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: StockCountLine[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface ReorderSuggestionList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: ReorderSuggestion[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
 export interface SatCatalogEntryList {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "list";
@@ -12412,6 +15426,39 @@ export interface SatRetentionList {
 	object: "list";
 	/** Los objetos de esta página. */
 	data: SatRetention[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface QueuedInvoiceList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: QueuedInvoice[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface ApprovalRequestList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: ApprovalRequest[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface CancellationRequestList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: CancellationRequest[];
 	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
 	has_more: boolean;
 	/** La ruta de esta lista. */
@@ -12583,6 +15630,17 @@ export interface JournalEntryList {
 	url: string;
 }
 
+export interface VatRefundRequestList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: VatRefundRequest[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
 export interface LedgerAccountList {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "list";
@@ -12599,6 +15657,17 @@ export interface ManualJournalEntryList {
 	object: "list";
 	/** Los objetos de esta página. */
 	data: ManualJournalEntry[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface ManualEntryFileList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: ManualEntryFile[];
 	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
 	has_more: boolean;
 	/** La ruta de esta lista. */
@@ -12698,6 +15767,28 @@ export interface RecurringInvoiceList {
 	object: "list";
 	/** Los objetos de esta página. */
 	data: RecurringInvoice[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface InpcAdjustmentList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: InpcAdjustment[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PendingItemList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PendingItem[];
 	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
 	has_more: boolean;
 	/** La ruta de esta lista. */
@@ -14074,6 +17165,19 @@ export interface CreateIssuerParams {
 	zip: string;
 	/** Registro patronal ante el IMSS (RegistroPatronal), 11 caracteres. Necesario para timbrar nómina. */
 	employer_registration?: string | null;
+	/** Catálogo de registros patronales del emisor ante el IMSS (uno o varios por RFC). */
+	employer_registrations?: {
+		/** Registro patronal ante el IMSS (11 caracteres). */
+		registration: string;
+		/** Etiqueta opcional para identificar la sucursal o centro de trabajo. */
+		label?: string | null;
+		/** Guía de 5 dígitos de su subdelegación del IMSS. */
+		imss_guide?: string | null;
+		/** Prima de riesgo de trabajo de este registro (como fracción). */
+		risk_premium?: number | null;
+		/** true si es el registro patronal principal del emisor. */
+		is_default?: boolean;
+	}[];
 	/** CURP, 18 caracteres. */
 	curp?: string | null;
 	/** Donataria autorizada (régimen 603): el oficio del SAT que la autoriza a recibir donativos deducibles (o su renovación). Va en cada recibo de donativo (`donation` de POST /v1/invoices); null lo quita. El emisor debe tener tax_system 603. En pruebas sirve cualquier número y una fecha pasada. */
@@ -14118,6 +17222,19 @@ export interface UpdateIssuerParams {
 	zip?: string;
 	/** Registro patronal ante el IMSS (RegistroPatronal), 11 caracteres. Necesario para timbrar nómina. */
 	employer_registration?: string | null;
+	/** Catálogo de registros patronales del emisor ante el IMSS (uno o varios por RFC). */
+	employer_registrations?: {
+		/** Registro patronal ante el IMSS (11 caracteres). */
+		registration: string;
+		/** Etiqueta opcional para identificar la sucursal o centro de trabajo. */
+		label?: string | null;
+		/** Guía de 5 dígitos de su subdelegación del IMSS. */
+		imss_guide?: string | null;
+		/** Prima de riesgo de trabajo de este registro (como fracción). */
+		risk_premium?: number | null;
+		/** true si es el registro patronal principal del emisor. */
+		is_default?: boolean;
+	}[];
 	/** CURP, 18 caracteres. */
 	curp?: string | null;
 	/** Donataria autorizada (régimen 603): el oficio del SAT que la autoriza a recibir donativos deducibles (o su renovación). Va en cada recibo de donativo (`donation` de POST /v1/invoices); null lo quita. El emisor debe tener tax_system 603. En pruebas sirve cualquier número y una fecha pasada. */
@@ -15362,6 +18479,185 @@ export interface ListReceivablesParams {
 	customer?: string;
 }
 
+/** Los parámetros de GET /v1/collection_settings. */
+export interface GetCollectionSettingsParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+export interface UpdateCollectionSettingsParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Encendida, manda los recordatorios cada mañana a los clientes con saldo (en pruebas, solo a las personas de su cuenta). */
+	enabled?: boolean;
+	/** Días de crédito de la empresa: una PPD vence estos días después de su fecha (un cliente o su grupo pueden tener los suyos, credit_days). */
+	credit_days?: number;
+	/** Los avisos, en días desde el vencimiento: negativo antes (-3), 0 el día, positivo después (7). De -60 a 365, hasta 10. */
+	steps?: number[];
+	/** Después del último aviso, repetirlo cada estos días; null: no repetir. */
+	repeat_days?: number | null;
+	/** Cuántas veces como máximo se repite el último aviso. */
+	repeat_times?: number;
+	/** No se le escribe a quien debe menos de esto (pesos). */
+	min_balance?: number;
+	/** Solo de lunes a viernes: lo del fin de semana sale el lunes. */
+	business_days_only?: boolean;
+	/** Recordar también las PUE marcadas por cobrar (vencen al fin de su mes). */
+	include_pue?: boolean;
+	/** Las PUE nuevas empiezan por cobrar («Me paga este mes») en lugar de pagadas. */
+	pue_unpaid_by_default?: boolean;
+	/** Adjuntar su estado de cuenta en PDF. */
+	attach_statement?: boolean;
+	/** Poner el enlace a su portal, donde ve y paga lo que debe. */
+	portal_link?: boolean;
+	/** Agradecerle cuando paga lo que se le recordó. */
+	thank_you?: boolean;
+	/** Solo WhatsApp: no sale ningún correo; los recordatorios esperan a mandarse a mano por WhatsApp (POST /v1/collection_reminders/whatsapp). */
+	whatsapp_only?: boolean;
+	/** Al menos estos días entre dos correos al mismo cliente. */
+	min_days_between?: number;
+	/** Solo facturas desde este día (AAAA-MM-DD); null: todas. */
+	since?: string | null;
+	/** Copia de cada recordatorio a estos correos (hasta 5). */
+	cc?: string[];
+	/** A dónde llegan las respuestas; null: al correo de la empresa (el de su emisor o sucursal). */
+	reply_to?: string | null;
+	/** Su propio asunto y texto de cada mensaje; null vuelve al de Fiscalisto. Como en la app, puede usar {cliente}, {empresa}, {saldo}, {vencimiento}, {dias} y {enlace}, y el texto lleva {facturas}, la lista de lo que debe. */
+	templates?: {
+		/** Su propio asunto y texto, o null: el de Fiscalisto. */
+		before_due?: {
+			/** El asunto del correo. */
+			subject: string;
+			/** El texto del correo. */
+			body: string;
+		} | null;
+		/** Su propio asunto y texto, o null: el de Fiscalisto. */
+		due_today?: {
+			/** El asunto del correo. */
+			subject: string;
+			/** El texto del correo. */
+			body: string;
+		} | null;
+		/** Su propio asunto y texto, o null: el de Fiscalisto. */
+		overdue?: {
+			/** El asunto del correo. */
+			subject: string;
+			/** El texto del correo. */
+			body: string;
+		} | null;
+		/** Su propio asunto y texto, o null: el de Fiscalisto. */
+		thank_you?: {
+			/** El asunto del correo. */
+			subject: string;
+			/** El texto del correo. */
+			body: string;
+		} | null;
+	};
+}
+
+/** Los parámetros de GET /v1/collection_reminders. */
+export interface ListCollectionRemindersParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** upcoming (por omisión) o not_sent. */
+	status?: "upcoming" | "not_sent";
+}
+
+export interface WhatsappCollectionReminderParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El RFC del cliente, de un recordatorio de hoy con whatsapp (GET /v1/collection_reminders). */
+	customer: string;
+	/** El día del recordatorio, de hoy a 14 días (uno que se movió al lunes, por ejemplo). Por omisión, hoy. */
+	date?: string;
+}
+
+export interface UpdateCustomerCollectionParams {
+	/** auto: la cobranza automática le recuerda lo que debe; off: nunca se le recuerda (como «No recordarle» en su ficha). */
+	reminders?: "auto" | "off";
+	/** Sin recordatorios hasta este día, inclusive (AAAA-MM-DD, hoy o después); null quita la pausa. */
+	paused_until?: string | null;
+	/** Su «Cobros en línea»: auto sigue las reglas del emisor; off solo transferencia (SPEI); always permite todos los procesadores activos; stripe o mercadopago solo ese. Cambiarlo pide empresa:cuentas en todos los RFC de la empresa. */
+	online_payments?: "auto" | "off" | "always" | "stripe" | "mercadopago";
+}
+
+/** Los parámetros de GET /v1/online_payment_settings. */
+export interface GetOnlinePaymentSettingsParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+export interface UpdateOnlinePaymentSettingsParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Poner «Pague en línea» (QR, enlace corto y saldo) en el PDF de las facturas de ingreso con saldo. */
+	pdf_pay_link?: boolean;
+	/** Solo lo que mande cambia; lo demás se queda como está. */
+	rules?: {
+		/** Tarjeta con Stripe. */
+		stripe?: {
+			/** Dónde aparece. */
+			channels?: {
+				/** El enlace de la factura (y su PDF). */
+				invoice?: boolean;
+				/** El portal del cliente. */
+				portal?: boolean;
+				/** Punto de venta. */
+				pos?: boolean;
+			};
+			/** Qué monedas. */
+			currencies?: "all" | "MXN" | "USD";
+			/** Monto mínimo en pesos; null: sin mínimo. */
+			min_amount?: number | null;
+			/** Monto máximo en pesos; null: sin máximo. */
+			max_amount?: number | null;
+		};
+		/** Mercado Pago. */
+		mercadopago?: {
+			/** Dónde aparece. */
+			channels?: {
+				/** El enlace de la factura (y su PDF). */
+				invoice?: boolean;
+				/** El portal del cliente. */
+				portal?: boolean;
+				/** Punto de venta. */
+				pos?: boolean;
+			};
+			/** Monto mínimo en pesos; null: sin mínimo. */
+			min_amount?: number | null;
+			/** Monto máximo en pesos; null: sin máximo. */
+			max_amount?: number | null;
+			/** Permitir pagar en OXXO. */
+			allow_cash?: boolean;
+			/** Si se puede pagar con transferencia. */
+			allow_transfer?: boolean;
+			/** Hasta cuántos meses; null: los que ofrezca Mercado Pago. */
+			max_installments?: number | null;
+		};
+		/** Método de pago (MetodoPago): PUE (una sola exhibición, por omisión) o PPD (en parcialidades o diferido, se cobra con complementos de pago). */
+		payment_method?: "all" | "PPD" | "PUE";
+		/** all: todas las series; include: solo las de series; exclude: todas menos esas. */
+		series_mode?: "all" | "include" | "exclude";
+		/** Las series de series_mode, hasta 50. */
+		series?: string[];
+		/** always: desde que se emite; overdue: solo ya vencida. */
+		timing?: "always" | "overdue";
+		/** Con timing overdue: cuántos días vencida como mínimo. */
+		overdue_min_days?: number;
+		/** El que se muestra primero. */
+		primary_provider?: "stripe" | "mercadopago";
+		/** Si aplican los dos: both muestra ambos; primary_only solo el principal (el otro queda de respaldo). */
+		provider_display?: "both" | "primary_only";
+		/** Pagar varias facturas juntas en un solo cobro desde el portal. */
+		portal_multi_invoice?: boolean;
+	};
+}
+
+export interface SetInvoiceOnlinePaymentParams {
+	/** auto: según las reglas del emisor y del cliente; allow: permitirlo en esta factura; stripe o mercadopago: solo ese; off: solo transferencia (SPEI). Todo menos off pide empresa:cuentas. */
+	mode: "auto" | "allow" | "off" | "stripe" | "mercadopago";
+}
+
 /** Los parámetros de GET /v1/cash_forecast. */
 export interface GetCashForecastParams {
 	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
@@ -16143,6 +19439,8 @@ export interface CreateEmployeeParams {
 	family_medicine_unit?: string | null;
 	/** Causa de la baja ante el IMSS, con end_date: 1 término de contrato, 2 separación voluntaria (la usual), 3 abandono, 4 defunción, 5 clausura, 6 otras, 7 ausentismo, 8 rescisión, 9 jubilación, A pensión. */
 	exit_reason?: "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | null;
+	/** Registro patronal del IMSS al que pertenece el empleado (11 caracteres). Si se omite o es null, usa el registro patronal principal del emisor. */
+	employer_registration?: string | null;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string>;
 }
@@ -16155,6 +19453,8 @@ export interface ListEmployeesParams {
 	starting_after?: string;
 	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
 	issuer?: string;
+	/** Filtrar por registro patronal ante el IMSS (11 caracteres). */
+	employer_registration?: string;
 	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
 	"created[gte]"?: string;
 	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
@@ -16251,6 +19551,12 @@ export interface UpdateEmployeeParams {
 	family_medicine_unit?: string | null;
 	/** Causa de la baja ante el IMSS, con end_date: 1 término de contrato, 2 separación voluntaria (la usual), 3 abandono, 4 defunción, 5 clausura, 6 otras, 7 ausentismo, 8 rescisión, 9 jubilación, A pensión. */
 	exit_reason?: "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | null;
+	/** Registro patronal del IMSS al que pertenece el empleado (11 caracteres). Si se omite o es null, usa el registro patronal principal del emisor. */
+	employer_registration?: string | null;
+	/** Fecha del traspaso de registro patronal (AAAA-MM-DD) cuando cambia employer_registration: el reingreso lleva esta fecha y la baja el día anterior. */
+	transfer_date?: string;
+	/** true (por omisión) registra automáticamente la baja en el registro anterior y el reingreso en el nuevo al cambiar employer_registration; false actualiza solo la ficha sin generar movimientos IMSS. */
+	record_transfer_movements?: boolean;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string> | null;
 }
@@ -16756,6 +20062,8 @@ export interface CreateImssMovementParams {
 	integrated_daily_salary?: number | null;
 	/** Solo en bajas: 1 término de contrato, 2 separación voluntaria, 3 abandono, 4 defunción, 5 clausura, 6 otras, 7 ausentismo, 8 rescisión, 9 jubilación, A pensión. */
 	exit_reason?: "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | null;
+	/** Registro patronal ante el IMSS (11 caracteres). Si se omite, usa el asignado al empleado o el principal del emisor. */
+	employer_registration?: string | null;
 }
 
 /** Los parámetros de GET /v1/imss_movements. */
@@ -16768,6 +20076,8 @@ export interface ListImssMovementsParams {
 	issuer?: string;
 	/** pending (por omisión) o reported. */
 	status?: "pending" | "reported";
+	/** Filtrar por registro patronal ante el IMSS (11 caracteres). */
+	employer_registration?: string;
 }
 
 export interface ReportImssMovementsParams {
@@ -16795,6 +20105,8 @@ export interface UpdateImssMovementParams {
 	integrated_daily_salary?: number | null;
 	/** Solo en bajas: 1 término de contrato, 2 separación voluntaria, 3 abandono, 4 defunción, 5 clausura, 6 otras, 7 ausentismo, 8 rescisión, 9 jubilación, A pensión. */
 	exit_reason?: "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | null;
+	/** Registro patronal ante el IMSS (11 caracteres). Si se omite, usa el asignado al empleado o el principal del emisor. */
+	employer_registration?: string | null;
 }
 
 export interface CreateImssFilesParams {
@@ -16806,6 +20118,90 @@ export interface CreateImssFilesParams {
 	movements?: string[];
 	/** IDSE: la guía de 5 dígitos de su subdelegación. Por omisión, la que se guardó en la app. */
 	guide?: string;
+	/** IDSE con varios registros patronales: mapa { registro_patronal: guia_5_digitos }. Tiene prioridad sobre la guía guardada y sobre guide. */
+	guides?: Record<string, string>;
+	/** Opcional cuando se omite movements: genera archivos solo para los movimientos pendientes de ese registro patronal. */
+	employer_registration?: string;
+}
+
+export interface ConnectIdseParams {
+	/** Con qué e.firma inicia sesión en el IDSE: own usa la e.firma guardada del emisor (POST /v1/issuers/{id}/efirma con keep_for_downloads: true); representative usa la e.firma de una persona física (representante legal) mandada en representative. */
+	signer?: "own" | "representative";
+	/** Certificado (.cer), llave privada (.key) en base64 y contraseña de la e.firma del representante legal (persona física, RFC de 13 caracteres). Requerido la primera vez que signer es representative; opcional al actualizar banderas si ya está guardada. */
+	representative?: {
+		/** El archivo .cer en base64 (puede traer el prefijo data:). */
+		cer: string;
+		/** El archivo .key en base64 (puede traer el prefijo data:). */
+		key: string;
+		/** La contraseña de la llave privada (.key). Se usa para abrirla y no se guarda en texto. */
+		password: string;
+	};
+	/** true permite enviar movimientos directamente al IDSE con POST /v1/idse_submissions; false deja la conexión solo de lectura (lotes, constancias y emisiones). */
+	send_enabled?: boolean;
+	/** true habilita la revisión automática en segundo plano en empresas con el módulo Nómina. En emisores de API, los envíos pagados siempre se concilian automáticamente al procesarse su lote y las revisiones bajo demanda se piden con POST /v1/issuers/{id}/idse/sync. */
+	sync_enabled?: boolean;
+	/** true prueba la conexión con el IDSE inmediatamente después de guardarla y devuelve los registros patronales encontrados. */
+	test?: boolean;
+}
+
+export interface CreateIdseSubmissionParams {
+	/** El emisor (iss_…) cuyos movimientos se envían. Opcional si la cuenta tiene un solo emisor. */
+	issuer?: string;
+	/** Los movimientos pendientes (imv_…) a presentar en el IDSE, hasta 500 por solicitud. Si se omite, se envían todos los movimientos pendientes listos del emisor. */
+	movements?: string[];
+	/** La guía de 5 dígitos de su subdelegación del IMSS. Si se omite, usa la configurada para el emisor. */
+	guide?: string;
+	/** Cuando el emisor tiene varios registros patronales: mapa { registro_patronal: guia_5_digitos }. Tiene prioridad sobre la guía guardada y sobre guide. */
+	guides?: Record<string, string>;
+	/** Opcional cuando se omite movements: envía solo los movimientos pendientes listos de ese registro patronal. */
+	employer_registration?: string;
+}
+
+/** Los parámetros de GET /v1/idse_submissions. */
+export interface ListIdseSubmissionsParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Filtrar por estado del envío. */
+	status?: "sending" | "sent" | "unconfirmed" | "failed";
+	/** Filtrar por registro patronal ante el IMSS (11 caracteres). */
+	employer_registration?: string;
+}
+
+/** Los parámetros de GET /v1/idse_lotes. */
+export interface ListIdseLotesParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Filtrar por estado: sent o processed. */
+	state?: "sent" | "processed";
+	/** Filtrar por el número de lote asignado por el IMSS. */
+	lote?: string;
+	/** Filtrar por registro patronal ante el IMSS (11 caracteres). */
+	employer_registration?: string;
+}
+
+/** Los parámetros de GET /v1/idse_emisiones. */
+export interface ListIdseEmisionesParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Filtrar por periodo en formato AAAA-MM (por ejemplo 2026-10). */
+	period?: string;
+}
+
+export interface AlignIdseEmisionRegistrationsParams {
+	/** Solo estos empleados (emp_…, hasta 500, del mismo emisor). Sin employees se revisan todos los empleados activos del emisor. */
+	employees?: string[];
 }
 
 export interface CreateEmployeeDeductionParams {
@@ -19217,6 +22613,129 @@ export interface UpdateAttendanceRotationParams {
 	archived?: boolean;
 }
 
+/** Los parámetros de GET /v1/attendance/settings. */
+export interface GetAttendanceSettingsParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+export interface UpdateAttendanceSettingsParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** Minutos de tolerancia antes de contar un retardo (0 a 60). */
+	tolerance_minutes?: number;
+	/** La jornada de la empresa, de quien no tiene horario propio ni rol de turnos. */
+	default_schedule?: ({
+		/** Entrada, HH:MM. */
+		start: string;
+		/** Salida, HH:MM. Antes de la entrada: termina al día siguiente. */
+		end: string;
+		/** Minutos de comida que se descuentan si no se marcan. */
+		break_minutes: number;
+		/** Los tramos de un turno partido (dos o tres); el tiempo entre ellos no es jornada. */
+		segments?: {
+			/** Entrada del tramo, HH:MM. */
+			start: string;
+			/** Salida del tramo, HH:MM. Antes de la entrada: termina al día siguiente. */
+			end: string;
+		}[];
+		/** El descanso cuenta como jornada: no puede salir del lugar (LFT art. 64). */
+		break_paid?: boolean;
+	} | null)[];
+	/** Días festivos propios además de los de ley (AAAA-MM-DD → nombre), hasta 60. Reemplaza la lista. */
+	extra_holidays?: Record<string, string>;
+	/** true: cada persona confirma su semana en su enlace. */
+	week_confirm?: boolean;
+	/** Cómo llegan las horas extra a la nómina: approval (hasta lo que se autoriza cada día), all (todas) o none (solo quedan en el registro). */
+	overtime_policy?: "approval" | "all" | "none";
+	/** Jornada semanal de la empresa en horas, si es menor que la de la ley; null sigue la ley. */
+	weekly_hours?: number | null;
+	/** agreed: la del horario de cada quien; law: a lo más la de la ley según el turno (8 h diurna, 7 h nocturna, 7 h 30 min mixta). */
+	daily_jornada?: "agreed" | "law";
+	/** Horas que se acepta una marca guardada sin conexión en el teléfono (0: ninguna). */
+	offline_hours?: number;
+}
+
+/** Los parámetros de GET /v1/attendance/sites. */
+export interface ListAttendanceSitesParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+export interface CreateAttendanceSiteParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** Su nombre: «Planta Norte». */
+	name: string;
+	/** Su sucursal (brn_…), o null. */
+	branch?: string | null;
+	/** Su zona horaria (America/Mexico_City, America/Cancun, America/Tijuana…). Por omisión la de su sucursal o la de la empresa. */
+	zone?: "America/Mexico_City" | "America/Cancun" | "America/Hermosillo" | "America/Mazatlan" | "America/Tijuana" | "America/Chihuahua" | "America/Ciudad_Juarez" | "America/Matamoros";
+	/** Su latitud; con longitude, las marcas por teléfono deben ser cerca. */
+	latitude?: number | null;
+	/** Su longitud. */
+	longitude?: number | null;
+	/** Hasta cuántos metros de ahí se puede marcar (30 a 5,000). Por omisión 150. */
+	radius_m?: number;
+	/** true (por omisión): pide la ubicación al marcar por teléfono. */
+	ask_location?: boolean;
+	/** true (por omisión): el checador del lugar pide el PIN de cada persona. */
+	kiosk_pin?: boolean;
+}
+
+export interface UpdateAttendanceSiteParams {
+	/** Su nombre. */
+	name?: string;
+	/** Su sucursal (brn_…), o null. */
+	branch?: string | null;
+	/** Su zona horaria (America/Mexico_City, America/Cancun, America/Tijuana…). Por omisión la de su sucursal o la de la empresa. */
+	zone?: "America/Mexico_City" | "America/Cancun" | "America/Hermosillo" | "America/Mazatlan" | "America/Tijuana" | "America/Chihuahua" | "America/Ciudad_Juarez" | "America/Matamoros";
+	/** Su latitud; con longitude, las marcas por teléfono deben ser cerca. */
+	latitude?: number | null;
+	/** Su longitud. */
+	longitude?: number | null;
+	/** Hasta cuántos metros de ahí se puede marcar (30 a 5,000). Por omisión 150. */
+	radius_m?: number;
+	/** true (por omisión): pide la ubicación al marcar por teléfono. */
+	ask_location?: boolean;
+	/** true (por omisión): el checador del lugar pide el PIN de cada persona. */
+	kiosk_pin?: boolean;
+	/** true lo archiva (su checador deja de funcionar); false lo regresa. */
+	archived?: boolean;
+}
+
+export interface UpdateAttendancePersonParams {
+	/** Dónde marca (ast_…), o null: en cualquier lugar. */
+	site?: string | null;
+	/** Su horario propio; null: la jornada de la empresa. */
+	schedule?: ({
+		/** Entrada, HH:MM. */
+		start: string;
+		/** Salida, HH:MM. Antes de la entrada: termina al día siguiente. */
+		end: string;
+		/** Minutos de comida que se descuentan si no se marcan. */
+		break_minutes: number;
+		/** Los tramos de un turno partido (dos o tres); el tiempo entre ellos no es jornada. */
+		segments?: {
+			/** Entrada del tramo, HH:MM. */
+			start: string;
+			/** Salida del tramo, HH:MM. Antes de la entrada: termina al día siguiente. */
+			end: string;
+		}[];
+		/** El descanso cuenta como jornada: no puede salir del lugar (LFT art. 64). */
+		break_paid?: boolean;
+	} | null)[] | null;
+	/** Su rol de turnos (reemplaza su semana), o null para quitarlo. */
+	rotation?: {
+		/** El rol de turnos (atr_…). */
+		id: string;
+		/** El día (AAAA-MM-DD) en que cae el primer día del rol. */
+		start: string;
+	} | null;
+	/** true: puede marcar fuera de su lugar (home office), con su ubicación. */
+	remote_allowed?: boolean;
+}
+
 /** Los parámetros de GET /v1/attendance/calendar. */
 export interface GetAttendanceCalendarParams {
 	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
@@ -20087,6 +23606,34 @@ export interface ListWarehousesParams {
 	"created[lt]"?: string;
 }
 
+export interface CreateWarehouseParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Su nombre: «Bodega norte». */
+	name: string;
+	/** Una clave corta para listas y etiquetas («BN»). */
+	code?: string | null;
+	/** La sucursal (brn_…) a la que pertenece. Por omisión, la Matriz. */
+	branch?: string | null;
+	/** warehouse (por omisión) o consignment: mercancía en casa de un cliente que sigue siendo suya. */
+	type?: "warehouse" | "consignment";
+	/** true para que sea el almacén de su sucursal: de él salen sus ventas y a él llegan sus compras. */
+	default?: boolean;
+}
+
+export interface UpdateWarehouseParams {
+	/** Su nombre. */
+	name?: string;
+	/** Su clave corta; null para quitarla. */
+	code?: string | null;
+	/** warehouse o consignment. */
+	type?: "warehouse" | "consignment";
+	/** true para que sea el almacén de su sucursal. */
+	default?: true;
+	/** true para archivarlo (debe estar vacío; su historial queda), false para regresarlo. */
+	archived?: boolean;
+}
+
 /** Los parámetros de GET /v1/warehouses/{id}/stock. */
 export interface ListWarehouseStockParams {
 	/** Cuántos por página, de 1 a 100. Por omisión 10. */
@@ -20252,6 +23799,1060 @@ export interface CompleteProductionOrderParams {
 	}[];
 }
 
+export interface BulkPurchaseOrdersParams {
+	/** Las órdenes (pur_…), de un mismo emisor. */
+	ids: string[];
+	/** send: a cada proveedor la suya por correo, al que tiene en la orden. cancel: las que no han recibido nada. tag / untag: les pone o quita la etiqueta tag. */
+	action: "send" | "cancel" | "tag" | "untag";
+	/** La etiqueta (su nombre), para tag y untag. */
+	tag?: string;
+	/** cancel: uno de los «Motivos de cambio» de Configurar compras. */
+	reason?: string | null;
+	/** cancel: una nota. */
+	note?: string | null;
+	/** cancel: a cada proveedor un solo correo con sus órdenes canceladas. */
+	notify_supplier?: boolean;
+}
+
+export interface CreatePurchaseOrderParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El proveedor. */
+	supplier: {
+		/** Su RFC (o, si está en el extranjero, la clave EXT-<país>-<tax ID> de su página de proveedor). */
+		tax_id: string;
+		/** Su nombre. Por omisión, el que ya tiene o el del SAT. */
+		name?: string | null;
+		/** A dónde se le mandan las órdenes. Por omisión, el que ya tiene. */
+		email?: string | null;
+	};
+	/** El almacén donde se recibe (whs_…). Por omisión, el de la Matriz. */
+	warehouse?: string;
+	/** Cuándo debe llegar (AAAA-MM-DD). */
+	expected_date?: string | null;
+	/** Una nota. */
+	note?: string | null;
+	/** ISO 4217 (MXN, USD…). Por omisión, la del proveedor o MXN. */
+	currency?: string;
+	/** Pesos por unidad de la moneda. Por omisión, el del día. */
+	exchange_rate?: number | null;
+	/** Un descuento a toda la orden, en % (o discount_amount). */
+	discount_percent?: number | null;
+	/** Un descuento a toda la orden, en su moneda: se reparte entre sus líneas. */
+	discount_amount?: number | null;
+	/** ISR que se le retiene, % del importe antes de impuestos (10 en honorarios o arrendamiento de persona física). Por omisión, el del proveedor. */
+	isr_withholding_rate?: number | null;
+	/** IVA que se le retiene, % del importe (10.6667 en honorarios o arrendamiento, 4 en fletes). Por omisión, el del proveedor. */
+	iva_withholding_rate?: number | null;
+	/** Lo que se pide: hasta 500 productos. */
+	lines: {
+		/** El producto (prd_…) de su catálogo. */
+		product: string;
+		/** Cuánto, en la unidad del producto. */
+		quantity: number;
+		/** Precio por unidad antes de impuestos, en la moneda de la orden. */
+		unit_price: number;
+		/** Tasa de IVA: 0.16, 0.08, 0 o exempt. Por omisión, la del producto. */
+		iva_rate?: "0" | "0.16" | "0.08" | "exempt";
+		/** Descuento de la línea, en %. */
+		discount_percent?: number | null;
+		/** IEPS como % del importe. Por omisión, el del producto. */
+		ieps_rate?: number | null;
+		/** IEPS en pesos por unidad (cuota), en vez de ieps_rate. */
+		ieps_quota?: number | null;
+		/** El código del proveedor para el producto (su NoIdentificacion). */
+		supplier_code?: string | null;
+	}[];
+	/** Sus propios datos de la orden (su id en el ERP…): hasta 50 llaves de texto. Solo la API los ve. */
+	metadata?: Record<string, string>;
+}
+
+/** Los parámetros de GET /v1/purchase_orders. */
+export interface ListPurchaseOrdersParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** draft, sent, partially_received, received, closed o canceled. */
+	status?: "draft" | "sent" | "partially_received" | "received" | "closed" | "canceled";
+	/** pending (esperan aprobación), approved o rejected. */
+	approval?: "pending" | "approved" | "rejected";
+	/** Solo las de este proveedor (su RFC). */
+	supplier?: string;
+	/** Solo las que llegan a este almacén (whs_…). */
+	warehouse?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+	/** Solo los que tienen este valor en esta llave de su metadata: metadata[pedido]=A-1042. Hasta 10 llaves, todas deben coincidir. */
+	metadata?: Record<string, string>;
+}
+
+export interface UpdatePurchaseOrderParams {
+	/** El proveedor. Sin mandarlo, se queda el que tiene. */
+	supplier?: {
+		/** Su RFC (o, si está en el extranjero, la clave EXT-<país>-<tax ID> de su página de proveedor). */
+		tax_id: string;
+		/** Su nombre. Por omisión, el que ya tiene o el del SAT. */
+		name?: string | null;
+		/** A dónde se le mandan las órdenes. Por omisión, el que ya tiene. */
+		email?: string | null;
+	};
+	/** El almacén donde se recibe (whs_…). Por omisión, el de la Matriz. */
+	warehouse?: string;
+	/** Cuándo debe llegar (AAAA-MM-DD). */
+	expected_date?: string | null;
+	/** Una nota. */
+	note?: string | null;
+	/** ISO 4217 (MXN, USD…). Por omisión, la del proveedor o MXN. */
+	currency?: string;
+	/** Pesos por unidad de la moneda. Por omisión, el del día. */
+	exchange_rate?: number | null;
+	/** Un descuento a toda la orden, en % (o discount_amount). */
+	discount_percent?: number | null;
+	/** Un descuento a toda la orden, en su moneda: se reparte entre sus líneas. */
+	discount_amount?: number | null;
+	/** ISR que se le retiene, % del importe antes de impuestos (10 en honorarios o arrendamiento de persona física). Por omisión, el del proveedor. */
+	isr_withholding_rate?: number | null;
+	/** IVA que se le retiene, % del importe (10.6667 en honorarios o arrendamiento, 4 en fletes). Por omisión, el del proveedor. */
+	iva_withholding_rate?: number | null;
+	/** Todas sus líneas (reemplazan las que tenía). Sin mandarlas, se quedan como están. */
+	lines?: {
+		/** El producto (prd_…) de su catálogo. */
+		product: string;
+		/** Cuánto, en la unidad del producto. */
+		quantity: number;
+		/** Precio por unidad antes de impuestos, en la moneda de la orden. */
+		unit_price: number;
+		/** Tasa de IVA: 0.16, 0.08, 0 o exempt. Por omisión, la del producto. */
+		iva_rate?: "0" | "0.16" | "0.08" | "exempt";
+		/** Descuento de la línea, en %. */
+		discount_percent?: number | null;
+		/** IEPS como % del importe. Por omisión, el del producto. */
+		ieps_rate?: number | null;
+		/** IEPS en pesos por unidad (cuota), en vez de ieps_rate. */
+		ieps_quota?: number | null;
+		/** El código del proveedor para el producto (su NoIdentificacion). */
+		supplier_code?: string | null;
+	}[];
+	/** Por qué cambia una orden ya enviada: uno de los «Motivos de cambio» de Configurar compras. */
+	change_reason?: string | null;
+	/** Reemplaza toda su metadata (null o {} la borra). Cambiar solo metadata no cambia la orden ni le pide motivo. */
+	metadata?: Record<string, string> | null;
+}
+
+export interface ApprovePurchaseOrderParams {
+	/** Un comentario para quien la hizo (obligatorio al rechazar). */
+	note?: string | null;
+}
+
+export interface RejectPurchaseOrderParams {
+	/** Un comentario para quien la hizo (obligatorio al rechazar). */
+	note?: string | null;
+}
+
+export interface SendPurchaseOrderParams {
+	/** Hasta 5 correos. Por omisión, el del proveedor en la orden y sus contactos que reciben órdenes. */
+	to?: string[];
+	/** Un mensaje en el correo. */
+	message?: string | null;
+}
+
+export interface ClosePurchaseOrderParams {
+	/** Por qué: uno de los «Motivos de cambio» de Configurar compras. */
+	reason?: string | null;
+	/** Una nota. */
+	note?: string | null;
+}
+
+export interface CancelPurchaseOrderParams {
+	/** Por qué: uno de los «Motivos de cambio» de Configurar compras. */
+	reason?: string | null;
+	/** Una nota. */
+	note?: string | null;
+	/** Avisarle al proveedor por correo (una orden ya enviada), cuando Configurar compras dice «Preguntar cada vez». */
+	notify_supplier?: boolean;
+}
+
+export interface CommentPurchaseOrderParams {
+	/** El comentario: queda en el historial, para su equipo (el proveedor no lo ve). */
+	text: string;
+}
+
+/** Los parámetros de GET /v1/purchase_orders/{id}/history. */
+export interface ListPurchaseOrderHistoryParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface ReceivePurchaseOrderParams {
+	/** Lo que llegó de cada línea. */
+	lines: {
+		/** La línea de la orden (pol_…). */
+		line: string;
+		/** Cuánto llegó. */
+		quantity: number;
+		/** El lote, si el producto lleva lotes. */
+		lot?: string | null;
+		/** La caducidad de ese lote (AAAA-MM-DD). */
+		expires_on?: string | null;
+		/** Los números de serie, si el producto lleva series: uno por pieza. */
+		serials?: string[];
+	}[];
+	/** Una nota. */
+	note?: string | null;
+}
+
+export interface CreateDirectPurchaseParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El almacén donde se recibe (whs_…). Por omisión, el de la Matriz. */
+	warehouse?: string;
+	/** Datos del enajenante o copropietarios enajenantes (DatosEnajenante). */
+	seller: {
+		/** A quién se le compró: «Mercado de Jamaica, puesto 14». */
+		name: string;
+		/** Su RFC, si tiene. Sin él, XAXX010101000. */
+		tax_id?: string | null;
+	};
+	/** Cuándo se pagó (AAAA-MM-DD), hoy o antes. */
+	paid_on: string;
+	/** Forma de pago del SAT: 01 efectivo, 03 transferencia, 04 tarjeta de crédito… */
+	payment_form: string;
+	/** true: no llegará factura (una nota a mano): no es deducible y se cierra al llegar todo. false: espera su factura. */
+	no_invoice: boolean;
+	/** Una nota. */
+	note?: string | null;
+	/** Lo que se compró, con su lote o series si los lleva. */
+	lines: {
+		/** El producto (prd_…) de su catálogo. */
+		product: string;
+		/** Cuánto, en la unidad del producto. */
+		quantity: number;
+		/** Precio por unidad antes de impuestos, en la moneda de la orden. */
+		unit_price: number;
+		/** Tasa de IVA: 0.16, 0.08, 0 o exempt. Por omisión, la del producto. */
+		iva_rate?: "0" | "0.16" | "0.08" | "exempt";
+		/** Descuento de la línea, en %. */
+		discount_percent?: number | null;
+		/** IEPS como % del importe. Por omisión, el del producto. */
+		ieps_rate?: number | null;
+		/** IEPS en pesos por unidad (cuota), en vez de ieps_rate. */
+		ieps_quota?: number | null;
+		/** El código del proveedor para el producto (su NoIdentificacion). */
+		supplier_code?: string | null;
+		/** El lote, si el producto lleva lotes. */
+		lot?: string | null;
+		/** La caducidad de ese lote (AAAA-MM-DD). */
+		expires_on?: string | null;
+		/** Los números de serie, si el producto lleva series: uno por pieza. */
+		serials?: string[];
+	}[];
+}
+
+export interface CreatePurchaseOrderPaymentParams {
+	/** Cuánto se pagó, en la moneda de la orden. */
+	amount: number;
+	/** Cuándo (AAAA-MM-DD), hoy o antes. */
+	paid_on: string;
+	/** Cómo: una forma de pago del SAT (03 transferencia, 01 efectivo…) o una de las de su empresa (m_…, Configurar compras › Pagos). */
+	method: string;
+	/** La referencia de la transferencia, el número de cheque… */
+	reference?: string | null;
+	/** Una nota. */
+	note?: string | null;
+}
+
+/** Los parámetros de GET /v1/purchase_orders/{id}/payments. */
+export interface ListPurchaseOrderPaymentsParams {
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface VoidPurchaseOrderPaymentParams {
+	/** Por qué se anula (queda en el historial). */
+	reason: string;
+}
+
+export interface SetPurchaseOrderPaymentPlanParams {
+	/** Los pagos, en orden: deben sumar el total (o terminar con share rest). Reemplazan el plan que tenía. */
+	steps?: {
+		/** Su nombre: «Anticipo», «Segundo pago», «Finiquito». */
+		label: string;
+		/** percent: un % del total; amount: un monto fijo con IVA, en la moneda de la orden; rest: lo que falta (solo el último). */
+		share: "percent" | "amount" | "rest";
+		/** El % o el monto. No va con rest. */
+		value?: number;
+		/** Desde cuándo cuenta: confirmation (el proveedor confirma la orden), delivery (entrega todo) o date (una fecha fija). */
+		from: "confirmation" | "delivery" | "date";
+		/** Cuántos días (o meses) después; negativo, antes de la entrega. Por omisión 0. No va con date. */
+		offset?: number;
+		/** days (por omisión) o months. */
+		unit?: "days" | "months";
+		/** Con from date: el día (AAAA-MM-DD). */
+		date?: string;
+		/** Cómo lo factura el proveedor: advance, un CFDI de anticipo (clave 84111506, PUE), antes de la entrega; partial (por omisión), una factura por esa parte. */
+		invoice?: "advance" | "partial";
+	}[];
+	/** En vez de steps, un plan listo (anticipo-50, anticipo-30, mitades, antes, tres-meses, obra) o uno de la empresa por su id (GET /v1/payment_plan_templates). */
+	template?: string;
+	/** true: también es el plan del proveedor: sus órdenes nuevas empiezan con él (como «Usar en sus próximas órdenes»). */
+	for_supplier?: boolean;
+}
+
+export interface LinkPurchaseOrderInvoiceParams {
+	/** El folio fiscal de una factura recibida del proveedor de la orden a su RFC (GET /v1/purchase_orders/{id}/linkable_invoices). */
+	uuid: string;
+}
+
+/** Los parámetros de GET /v1/purchase_approval_steps. */
+export interface GetPurchaseApprovalStepsParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+export interface SetPurchaseApprovalStepsParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Una persona aprueba un solo paso de una orden (por omisión true). */
+	separate_duties?: boolean;
+	/** Todos los pasos, en orden: reemplazan los guardados ([] los quita). */
+	steps: {
+		/** Su nombre: «Dirección», «Finanzas». */
+		name: string;
+		/** Desde este total (en pesos, con IVA). */
+		min_amount?: number | null;
+		/** Hasta este total. Con min_amount, un rango. */
+		max_amount?: number | null;
+		/** Listas de valores por condición: basta con uno de cada lista. */
+		conditions?: {
+			/** Categorías de sus productos, por ruta («Ferretería › Tornillos»), con sus subcategorías. */
+			categories?: string[];
+			/** Productos (prd_…). */
+			products?: string[];
+			/** Proveedores, por RFC. */
+			suppliers?: string[];
+			/** RFC de la empresa que compra. */
+			rfcs?: string[];
+			/** Almacenes donde se recibe (whs_…). */
+			warehouses?: string[];
+			/** Proyectos (prj_…). */
+			projects?: string[];
+			/** Quién hizo la orden (mem_…). */
+			members?: string[];
+			/** Áreas del organigrama (sus id de GET /v1/org_chart). */
+			areas?: string[];
+			/** Monedas (MXN, USD…). */
+			currencies?: string[];
+			/** Cómo se paga: contado, credito o anticipo. */
+			payment?: ("contado" | "credito" | "anticipo")[];
+		};
+		/** Condiciones que no deben cumplirse («no es»): p. ej. proveedores que no son. */
+		exclude?: {
+			/** Categorías de sus productos, por ruta («Ferretería › Tornillos»), con sus subcategorías. */
+			categories?: string[];
+			/** Productos (prd_…). */
+			products?: string[];
+			/** Proveedores, por RFC. */
+			suppliers?: string[];
+			/** RFC de la empresa que compra. */
+			rfcs?: string[];
+			/** Almacenes donde se recibe (whs_…). */
+			warehouses?: string[];
+			/** Proyectos (prj_…). */
+			projects?: string[];
+			/** Quién hizo la orden (mem_…). */
+			members?: string[];
+			/** Áreas del organigrama (sus id de GET /v1/org_chart). */
+			areas?: string[];
+			/** Monedas (MXN, USD…). */
+			currencies?: string[];
+			/** Cómo se paga: contado, credito o anticipo. */
+			payment?: ("contado" | "credito" | "anticipo")[];
+		};
+		/** Solo si un precio subió contra lo último que cobró el proveedor. */
+		price_rise?: boolean;
+		/** Solo a un proveedor del extranjero. */
+		foreign_supplier?: boolean;
+		/** Solo la primera orden a un proveedor. */
+		new_supplier?: boolean;
+		/** Grupos de condiciones: cada uno cuenta como una condición. */
+		groups?: {
+			/** all: todas sus filas; any: basta una. */
+			match: "all" | "any";
+			/** Sus condiciones. */
+			rows: {
+				/** La condición: una de conditions, amount (un rango del total) o price_rise, foreign_supplier, new_supplier (sí o no). */
+				field: "categories" | "products" | "suppliers" | "rfcs" | "warehouses" | "projects" | "members" | "areas" | "currencies" | "payment" | "amount" | "price_rise" | "foreign_supplier" | "new_supplier";
+				/** Con listas: is (por omisión) o not. */
+				operator?: "is" | "not";
+				/** Con listas: sus valores, como en conditions. */
+				values?: string[];
+				/** Con amount: desde (MXN, con IVA). */
+				min?: number | null;
+				/** Con amount: hasta. */
+				max?: number | null;
+			}[];
+		}[];
+		/** all (por omisión): deben cumplirse todas sus condiciones; any: basta una. */
+		match?: "all" | "any";
+		/** Quién aprueba: members (las personas de members), roles (quien tenga uno de roles), manager (el jefe de quien la hace en el organigrama) o anyone (quien pueda aprobar órdenes de otros). */
+		approvers: "members" | "roles" | "manager" | "anyone";
+		/** Con members: las personas (mem_…). */
+		members?: string[];
+		/** Con roles: los roles (su id de GET /v1/roles). */
+		roles?: string[];
+		/** Con manager: cuántos jefes hacia arriba (por omisión 1). */
+		levels?: number;
+		/** any (por omisión): basta una persona; all: todas. */
+		mode?: "any" | "all";
+		/** Recordarles tras estos días sin decidir. */
+		remind_after_days?: number | null;
+		/** Escalar tras estos días a escalate_to. */
+		escalate_after_days?: number | null;
+		/** A quién se escala (mem_…). */
+		escalate_to?: string[];
+		/** Espera junto con el paso anterior. */
+		parallel?: boolean;
+		/** Se aprueba sola: las órdenes que cumplen sus condiciones no esperan a nadie (necesita una condición). */
+		auto?: boolean;
+	}[];
+}
+
+/** Los parámetros de GET /v1/purchase_projects. */
+export interface ListPurchaseProjectsParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** active, done o canceled. */
+	status?: "active" | "done" | "canceled";
+}
+
+export interface CreatePurchaseProjectParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Su nombre (no se repite). */
+	name: string;
+	/** Para quién es. */
+	client?: string | null;
+	/** Su presupuesto, en pesos sin impuestos. */
+	budget?: number | null;
+	/** Cuándo empieza (AAAA-MM-DD). */
+	starts_on?: string | null;
+	/** Cuándo termina. */
+	ends_on?: string | null;
+	/** Una nota. */
+	note?: string | null;
+	/** Su color en la app. */
+	color?: "blue" | "green" | "yellow" | "red" | "gray";
+	/** active (en curso), done (terminado) o canceled. Sus órdenes siguen en él. */
+	status?: "active" | "done" | "canceled";
+}
+
+export interface UpdatePurchaseProjectParams {
+	/** Su nombre. */
+	name?: string;
+	/** Para quién es. */
+	client?: string | null;
+	/** Su presupuesto, en pesos sin impuestos. */
+	budget?: number | null;
+	/** Cuándo empieza (AAAA-MM-DD). */
+	starts_on?: string | null;
+	/** Cuándo termina. */
+	ends_on?: string | null;
+	/** Una nota. */
+	note?: string | null;
+	/** Su color en la app. */
+	color?: "blue" | "green" | "yellow" | "red" | "gray";
+	/** active (en curso), done (terminado) o canceled. Sus órdenes siguen en él. */
+	status?: "active" | "done" | "canceled";
+}
+
+export interface SetPurchaseOrderProjectsParams {
+	/** El proyecto (prj_…) de toda la orden, o de lo que lines no reparta; null: ninguno. */
+	project?: string | null;
+	/** Partes de líneas a otros proyectos. Reemplaza el reparto anterior. */
+	lines?: {
+		/** La línea de la orden (pol_…). */
+		line: string;
+		/** Su proyecto (prj_…). */
+		project: string;
+		/** Cuánto de la línea; sin quantity, lo que quede de ella. */
+		quantity?: number | null;
+	}[];
+}
+
+/** Los parámetros de GET /v1/purchase_schedules. */
+export interface ListPurchaseSchedulesParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+export interface CreatePurchaseScheduleParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Su nombre: «Verduras de los lunes». */
+	name: string;
+	/** El almacén donde se recibe (whs_…). */
+	warehouse: string;
+	/** El proveedor. */
+	supplier: {
+		/** Su RFC. */
+		tax_id: string;
+		/** Su nombre. */
+		name?: string | null;
+	};
+	/** Lo que se pide. */
+	lines: {
+		/** El producto (prd_…). */
+		product: string;
+		/** Cuánto se pide cada vez. */
+		quantity: number;
+		/** Su precio, si el proveedor aún no tiene uno. */
+		unit_price?: number | null;
+	}[];
+	/** weekly (cada semana), monthly (cada mes) o none (solo a mano). */
+	repeat: "weekly" | "monthly" | "none";
+	/** weekly: días de la semana (0 domingo … 6 sábado); monthly: días del mes (31 = el último). */
+	days: number[];
+	/** remind: recuerda hacer la orden; draft: hace la orden en borrador. */
+	action: "remind" | "draft";
+	/** A quién avisarle (mem_…, solo en una empresa). Por omisión, a nadie más. */
+	notify?: string[];
+	/** true: pausada (no corre). */
+	paused?: boolean;
+}
+
+export interface UpdatePurchaseScheduleParams {
+	/** Su nombre: «Verduras de los lunes». */
+	name?: string;
+	/** El almacén donde se recibe (whs_…). */
+	warehouse?: string;
+	/** El proveedor. */
+	supplier?: {
+		/** Su RFC. */
+		tax_id: string;
+		/** Su nombre. */
+		name?: string | null;
+	};
+	/** Lo que se pide. */
+	lines?: {
+		/** El producto (prd_…). */
+		product: string;
+		/** Cuánto se pide cada vez. */
+		quantity: number;
+		/** Su precio, si el proveedor aún no tiene uno. */
+		unit_price?: number | null;
+	}[];
+	/** weekly (cada semana), monthly (cada mes) o none (solo a mano). */
+	repeat?: "weekly" | "monthly" | "none";
+	/** weekly: días de la semana (0 domingo … 6 sábado); monthly: días del mes (31 = el último). */
+	days?: number[];
+	/** remind: recuerda hacer la orden; draft: hace la orden en borrador. */
+	action?: "remind" | "draft";
+	/** A quién avisarle (mem_…, solo en una empresa). Por omisión, a nadie más. */
+	notify?: string[];
+	/** true: pausada (no corre). */
+	paused?: boolean;
+}
+
+/** Los parámetros de GET /v1/supplier_portal_settings. */
+export interface GetSupplierPortalSettingsParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+export interface UpdateSupplierPortalSettingsParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** true lo enciende (los proveedores entran, suben facturas y documentos); false lo pausa (nada se borra). */
+	enabled?: boolean;
+	/** El mensaje que ven los proveedores al entrar. */
+	welcome_message?: string | null;
+	/** El correo para dudas de pagos. */
+	contact_email?: string | null;
+	/** Las reglas que cambian, con los nombres de GET (poMode, tolerance, payTerms, checks…): lo que no mande se queda; se revisan como en la app. */
+	rules?: Record<string, unknown>;
+	/** Agrega un conjunto listo de requisitos: basico (constancia y opinión 32-D…), repse o mercancia. */
+	template?: "basico" | "repse" | "mercancia";
+}
+
+/** Los parámetros de GET /v1/supplier_portal_requirements. */
+export interface ListSupplierPortalRequirementsParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+export interface CreateSupplierPortalRequirementParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** onboarding: en su alta; invoice: con cada factura. */
+	scope: "onboarding" | "invoice";
+	/** document (un archivo) o field (un dato). */
+	kind: "document" | "field";
+	/** Un documento: csf y opinion_32d se leen solos; también opinion_imss, opinion_infonavit, repse, icsoe, sisub, caratula, acta, poder, ine, domicilio, contrato, evidencia u otro. */
+	preset?: "csf" | "opinion_32d" | "opinion_imss" | "opinion_infonavit" | "repse" | "icsoe" | "sisub" | "caratula" | "acta" | "poder" | "ine" | "domicilio" | "contrato" | "evidencia" | "otro" | null;
+	/** Su nombre. Por omisión, el del documento. */
+	label?: string | null;
+	/** Indicaciones para el proveedor. */
+	help?: string | null;
+	/** Un campo: text, number, date, select, yesno, email o phone. */
+	field_type?: "text" | "number" | "date" | "select" | "yesno" | "email" | "phone" | null;
+	/** Con select: sus opciones. */
+	options?: string[] | null;
+	/** Un campo: sus validaciones como las devuelve GET (minLength, maxLength, format, min, max, integer, dates, days, from, to, expect, example). Reemplaza las que tenía. */
+	validation?: Record<string, unknown> | null;
+	/** Obligatorio (por omisión true). */
+	required?: boolean;
+	/** A quién: todos, morales, fisicas o repse. */
+	applies_to?: "todos" | "morales" | "fisicas" | "repse";
+	/** Cada cuánto vence: nunca, mensual, trimestral, anual o dias. */
+	renewal?: "nunca" | "mensual" | "trimestral" | "anual" | "dias";
+	/** Con renewal dias: cuántos. */
+	renewal_days?: number | null;
+	/** Un documento: los archivos que acepta. null: los de ese documento. */
+	formats?: ("pdf" | "imagen" | "word" | "excel" | "xml" | "zip")[] | null;
+}
+
+export interface UpdateSupplierPortalRequirementParams {
+	/** Un documento: csf y opinion_32d se leen solos; también opinion_imss, opinion_infonavit, repse, icsoe, sisub, caratula, acta, poder, ine, domicilio, contrato, evidencia u otro. */
+	preset?: "csf" | "opinion_32d" | "opinion_imss" | "opinion_infonavit" | "repse" | "icsoe" | "sisub" | "caratula" | "acta" | "poder" | "ine" | "domicilio" | "contrato" | "evidencia" | "otro" | null;
+	/** Su nombre. Por omisión, el del documento. */
+	label?: string | null;
+	/** Indicaciones para el proveedor. */
+	help?: string | null;
+	/** Un campo: text, number, date, select, yesno, email o phone. */
+	field_type?: "text" | "number" | "date" | "select" | "yesno" | "email" | "phone" | null;
+	/** Con select: sus opciones. */
+	options?: string[] | null;
+	/** Un campo: sus validaciones como las devuelve GET (minLength, maxLength, format, min, max, integer, dates, days, from, to, expect, example). Reemplaza las que tenía. */
+	validation?: Record<string, unknown> | null;
+	/** Obligatorio (por omisión true). */
+	required?: boolean;
+	/** A quién: todos, morales, fisicas o repse. */
+	applies_to?: "todos" | "morales" | "fisicas" | "repse";
+	/** Cada cuánto vence: nunca, mensual, trimestral, anual o dias. */
+	renewal?: "nunca" | "mensual" | "trimestral" | "anual" | "dias";
+	/** Con renewal dias: cuántos. */
+	renewal_days?: number | null;
+	/** Un documento: los archivos que acepta. null: los de ese documento. */
+	formats?: ("pdf" | "imagen" | "word" | "excel" | "xml" | "zip")[] | null;
+}
+
+export interface ApprovePortalSupplierRequirementParams {
+	/** El motivo: obligatorio al rechazar (el proveedor lo ve y le llega por correo). */
+	note?: string | null;
+}
+
+export interface RejectPortalSupplierRequirementParams {
+	/** El motivo: obligatorio al rechazar (el proveedor lo ve y le llega por correo). */
+	note?: string | null;
+}
+
+/** Los parámetros de GET /v1/payment_plan_templates. */
+export interface ListPaymentPlanTemplatesParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+export interface SavePaymentPlanTemplateParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Su nombre. Uno con el mismo nombre se reemplaza. */
+	name: string;
+	/** Sus pagos, como los de un plan de pagos. */
+	steps: {
+		/** Su nombre: «Anticipo», «Segundo pago», «Finiquito». */
+		label: string;
+		/** percent: un % del total; amount: un monto fijo con IVA, en la moneda de la orden; rest: lo que falta (solo el último). */
+		share: "percent" | "amount" | "rest";
+		/** El % o el monto. No va con rest. */
+		value?: number;
+		/** Desde cuándo cuenta: confirmation (el proveedor confirma la orden), delivery (entrega todo) o date (una fecha fija). */
+		from: "confirmation" | "delivery" | "date";
+		/** Cuántos días (o meses) después; negativo, antes de la entrega. Por omisión 0. No va con date. */
+		offset?: number;
+		/** days (por omisión) o months. */
+		unit?: "days" | "months";
+		/** Con from date: el día (AAAA-MM-DD). */
+		date?: string;
+		/** Cómo lo factura el proveedor: advance, un CFDI de anticipo (clave 84111506, PUE), antes de la entrega; partial (por omisión), una factura por esa parte. */
+		invoice?: "advance" | "partial";
+	}[];
+}
+
+/** Los parámetros de DELETE /v1/payment_plan_templates/{id}. */
+export interface DeletePaymentPlanTemplateParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+export interface CreateOrdersFromRequisitionsParams {
+	/** Las requisiciones (prq_…) por atender, de un mismo emisor. */
+	requisitions: string[];
+	/** Solo estas líneas, con lo que Compras cambie. Sin mandarlas, todas las que esperan. */
+	lines?: {
+		/** Una línea de esas requisiciones (rql_…). */
+		line: string;
+		/** Cuánto pedir. Por omisión, lo que se pidió. */
+		quantity?: number;
+		/** A quién (su RFC). Por omisión, su proveedor preferido o el último que se lo vendió. */
+		supplier?: string | null;
+	}[];
+}
+
+export interface CreateRequisitionParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El almacén que lo pide (whs_…). Por omisión, el de la Matriz. */
+	warehouse?: string;
+	/** Para cuándo (AAAA-MM-DD). */
+	needed_by?: string | null;
+	/** Una nota. */
+	note?: string | null;
+	/** Lo que se pide. */
+	lines: {
+		/** El producto (prd_…). */
+		product: string;
+		/** Cuánto, en la unidad del producto. */
+		quantity: number;
+		/** Una nota de la línea. */
+		note?: string | null;
+	}[];
+}
+
+/** Los parámetros de GET /v1/requisitions. */
+export interface ListRequisitionsParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** pending, ordered, rejected o canceled. */
+	status?: "pending" | "ordered" | "rejected" | "canceled";
+	/** Solo las de este almacén (whs_…). */
+	warehouse?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface UpdateRequisitionParams {
+	/** El almacén que lo pide (whs_…). Por omisión, el de la Matriz. */
+	warehouse?: string;
+	/** Para cuándo (AAAA-MM-DD). */
+	needed_by?: string | null;
+	/** Una nota. */
+	note?: string | null;
+	/** Todas sus líneas (reemplazan las que tenía). Sin mandarlas, se quedan. */
+	lines?: {
+		/** El producto (prd_…). */
+		product: string;
+		/** Cuánto, en la unidad del producto. */
+		quantity: number;
+		/** Una nota de la línea. */
+		note?: string | null;
+	}[];
+}
+
+export interface RejectRequisitionParams {
+	/** Por qué se rechaza: le llega a quien la pidió. */
+	reason: string;
+}
+
+/** Los parámetros de GET /v1/supplier_products. */
+export interface ListSupplierProductsParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** Lo que vende este proveedor (su RFC). */
+	supplier?: string;
+	/** Quién vende este producto (prd_…). */
+	product?: string;
+}
+
+export interface SaveSupplierProductParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El proveedor (su RFC). */
+	supplier: string;
+	/** El producto (prd_…). */
+	product: string;
+	/** El código del proveedor para el producto. */
+	supplier_code?: string | null;
+	/** Su precio por unidad sin impuestos; el anterior queda en previous_price. */
+	price?: number | null;
+	/** Lo mínimo que vende. */
+	min_quantity?: number | null;
+	/** En cuántos días entrega. */
+	lead_days?: number | null;
+	/** true: es a quien se le compra este producto (Por surtir y requisiciones lo eligen primero). */
+	preferred?: boolean;
+	/** El descuento que da, en %. */
+	discount_percent?: number | null;
+	/** Su IEPS como % del precio. */
+	ieps_rate?: number | null;
+	/** Su IEPS en pesos por unidad (cuota). */
+	ieps_quota?: number | null;
+}
+
+export interface RemoveSupplierProductParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El proveedor (su RFC). */
+	supplier: string;
+	/** El producto (prd_…). */
+	product: string;
+}
+
+export interface ImportSupplierPricesParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El proveedor (su RFC). */
+	supplier: string;
+	/** true: lo que no se encuentre en su catálogo se crea como producto nuevo. Por omisión, se queda fuera (unmatched). */
+	create_products?: boolean;
+	/** Los renglones de su lista de precios. */
+	rows: {
+		/** El código del proveedor. */
+		supplier_code?: string | null;
+		/** Su SKU o código de barras, para encontrar el producto. */
+		code?: string | null;
+		/** Su descripción, si no hay código. */
+		description?: string | null;
+		/** Precio por unidad sin impuestos. */
+		price: number;
+		/** La unidad. */
+		unit?: string | null;
+		/** Lo mínimo que vende. */
+		min_quantity?: number | null;
+		/** En cuántos días entrega. */
+		lead_days?: number | null;
+	}[];
+}
+
+/** Los parámetros de GET /v1/supplier_price_requests. */
+export interface ListSupplierPriceRequestsParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** Solo los de este proveedor (su RFC). */
+	supplier?: string;
+	/** pending, approved, partial, rejected o withdrawn. */
+	status?: "pending" | "approved" | "partial" | "rejected" | "withdrawn";
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface DecideSupplierPriceRequestParams {
+	/** Los productos (prd_…) cuyo precio se aprueba; lo demás que espera en la propuesta se rechaza. [] la rechaza toda. */
+	approve: string[];
+	/** Por qué (el proveedor lo ve), sobre todo al rechazar. */
+	note?: string | null;
+}
+
+export interface ApproveStockAdjustmentParams {
+	/** Por qué, para el historial del ajuste. */
+	note?: string;
+}
+
+export interface RejectStockAdjustmentParams {
+	/** Por qué, para el historial del ajuste. */
+	note?: string;
+}
+
+export interface CreateStockTransferParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El almacén de donde sale (whs_…). */
+	from_warehouse: string;
+	/** El almacén al que llega (whs_…), del mismo emisor. */
+	to_warehouse: string;
+	/** Una nota. */
+	note?: string | null;
+	/** true para mandarlo de una vez (status in_transit: sale del origen). Por omisión queda en borrador. */
+	send?: boolean;
+	/** Lo que se traspasa, hasta 500 líneas. */
+	lines: {
+		/** El producto (prd_…), con track_stock: true. */
+		product: string;
+		/** Cuánto sale, en la unidad del producto. */
+		quantity: number;
+		/** El lote o número de serie, si el producto los lleva. */
+		lot?: string;
+	}[];
+}
+
+/** Los parámetros de GET /v1/stock_transfers. */
+export interface ListStockTransfersParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** draft, in_transit, received o canceled. */
+	status?: "draft" | "in_transit" | "received" | "canceled";
+	/** Solo los que salen de este almacén o llegan a él (whs_…). */
+	warehouse?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface ReceiveStockTransferParams {
+	/** Lo que de verdad llegó de alguna línea; las que no mande llegan completas. */
+	lines?: {
+		/** El producto (prd_…) de la línea. */
+		product: string;
+		/** El lote o número de serie, si el producto los lleva. */
+		lot?: string;
+		/** Lo que llegó. Menos de lo que salió: la diferencia se perdió en el camino (merma). */
+		quantity_received: number;
+	}[];
+}
+
+export interface CreateStockCountParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El almacén que se cuenta (whs_…). */
+	warehouse: string;
+	/** Su nombre. Por omisión, «Conteo de <almacén>». */
+	name?: string | null;
+	/** Solo estos productos (prd_…). Por omisión, los que llevan existencias y han tenido algo en el almacén. */
+	products?: string[];
+	/** true para un conteo a ciegas: la app no muestra lo esperado a quien cuenta. Por omisión false. */
+	blind?: boolean;
+}
+
+/** Los parámetros de GET /v1/stock_counts. */
+export interface ListStockCountsParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** open, pending_approval, applied o canceled. */
+	status?: "open" | "pending_approval" | "applied" | "canceled";
+	/** Solo los de este almacén (whs_…). */
+	warehouse?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+/** Los parámetros de GET /v1/stock_counts/{id}/lines. */
+export interface ListStockCountLinesParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** pending (falta contarlas), counted o differences (contadas con diferencia). */
+	show?: "pending" | "counted" | "differences";
+}
+
+export interface CountStockCountLineParams {
+	/** El producto contado (prd_…). */
+	product: string;
+	/** El lote o número de serie contado, si el producto los lleva. */
+	lot?: string;
+	/** Cuánto hay, en la unidad del producto. */
+	counted: number;
+	/** true para sumarlo a lo ya contado (como un escáner). Por omisión lo reemplaza. */
+	add?: boolean;
+}
+
+export interface ApplyStockCountParams {
+	/** true: lo que no se contó quedó en cero (sale del inventario). Por omisión, lo no contado no cambia. */
+	uncounted_as_zero?: boolean;
+}
+
+/** Los parámetros de GET /v1/inventory_settings. */
+export interface GetInventorySettingsParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+export interface UpdateInventorySettingsParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Las funciones encendidas (las que no mande se apagan): warehouses (varios almacenes y traspasos), lots, serials, variants, kits, production, units, counts, reservations, bins, landed_costs, approvals (aprobar ajustes) y custom_fields. Las de Inventario avanzado piden ese plan. */
+	features?: ("brands_tags" | "warehouses" | "lots" | "serials" | "variants" | "kits" | "production" | "units" | "counts" | "reservations" | "bins" | "landed_costs" | "approvals" | "custom_fields")[];
+	/** Al facturar más de lo que hay: warn (avisar y timbrar), allow (permitir sin avisar) o block (no permitir). */
+	negative_stock?: "allow" | "warn" | "block";
+	/** Con approvals encendido, los ajustes que valen más de esto (en pesos) esperan aprobación; null: todos. */
+	approval_over?: number | null;
+	/** A quién avisar cuando un producto baja de su mínimo, hasta 10 correos. */
+	low_stock_emails?: string[];
+	/** Cómo se valúan las salidas de este emisor: average (costo promedio) o fifo (PEPS). Con movimientos, la ley (LISR art. 41) lo mantiene cinco ejercicios. */
+	valuation_method?: "average" | "fifo";
+}
+
+/** Los parámetros de GET /v1/reorder_suggestions. */
+export interface ListReorderSuggestionsParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** Solo los de este almacén (whs_…). */
+	warehouse?: string;
+}
+
+/** Los parámetros de GET /v1/inventory_report. */
+export interface GetInventoryReportParams {
+	/** valuation, rotation, slow_moving, expiring o abc. */
+	type: "valuation" | "rotation" | "slow_moving" | "expiring" | "abc";
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Solo este almacén (whs_…). Por omisión, todos. */
+	warehouse?: string;
+	/** valuation: el día (AAAA-MM-DD). Por omisión, hoy. */
+	date?: string;
+	/** El periodo, de 7 a 730 días (no en valuation). Por omisión 90; 60 en expiring y 365 en abc. */
+	days?: number;
+}
+
 /** Los parámetros de GET /v1/sat_catalogs/{name}. */
 export interface GetSatCatalogParams {
 	/** Qué buscar: palabras («consultoría») o una clave. */
@@ -20376,6 +24977,66 @@ export interface UpdateRoleParams {
 export interface DeleteRoleParams {
 	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
 	issuer?: string;
+}
+
+/** Los parámetros de GET /v1/org_chart. */
+export interface GetOrgChartParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+export interface UpdateOrgChartPersonParams {
+	/** El emisor (iss_…) de la empresa. Por omisión, su único emisor. */
+	issuer?: string;
+	/** Su jefe (mem_…), o null para ninguno. */
+	manager?: string | null;
+	/** Su área (el id de GET /v1/org_chart), o null para ninguna. */
+	area?: string | null;
+	/** Su puesto («Gerente de compras»), o null. */
+	title?: string | null;
+}
+
+export interface CreateOrgChartAreaParams {
+	/** El emisor (iss_…) de la empresa. Por omisión, su único emisor. */
+	issuer?: string;
+	/** Su nombre: «Compras». */
+	name: string;
+	/** El área de arriba (su id), o null: va hasta arriba. */
+	parent?: string | null;
+	/** Quien la encabeza (mem_…), o null. */
+	lead?: string | null;
+}
+
+export interface UpdateOrgChartAreaParams {
+	/** Su nombre. */
+	name?: string;
+	/** El área de arriba (su id), o null: va hasta arriba. */
+	parent?: string | null;
+	/** Quien la encabeza (mem_…), o null. */
+	lead?: string | null;
+}
+
+/** Los parámetros de DELETE /v1/org_chart/areas/{id}. */
+export interface DeleteOrgChartAreaParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+/** Los parámetros de GET /v1/approval_policy. */
+export interface GetApprovalPolicyParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+export interface UpdateApprovalPolicyParams {
+	/** El emisor (iss_…) de la empresa. Por omisión, su único emisor. */
+	issuer?: string;
+	/** true: las facturas de quien no puede aprobar esperan a quien sí (Por aprobar) antes de timbrarse. */
+	invoices?: boolean;
+	/** Solo las de más de este total (en pesos); null o 0: todas. */
+	threshold?: number | null;
+	/** true: también las cancelaciones esperan aprobación. */
+	cancellations?: boolean;
 }
 
 export interface CreateExportParams {
@@ -20533,6 +25194,70 @@ export interface CancelSatRetentionParams {
 	substitution?: string;
 }
 
+export interface CreateInvoiceShareLinkParams {
+	/** Cuántos días dura el enlace, de 1 a 30. Por omisión, 1. */
+	days?: number;
+}
+
+export interface DuplicateInvoiceParams {
+	/** true: el borrador corrige y sustituye a esta factura (relación 04): al timbrarlo con POST /v1/invoices/{id}/stamp se cancela la original con motivo 01. */
+	substitute?: boolean;
+}
+
+export interface UpdateInvoiceNumberingParams {
+	/** La serie (letras y números, como la pide el SAT); "" es sin serie. */
+	series: string;
+	/** El siguiente folio de la serie: mayor que el último emitido en ella. Si la serie es nueva, empieza ahí. */
+	next_folio?: number;
+	/** El tipo de CFDI para el que es la serie (income, credit_note, payment, payroll); null: cualquiera. Omitido, no cambia. */
+	type?: "income" | "credit_note" | "payment" | "payroll" | null;
+	/** Hacerla la serie predeterminada de ese tipo de CFDI para el emisor. */
+	default_for?: "income" | "credit_note" | "payment" | "payroll";
+}
+
+/** Los parámetros de GET /v1/stamp_queue. */
+export interface ListStampQueueParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+/** Los parámetros de GET /v1/approval_requests. */
+export interface ListApprovalRequestsParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** pending (por omisión), approved, rejected o withdrawn. */
+	status?: "pending" | "approved" | "rejected" | "withdrawn";
+}
+
+export interface ApproveApprovalRequestParams {
+	/** Las claves (key) de los avisos que confirma al timbrar una factura (posible duplicado, cliente en la lista 69-B…), las que trajo approval_needs_confirmation. */
+	acknowledged?: string[];
+}
+
+export interface RejectApprovalRequestParams {
+	/** Por qué la rechaza (3 a 1,000 caracteres): le llega a quien la pidió. Una factura vuelve a borrador. */
+	comment: string;
+}
+
+/** Los parámetros de GET /v1/cancellation_requests. */
+export interface ListCancellationRequestsParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+export interface AnswerCancellationRequestParams {
+	/** accept cancela el CFDI ante el SAT (deja de ser deducible y no se deshace); reject lo deja vigente. */
+	answer: "accept" | "reject";
+}
+
 /** Los parámetros de GET /v1/portal_suppliers. */
 export interface ListPortalSuppliersParams {
 	/** Cuántos por página, de 1 a 100. Por omisión 10. */
@@ -20553,6 +25278,23 @@ export interface ListPortalSuppliersParams {
 	"created[lte]"?: string;
 	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
 	"created[lt]"?: string;
+}
+
+export interface InvitePortalSupplierParams {
+	/** El emisor (iss_…) al que se invita. */
+	issuer?: string;
+	/** Su RFC, o la clave EXT-… de un proveedor del extranjero (EXT-USA-123456789). */
+	tax_id: string;
+	/** Su nombre (obligatorio para uno del extranjero). */
+	name?: string | null;
+	/** Sus correos: a ellos llega la invitación. */
+	emails?: string[];
+	/** true si presta servicios especializados (REPSE): el portal le pide su expediente. */
+	repse?: boolean;
+	/** true (por omisión): le manda la invitación por correo; false: solo lo da de alta. */
+	send?: boolean;
+	/** Un mensaje suyo en la invitación. */
+	message?: string | null;
 }
 
 /** Los parámetros de GET /v1/supplier_invoices. */
@@ -20591,6 +25333,50 @@ export interface MarkSupplierInvoicePaidParams {
 	reference?: string | null;
 }
 
+export interface ApproveSupplierInvoiceParams {
+	/** El día en que vence su pago, si no quiere el que calculan sus fechas de pago (AAAA-MM-DD). */
+	due_on?: string | null;
+}
+
+export interface RejectSupplierInvoiceParams {
+	/** Por qué la rechaza (hasta 1,000 caracteres): el proveedor lo ve en su portal. */
+	reason: string;
+}
+
+export interface MessageSupplierInvoiceParams {
+	/** El mensaje (hasta 1,000 caracteres): le llega al proveedor por correo y queda en el historial de la factura. */
+	text: string;
+}
+
+export interface DecideSupplierInvoiceEarlyPaymentParams {
+	/** true: la acepta (queda programada ese día, con el descuento); false: la declina. */
+	accept: boolean;
+	/** Por qué la declina, si quiere (el proveedor lo ve). */
+	note?: string | null;
+}
+
+export interface AcceptSupplierInvoiceDifferencesParams {
+	/** Solo estas líneas de la factura (line de GET /v1/supplier_invoices/{id}/differences; -1 es la del total). Sin lines, todas. */
+	lines?: number[];
+}
+
+export interface ReopenSupplierInvoiceDifferencesParams {
+	/** Solo estas líneas de la factura (line de GET /v1/supplier_invoices/{id}/differences; -1 es la del total). Sin lines, todas. */
+	lines?: number[];
+}
+
+export interface DecidePortalSupplierParams {
+	/** approve: aprueba su alta (con todos sus documentos); reject: la rechaza; suspend: lo suspende (no puede mandar facturas); reactivate: lo vuelve a activar. */
+	decision: "approve" | "reject" | "suspend" | "reactivate";
+	/** El motivo: obligatorio al rechazar o suspender (el proveedor lo ve). */
+	note?: string | null;
+}
+
+export interface RejectPortalSupplierBankAccountParams {
+	/** La CLABE que espera aprobación (bank_account.clabe), como la revisó: si el proveedor la cambió después, no se rechaza la nueva. */
+	clabe: string;
+}
+
 /** Los parámetros de GET /v1/payable_invoices. */
 export interface ListPayableInvoicesParams {
 	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
@@ -20616,6 +25402,8 @@ export interface CreatePayoutParams {
 	note?: string | null;
 	/** En un pago programado con facturas en otra moneda: official (el tipo de cambio oficial; si al salir se movió más de la tolerancia de Configurar pagos, se detiene hasta firmarlo de nuevo) o fixed (sale al tipo de cambio de hoy, se mueva o no). Por omisión, lo que diga Configurar pagos. */
 	exchange_rate?: "official" | "fixed";
+	/** Un tipo de cambio acordado con el proveedor, por moneda (pesos por 1: {"USD": 18.2}): todas las facturas de este pago en esa moneda se pagan a él y salen por esos pesos aunque el oficial se mueva. Debe estar dentro de la tolerancia de Configurar pagos. Por omisión, el oficial de hoy. */
+	agreed_exchange_rates?: Record<string, number>;
 	/** Las facturas recibidas a pagar (hasta 500). Las de un mismo proveedor van en una sola transferencia a su cuenta aprobada. Mande invoices, payments o las dos. */
 	invoices?: {
 		/** El folio fiscal de la factura recibida. */
@@ -20906,6 +25694,28 @@ export interface ListTicketsParams {
 	sold_at_lte?: string;
 }
 
+export interface InvoiceTicketParams {
+	/** RFC del cliente (XEXX010101000 para uno del extranjero). */
+	tax_id: string;
+	/** Su nombre o razón social, como en su constancia de situación fiscal. */
+	legal_name: string;
+	/** Su régimen fiscal (c_RegimenFiscal, ej. 612). */
+	tax_system: string;
+	/** Su código postal fiscal. Vacío para uno del extranjero (lleva el del emisor). */
+	zip: string;
+	/** Uno o más correos, separados por coma (hasta 5), a los que se manda la factura. En pruebas solo a las personas de su cuenta. */
+	email?: string;
+	/** Con XEXX010101000: de dónde es y su tax ID. */
+	foreign?: {
+		/** País de residencia fiscal (c_Pais, ej. USA). */
+		country: string;
+		/** Su número de registro tributario allá. */
+		tax_id: string;
+	};
+	/** Uso del CFDI (c_UsoCFDI, ej. G03). */
+	cfdi_use: string;
+}
+
 export interface UpdateSelfInvoicingParams {
 	/** Hasta cuándo se puede facturar un ticket: `month`, hasta el fin del mes de la venta (lo usual ante el SAT); `days`, `window_days` días después. */
 	window?: "month" | "days";
@@ -21185,6 +25995,135 @@ export interface ListPosSessionsParams {
 	limit?: number;
 }
 
+export interface OpenPosSessionParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** La caja (GET /v1/pos/registers). Sin ella, la primera caja activa del emisor (se crea «Caja 1» si no tiene ninguna). */
+	register_id?: string;
+	/** El fondo inicial en efectivo, en pesos. */
+	opening_cash: number;
+	/** Nota del turno. */
+	notes?: string;
+}
+
+export interface CreatePosCashMovementParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** `in`: ingreso o fondo al cajón; `out`: retiro o sangría. */
+	kind: "in" | "out";
+	/** El monto, en pesos. */
+	amount: number;
+	/** El motivo. */
+	reason: string;
+}
+
+export interface CreatePosSaleParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Lo que se vende. */
+	items: {
+		/** Un producto del catálogo: su descripción, claves, impuestos y precio (o su lista de precios) son los del catálogo. */
+		product_id?: number;
+		/** Sin product_id (concepto libre): qué se vende. */
+		description?: string;
+		/** Cantidad. */
+		quantity: number;
+		/** Sin product_id, o de un producto de precio abierto: el precio unitario, con impuestos salvo que price_includes_tax sea false. */
+		unit_price?: number;
+		/** Si unit_price ya trae impuestos. Por omisión true. */
+		price_includes_tax?: boolean;
+		/** Concepto libre: su clave de producto del SAT. Por omisión 01010101. */
+		product_key?: string;
+		/** Concepto libre: su clave de unidad del SAT. Por omisión H87. */
+		unit_key?: string;
+		/** Concepto libre: su tasa de IVA. Por omisión 0.16. */
+		iva?: "0" | "0.16" | "0.08" | "exento";
+		/** Descuento del renglón, en porcentaje. */
+		discount_pct?: number;
+		/** Descuento del renglón, en pesos. */
+		discount_amount?: number;
+		/** La variante elegida del producto (talla, tamaño…). */
+		variant_id?: string;
+		/** Los modificadores elegidos del producto. */
+		modifier_option_ids?: string[];
+		/** Nota del renglón (cocina, empaque…). */
+		note?: string;
+	}[];
+	/** Cómo se paga; varias si la caja permite pagos divididos. */
+	payments: {
+		/** Forma de pago: 01 efectivo, 03 transferencia, 04 tarjeta de crédito, 08 vales, 28 tarjeta de débito, `store_credit` saldo a favor (con store_credit_code) o `credit` fiado. */
+		method: "28" | "01" | "03" | "04" | "08" | "store_credit" | "credit";
+		/** Lo que paga con esta forma. En efectivo puede pasar del total: la diferencia es el cambio. */
+		amount: number;
+		/** Referencia del cobro (transferencia, terminal). */
+		reference?: string;
+		/** Con `store_credit`: el código del saldo a favor (SC-…). */
+		store_credit_code?: string;
+		/** Con tarjeta: sus últimos 4 dígitos. */
+		card_last4?: string;
+		/** Con tarjeta: el número de autorización. */
+		auth_code?: string;
+	}[];
+	/** Descuento a toda la venta, si la caja lo permite. */
+	global_discount?: {
+		/** `percent` (porcentaje) o `amount` (pesos). */
+		kind: "percent" | "amount";
+		/** El descuento. */
+		value: number;
+	};
+	/** RFC del cliente. */
+	customer_tax_id?: string;
+	/** Nombre del cliente. */
+	customer_name?: string;
+	/** Correo del cliente. */
+	customer_email?: string;
+	/** Propina, si la caja las acepta. */
+	tip?: number;
+	/** Un cupón de las promociones de la caja. */
+	coupon_code?: string;
+	/** La cuenta de lealtad que acumula (o canjea) puntos. */
+	loyalty_account_id?: string;
+	/** Puntos a canjear como descuento. */
+	loyalty_redeem_points?: number;
+	/** Manda el ticket a este correo con su liga para facturarlo. En pruebas solo a las personas de su cuenta. */
+	receipt_email?: string;
+}
+
+export interface CreatePosReturnParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** La venta (el id de su pos_sale). */
+	ticket_id: string;
+	/** Los renglones que regresan. */
+	items: {
+		/** El renglón de la venta (line_index de su pos_sale). */
+		line_index: number;
+		/** Cuánto regresa. */
+		quantity: number;
+		/** `restock` regresa al inventario; `merma` se da de baja. */
+		disposition: "restock" | "merma";
+	}[];
+	/** Cómo se reembolsa: 01, 03, 04 o 28 (nunca más de lo pagado de esa forma), `store_credit` (saldo a favor), `credit` (abono al fiado) o `exchange` (cambio). */
+	refund_method: "28" | "01" | "03" | "04" | "store_credit" | "credit" | "exchange";
+	/** El motivo. */
+	reason: string;
+	/** Si la venta ya se facturó: timbrar la nota de crédito (por omisión, lo que diga la caja). Omitirla solo puede un supervisor. */
+	credit_note?: boolean;
+}
+
+export interface ClosePosSessionParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El efectivo contado en el cajón al cerrar (arqueo), en pesos. */
+	counted_cash: number;
+	/** Opcional: cuántas piezas de cada denominación («500», «0.50»…); si la manda, el efectivo contado es su suma. */
+	denominations?: Record<string, number>;
+	/** Por qué no cuadró, si hay sobrante o faltante. */
+	variance_reason?: string;
+	/** Nota del corte. */
+	notes?: string;
+}
+
 /** Los parámetros de GET /v1/pos/reports. */
 export interface GetPosReportParams {
 	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
@@ -21425,6 +26364,124 @@ export interface GetVatRefundParams {
 	issuer?: string;
 }
 
+/** Los parámetros de GET /v1/accounting/vat_refund_requests. */
+export interface ListVatRefundRequestsParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface CreateVatRefundRequestParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El mes del saldo a favor (AAAA-MM). */
+	month: string;
+	/** preparing (por presentar en el SAT), filed (presentada), information_requested (con requerimiento), authorized (autorizada), partially_authorized (autorizada en parte), deposited (depositada), denied (negada) o withdrawn (desistida). */
+	status: "preparing" | "filed" | "information_requested" | "authorized" | "partially_authorized" | "deposited" | "denied" | "withdrawn";
+	/** El monto que pide de vuelta. */
+	amount: number;
+	/** true si pide un remanente de un saldo ya pedido en parte. */
+	remainder?: boolean;
+	/** El número de control que dio el SAT al presentarla. */
+	control_number?: string | null;
+	/** Cuándo la presentó; requerido salvo en preparing y withdrawn. */
+	filed_on?: string | null;
+	/** Sus requerimientos de información, hasta dos. */
+	information_requests?: {
+		/** Cuándo se lo notificaron (el día que abrió el mensaje del Buzón Tributario). */
+		notified_on: string;
+		/** Días hábiles para contestar: 20 el primero, 10 el segundo. */
+		business_days?: 20 | 10;
+		/** Cuándo lo contestó; null mientras está pendiente. */
+		answered_on?: string | null;
+	}[];
+	/** Cuándo le notificaron la resolución; requerido en authorized, partially_authorized y denied. */
+	resolved_on?: string | null;
+	/** Lo autorizado; en partially_authorized, menos que amount. */
+	amount_authorized?: number | null;
+	/** Cuándo se lo depositaron. */
+	deposited_on?: string | null;
+	/** Lo depositado; requerido con deposited_on en deposited. */
+	amount_deposited?: number | null;
+	/** La CLABE donde pidió el depósito (18 dígitos). */
+	clabe?: string | null;
+	/** Notas. */
+	notes?: string | null;
+}
+
+export interface UpdateVatRefundRequestParams {
+	/** El mes del saldo a favor (AAAA-MM). */
+	month?: string;
+	/** preparing (por presentar en el SAT), filed (presentada), information_requested (con requerimiento), authorized (autorizada), partially_authorized (autorizada en parte), deposited (depositada), denied (negada) o withdrawn (desistida). */
+	status?: "preparing" | "filed" | "information_requested" | "authorized" | "partially_authorized" | "deposited" | "denied" | "withdrawn";
+	/** El monto que pide de vuelta. */
+	amount?: number;
+	/** true si pide un remanente de un saldo ya pedido en parte. */
+	remainder?: boolean;
+	/** El número de control que dio el SAT al presentarla. */
+	control_number?: string | null;
+	/** Cuándo la presentó; requerido salvo en preparing y withdrawn. */
+	filed_on?: string | null;
+	/** Sus requerimientos de información, hasta dos. */
+	information_requests?: {
+		/** Cuándo se lo notificaron (el día que abrió el mensaje del Buzón Tributario). */
+		notified_on: string;
+		/** Días hábiles para contestar: 20 el primero, 10 el segundo. */
+		business_days?: 20 | 10;
+		/** Cuándo lo contestó; null mientras está pendiente. */
+		answered_on?: string | null;
+	}[];
+	/** Cuándo le notificaron la resolución; requerido en authorized, partially_authorized y denied. */
+	resolved_on?: string | null;
+	/** Lo autorizado; en partially_authorized, menos que amount. */
+	amount_authorized?: number | null;
+	/** Cuándo se lo depositaron. */
+	deposited_on?: string | null;
+	/** Lo depositado; requerido con deposited_on en deposited. */
+	amount_deposited?: number | null;
+	/** La CLABE donde pidió el depósito (18 dígitos). */
+	clabe?: string | null;
+	/** Notas. */
+	notes?: string | null;
+}
+
+/** Los parámetros de GET /v1/accounting/deadlines. */
+export interface GetTaxDeadlinesParams {
+	/** true: solo las que no se han presentado. */
+	pending?: "true" | "false";
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+export interface SetCloseStepParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El periodo: AAAA-MM, o AAAA para una obligación anual. */
+	period: string;
+	/** El paso del Cierre del mes o el step de una obligación de GET /v1/accounting/deadlines (impuestos, diot, contabilidad, anual…). */
+	step: string;
+	/** true lo marca hecho; false lo desmarca. */
+	done: boolean;
+	/** Una nota. */
+	note?: string | null;
+}
+
+export interface SetIncomeUpTo4mParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El año de los ingresos; decide la DIOT y la contabilidad electrónica del siguiente. */
+	income_year: number;
+	/** true: sus ingresos de ese año no pasaron de $4,000,000 y no presenta DIOT ni contabilidad electrónica del siguiente; false: sí las presenta; null borra la respuesta. */
+	up_to_4m: boolean | null;
+}
+
 /** Los parámetros de GET /v1/accounting/cross_checks/cfdi. */
 export interface GetCrossCheckCfdiParams {
 	/** El mes (AAAA-MM), cuya declaración ya venció. */
@@ -21449,6 +26506,23 @@ export interface CreateLedgerAccountParams {
 	/** Una subcuenta del código agrupador del SAT (Anexo 24), por ejemplo 210.01. */
 	grouping_code: string;
 	/** Emisor (iss_…). Si la llave tiene un solo emisor o la cuenta tiene uno solo, puede omitirse. */
+	issuer?: string;
+}
+
+export interface UpdateLedgerAccountParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Su nuevo número en el catálogo. Por omisión, el mismo. */
+	number?: string;
+	/** Su nombre. */
+	name?: string;
+	/** Una subcuenta del código agrupador del SAT (Anexo 24), por ejemplo 601.48. */
+	grouping_code?: string;
+}
+
+/** Los parámetros de DELETE /v1/accounting/accounts/{number}. */
+export interface DeleteLedgerAccountParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
 	issuer?: string;
 }
 
@@ -21562,6 +26636,25 @@ export interface UpdateManualEntryParams {
 		/** El RFC de quien emitió o recibió el CFDI del renglón. */
 		cfdi_tax_id?: string | null;
 	}[];
+}
+
+/** Los parámetros de GET /v1/accounting/manual_entries/{id}/files. */
+export interface ListManualEntryFilesParams {
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface UploadManualEntryFileParams {
+	/** Su nombre con extensión (estado-de-cuenta.pdf): PDF, imagen, Word, Excel, CSV, XML o ZIP. */
+	file_name: string;
+	/** El archivo en base64. El cuerpo de la solicitud llega a 10 MB: hasta unos 7 MB de archivo. */
+	file: string;
 }
 
 /** Los parámetros de GET /v1/accounting/automatic_entries/{uuid}. */
@@ -21748,6 +26841,14 @@ export interface SetClosedPeriodParams {
 	issuer?: string;
 	/** El último mes cerrado (AAAA-MM); los anteriores quedan cerrados también. null reabre todos. */
 	closed_through: string | null;
+}
+
+/** Los parámetros de GET /v1/accounting/closed_period/changes. */
+export interface GetClosedPeriodChangesParams {
+	/** El mes (AAAA-MM). */
+	month: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
 }
 
 /** Los parámetros de GET /v1/accounting/fx_revaluations/{month}. */
@@ -22039,6 +27140,13 @@ export interface CreateConsolidationEliminationParams {
 	}[];
 }
 
+export interface CopyConsolidationEliminationsParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El mes que recibe las eliminaciones del anterior (AAAA-MM). */
+	month: string;
+}
+
 export interface UpdateConsolidationEliminationParams {
 	/** El mes (AAAA-MM) a cuyo cierre se elimina. */
 	month: string;
@@ -22135,6 +27243,8 @@ export interface CreatePayrollProvisionParams {
 	issuer?: string;
 	/** La prima de riesgo de trabajo de su determinación anual, como fracción (0.0054355 es 0.54355%). Se guarda para los meses siguientes. Sin ella, la guardada o la prima media de la clase. */
 	employer_risk_premium?: number;
+	/** Cuando el emisor tiene varios registros patronales: prima de riesgo por registro patronal ({ registro_patronal: fraccion }). Se guarda en cada registro. */
+	employer_risk_premiums?: Record<string, number>;
 	/** Las cuotas patronales al IMSS en pesos, si no quiere el calculado (el del SUA, por ejemplo). */
 	imss?: number;
 	/** Retiro y cesantía y vejez en pesos, si no quiere el calculado (el del SUA, por ejemplo). */
@@ -22230,6 +27340,14 @@ export interface GetElectronicAccountingParams {
 	order_number?: string;
 	/** DE y CO: el número de trámite (AB123456789012). */
 	procedure_number?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+/** Los parámetros de GET /v1/accounting/electronic_accounting_receipts. */
+export interface GetElectronicAccountingReceiptsParams {
+	/** El ejercicio (AAAA). */
+	year: number;
 	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
 	issuer?: string;
 }
@@ -22459,6 +27577,51 @@ export interface UpdateRecurringInvoiceParams {
 	active?: boolean;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string> | null;
+}
+
+export interface UpdateRecurringInvoiceInpcParams {
+	/** El mes del ajuste (1 a 12). Obligatorio la primera vez. */
+	month?: number;
+	/** El INPC base (el del contrato o del último ajuste), AAAA-MM, desde 2018-07. Obligatorio la primera vez. */
+	base_period?: string;
+	/** Cómo se redondea el precio nuevo: al centavo, al peso o a la decena. Por omisión cent. */
+	rounding?: "cent" | "peso" | "ten";
+	/** Tope anual en %; null: sin tope. */
+	cap_percent?: number | null;
+	/** Mínimo anual en %; null: sin mínimo. */
+	floor_percent?: number | null;
+	/** propose: deja el ajuste para aceptarlo, cambiarlo o mantener el precio (GET /v1/inpc_adjustments); auto: lo aplica solo. Por omisión propose. */
+	apply?: "propose" | "auto";
+	/** Escribirle al cliente con el precio nuevo y cómo se calculó. Por omisión false. */
+	notify_customer?: boolean;
+}
+
+/** Los parámetros de GET /v1/inpc_adjustments. */
+export interface ListInpcAdjustmentsParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+export interface AcceptInpcAdjustmentParams {
+	/** El factor de actualización a usar (por ejemplo 1.0421), si falta el INPC o se acordó otro. */
+	factor?: number;
+	/** O el importe nuevo antes de impuestos, como «Cambiar…» en la app. */
+	new_amount?: number;
+}
+
+/** Los parámetros de GET /v1/pending_items. */
+export interface ListPendingItemsParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** Solo los de este grupo: ready, ask, waiting, scheduled o suggested. */
+	group?: "ready" | "ask" | "waiting" | "scheduled" | "suggested";
+}
+
+export interface DismissPendingItemParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** next_month: no aparece hasta el mes que entra («Este mes no»); one_week: por 7 días («Todavía no»). */
+	until: "next_month" | "one_week";
 }
 
 export interface CreateQuoteParams {
@@ -23336,7 +28499,7 @@ export interface RollWebhookSecretParams {
 
 export interface TestWebhookEndpointParams {
 	/** El evento a mandar. Por omisión invoice.stamped. */
-	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched";
+	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "idse_lote.processed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched";
 }
 
 /** Los parámetros de GET /v1/webhook_endpoints/{id}/deliveries. */
@@ -23371,7 +28534,7 @@ export interface ListEventsParams {
 	/** Un evento (evt_…): contesta los limit que llegaron justo después de él, los más recientes primero; has_more dice si hay más nuevos. Para la página siguiente hacia adelante use el primero de data. No va con starting_after. */
 	ending_before?: string;
 	/** Solo de este tipo (invoice.stamped), o todos los de un recurso con un comodín (invoice.*). */
-	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched" | "invoice.*" | "invoice_batch.*" | "payroll_batch.*" | "recurring_invoice.*" | "quote.*" | "sales_order.*" | "supplier_invoice.*" | "portal_supplier.*" | "payout.*" | "payout_transfer.*" | "pos.*" | "ticket.*" | "retention.*" | "customer.*" | "product.*" | "customer_data_request.*" | "sat_download.*" | "sat_declaration.*" | "sat_refresh.*" | "issuer.*" | "balance.*" | "usage.*" | "test_clock.*" | "rule.*";
+	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "idse_lote.processed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched" | "invoice.*" | "invoice_batch.*" | "payroll_batch.*" | "idse_lote.*" | "idse_emision.*" | "idse_connection.*" | "recurring_invoice.*" | "quote.*" | "sales_order.*" | "purchase_order.*" | "supplier_invoice.*" | "portal_supplier.*" | "payout.*" | "payout_transfer.*" | "pos.*" | "ticket.*" | "retention.*" | "customer.*" | "product.*" | "customer_data_request.*" | "sat_download.*" | "sat_declaration.*" | "sat_refresh.*" | "issuer.*" | "balance.*" | "usage.*" | "test_clock.*" | "rule.*";
 	/** Solo los de este objeto (inv_…, ret_…, bat_…). */
 	object?: string;
 	/** false: los que algún webhook no recibió (su último intento falló). true: los que recibieron todos los webhooks a los que se mandaron. */
@@ -23823,6 +28986,30 @@ export class IssuersResource {
 	}
 
 	/**
+	 * Ver las series y folios de un emisor
+	 *
+	 * Como Ajustes › Series y folios: la serie predeterminada de cada tipo de CFDI y, de cada serie en uso, su tipo, su siguiente folio y el más alto ya emitido.
+	 *
+	 * GET /v1/issuers/{id}/numbering
+	 * @see https://fiscalisto.com/docs/api/referencia/emisores/get-invoice-numbering
+	 */
+	getNumbering(id: string, options?: RequestOptions): Promise<InvoiceNumbering> {
+		return this.#client.request({ method: "GET", path: `/v1/issuers/${encodeURIComponent(id)}/numbering` }, options);
+	}
+
+	/**
+	 * Cambiar una serie y su folio
+	 *
+	 * El siguiente folio de una serie (mayor que el último emitido en ella; una serie nueva empieza ahí), el tipo de CFDI para el que es y si es la predeterminada de un tipo. Un valor que no se puede contesta 400 numbering_invalid con el motivo.
+	 *
+	 * POST /v1/issuers/{id}/numbering
+	 * @see https://fiscalisto.com/docs/api/referencia/emisores/update-invoice-numbering
+	 */
+	updateNumbering(id: string, params: UpdateInvoiceNumberingParams, options?: RequestOptions): Promise<InvoiceNumbering> {
+		return this.#client.request({ method: "POST", path: `/v1/issuers/${encodeURIComponent(id)}/numbering`, body: params, idempotent: true }, options);
+	}
+
+	/**
 	 * Ver el portal de autofactura de un emisor
 	 *
 	 * El portal de autofactura del emisor: su dirección, hasta cuándo se puede facturar un ticket y cómo se arma la factura global.
@@ -24109,6 +29296,66 @@ export class InvoicesResource {
 	markUnpaid(id: string, options?: RequestOptions): Promise<Invoice> {
 		return this.#client.request({ method: "POST", path: `/v1/invoices/${encodeURIComponent(id)}/mark_unpaid`, idempotent: true }, options);
 	}
+
+	/**
+	 * Cambiar el cobro en línea de una factura
+	 *
+	 * Por encima de las reglas, para una factura de ingreso timbrada: auto (las reglas), allow, stripe, mercadopago u off (solo transferencia). En una empresa, lo hace la persona que creó la llave si puede timbrar o administra las cuentas; todo menos off pide empresa:cuentas.
+	 *
+	 * POST /v1/invoices/{id}/online_payment
+	 * @see https://fiscalisto.com/docs/api/referencia/cuentas-por-cobrar/set-invoice-online-payment
+	 */
+	setOnlinePayment(id: string, params: SetInvoiceOnlinePaymentParams, options?: RequestOptions): Promise<InvoiceOnlinePayment> {
+		return this.#client.request({ method: "POST", path: `/v1/invoices/${encodeURIComponent(id)}/online_payment`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Crear un enlace para descargar una factura
+	 *
+	 * Como «Compartir» en la app: un enlace que abre cualquiera que lo tenga, sin llave, para descargar el PDF y el XML de una factura timbrada y vigente, hasta que vence (1 día por omisión, hasta 30). Una que no está vigente contesta 409 invoice_not_valid.
+	 *
+	 * POST /v1/invoices/{id}/share_link
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas/create-invoice-share-link
+	 */
+	createShareLink(id: string, params?: CreateInvoiceShareLinkParams, options?: RequestOptions): Promise<InvoiceShareLink> {
+		return this.#client.request({ method: "POST", path: `/v1/invoices/${encodeURIComponent(id)}/share_link`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Duplicar una factura en un borrador
+	 *
+	 * Como «Duplicar» en la app: un borrador nuevo (status draft) con el mismo cliente, conceptos y condiciones de pago que una factura de ingreso timbrada; nunca se timbra solo. Cámbielo con POST /v1/invoices/{id} y timbrelo con POST /v1/invoices/{id}/stamp. Con substitute: true es «Corregir (sustituir)»: al timbrarlo se cancela la original.
+	 *
+	 * POST /v1/invoices/{id}/duplicate
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas/duplicate-invoice
+	 */
+	duplicate(id: string, params?: DuplicateInvoiceParams, options?: RequestOptions): Promise<Invoice> {
+		return this.#client.request({ method: "POST", path: `/v1/invoices/${encodeURIComponent(id)}/duplicate`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Reintentar ahora una factura en cola
+	 *
+	 * Como «Reintentar ahora»: la manda al PAC ya, en vez de esperar su siguiente intento. Contesta la factura: 200 si se timbró (o el PAC la rechazó), 202 si sigue en cola. Una que no está en cola contesta 409 invoice_not_queued.
+	 *
+	 * POST /v1/invoices/{id}/retry_stamp
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas/retry-queued-invoice
+	 */
+	retryStamp(id: string, options?: RequestOptions): Promise<Invoice> {
+		return this.#client.request({ method: "POST", path: `/v1/invoices/${encodeURIComponent(id)}/retry_stamp`, idempotent: true }, options);
+	}
+
+	/**
+	 * Descartar una factura en cola
+	 *
+	 * Como «Descartar»: la saca de la cola y nunca se vuelve a mandar. Antes se revisa si el PAC ya la tiene: si la tiene, queda registrada como timbrada. Contesta 202 mientras el PAC confirma que no la timbró. Una que no está en cola contesta 409 invoice_not_queued.
+	 *
+	 * POST /v1/invoices/{id}/discard
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas/discard-queued-invoice
+	 */
+	discard(id: string, options?: RequestOptions): Promise<Invoice> {
+		return this.#client.request({ method: "POST", path: `/v1/invoices/${encodeURIComponent(id)}/discard`, idempotent: true }, options);
+	}
 }
 
 /** Cuentas por cobrar: fiscalisto.receivables. */
@@ -24148,6 +29395,30 @@ export class CustomersResource {
 	 */
 	paymentBehavior(id: string, options?: RequestOptions): Promise<CustomerPaymentBehavior> {
 		return this.#client.request({ method: "GET", path: `/v1/customers/${encodeURIComponent(id)}/payment_behavior` }, options);
+	}
+
+	/**
+	 * Ver la cobranza de un cliente
+	 *
+	 * Si la cobranza automática le recuerda lo que debe, si está en pausa, sus días de crédito y cómo puede pagar en línea, como en su ficha en Clientes.
+	 *
+	 * GET /v1/customers/{id}/collection
+	 * @see https://fiscalisto.com/docs/api/referencia/cuentas-por-cobrar/get-customer-collection
+	 */
+	getCollection(id: string, options?: RequestOptions): Promise<CustomerCollection> {
+		return this.#client.request({ method: "GET", path: `/v1/customers/${encodeURIComponent(id)}/collection` }, options);
+	}
+
+	/**
+	 * Pausar o quitar los recordatorios de un cliente
+	 *
+	 * reminders off: nunca se le recuerda; paused_until: sin recordatorios hasta ese día; online_payments: su cobro en línea. Lo que no mande se queda como está. En una empresa, lo cambia la persona que creó la llave si puede editar clientes (clientes:editar); online_payments, solo quien administra las cuentas (empresa:cuentas) y trabaja con todos sus RFC.
+	 *
+	 * POST /v1/customers/{id}/collection
+	 * @see https://fiscalisto.com/docs/api/referencia/cuentas-por-cobrar/update-customer-collection
+	 */
+	updateCollection(id: string, params?: UpdateCustomerCollectionParams, options?: RequestOptions): Promise<CustomerCollection> {
+		return this.#client.request({ method: "POST", path: `/v1/customers/${encodeURIComponent(id)}/collection`, body: params, idempotent: true }, options);
 	}
 
 	/**
@@ -24220,6 +29491,102 @@ export class CustomersResource {
 	 */
 	delete(id: string, options?: RequestOptions): Promise<Deleted> {
 		return this.#client.request({ method: "DELETE", path: `/v1/customers/${encodeURIComponent(id)}` }, options);
+	}
+}
+
+/** Cuentas por cobrar: fiscalisto.collectionSettings. */
+export class CollectionSettingsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Ver la cobranza automática
+	 *
+	 * Como Ajustes › Cobranza automática en la app: si manda recordatorios de pago a sus clientes, sus días de crédito, los avisos (días antes o después del vencimiento) y las opciones del correo. Vale para toda la empresa: cualquiera de sus emisores lee la misma.
+	 *
+	 * GET /v1/collection_settings
+	 * @see https://fiscalisto.com/docs/api/referencia/cuentas-por-cobrar/get-collection-settings
+	 */
+	get(params?: GetCollectionSettingsParams, options?: RequestOptions): Promise<CollectionSettings> {
+		return this.#client.request({ method: "GET", path: "/v1/collection_settings", query: params }, options);
+	}
+
+	/**
+	 * Cambiar la cobranza automática
+	 *
+	 * Enciende o apaga los recordatorios y cambia sus días de crédito, avisos y opciones. Lo que no mande se queda como está. Es de toda la empresa: en una empresa, lo cambia la persona que creó la llave si puede enviar facturas (facturar:enviar) y trabaja con todos sus RFC, con una llave de todos sus emisores. Antes de encenderla, vea a quién le escribiría con GET /v1/collection_reminders.
+	 *
+	 * POST /v1/collection_settings
+	 * @see https://fiscalisto.com/docs/api/referencia/cuentas-por-cobrar/update-collection-settings
+	 */
+	update(params?: UpdateCollectionSettingsParams, options?: RequestOptions): Promise<CollectionSettings> {
+		return this.#client.request({ method: "POST", path: "/v1/collection_settings", body: params, idempotent: true }, options);
+	}
+}
+
+/** Cuentas por cobrar: fiscalisto.collectionReminders. */
+export class CollectionRemindersResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar recordatorios de cobro
+	 *
+	 * Con status upcoming (por omisión), como Próximos en la app: a quién le escribiría la cobranza automática en los próximos 14 días, con qué mensaje, qué facturas y cuánto, o por qué no le sale (reason); también con la cobranza apagada, para verlo antes de encenderla. Con not_sent, los que tocaban y no salieron, con por qué. Del RFC del emisor.
+	 *
+	 * GET /v1/collection_reminders
+	 * @see https://fiscalisto.com/docs/api/referencia/cuentas-por-cobrar/list-collection-reminders
+	 */
+	list(params?: ListCollectionRemindersParams, options?: RequestOptions): Promise<CollectionReminderList> {
+		return this.#client.request({ method: "GET", path: "/v1/collection_reminders", query: params }, options);
+	}
+
+	/**
+	 * Mandar un recordatorio por WhatsApp
+	 *
+	 * Como «Mandar por WhatsApp» en Próximos: el recordatorio de un cliente sin correo pero con WhatsApp (reason whatsapp en GET /v1/collection_reminders). Fiscalisto no lo envía: contesta el enlace de WhatsApp con el mensaje escrito para que usted lo mande, y queda registrado como enviado (no vuelve a salir). En una empresa, lo hace la persona que creó la llave si puede enviar facturas (facturar:enviar).
+	 *
+	 * POST /v1/collection_reminders/whatsapp
+	 * @see https://fiscalisto.com/docs/api/referencia/cuentas-por-cobrar/whatsapp-collection-reminder
+	 */
+	whatsapp(params: WhatsappCollectionReminderParams, options?: RequestOptions): Promise<CollectionWhatsapp> {
+		return this.#client.request({ method: "POST", path: "/v1/collection_reminders/whatsapp", body: params, idempotent: true }, options);
+	}
+}
+
+/** Cuentas por cobrar: fiscalisto.onlinePaymentSettings. */
+export class OnlinePaymentSettingsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Ver los cobros en línea
+	 *
+	 * Como Ajustes › Cobros en línea en la app, del RFC del emisor: si tiene Stripe y Mercado Pago conectados y encendidos, y sus reglas (en qué canales, montos, monedas, métodos de pago, series y desde qué atraso aparece «Pagar en línea»). Conectar o encender un procesador se hace en la app.
+	 *
+	 * GET /v1/online_payment_settings
+	 * @see https://fiscalisto.com/docs/api/referencia/cuentas-por-cobrar/get-online-payment-settings
+	 */
+	get(params?: GetOnlinePaymentSettingsParams, options?: RequestOptions): Promise<OnlinePaymentSettings> {
+		return this.#client.request({ method: "GET", path: "/v1/online_payment_settings", query: params }, options);
+	}
+
+	/**
+	 * Cambiar las reglas de cobros en línea
+	 *
+	 * Cambia las reglas de «Pagar en línea» del RFC del emisor y si el PDF trae el enlace de pago. Solo lo que mande cambia. No conecta, enciende ni desconecta procesadores: eso pide la segunda verificación de la persona, en la app. En una empresa, lo hace la persona que creó la llave si administra las cuentas (empresa:cuentas) y trabaja con ese RFC.
+	 *
+	 * POST /v1/online_payment_settings
+	 * @see https://fiscalisto.com/docs/api/referencia/cuentas-por-cobrar/update-online-payment-settings
+	 */
+	update(params?: UpdateOnlinePaymentSettingsParams, options?: RequestOptions): Promise<OnlinePaymentSettings> {
+		return this.#client.request({ method: "POST", path: "/v1/online_payment_settings", body: params, idempotent: true }, options);
 	}
 }
 
@@ -25268,6 +30635,242 @@ export class ImssFilesResource {
 	 */
 	create(params: CreateImssFilesParams, options?: RequestOptions): Promise<ImssFiles> {
 		return this.#client.request({ method: "POST", path: "/v1/imss_files", body: params, idempotent: true }, options);
+	}
+}
+
+/** Nómina: fiscalisto.idse. */
+export class IdseResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Ver la conexión con el IDSE de un emisor
+	 *
+	 * Estado de la conexión directa con el IDSE del IMSS: qué e.firma usa (propia o del representante legal), los registros patronales que devolvió el IDSE, si está habilitado el envío y la revisión automática, y el último error si falló. Si aún no se conecta devuelve connected: false.
+	 *
+	 * GET /v1/issuers/{id}/idse
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-idse-connection
+	 */
+	getConnection(id: string, options?: RequestOptions): Promise<IdseConnection> {
+		return this.#client.request({ method: "GET", path: `/v1/issuers/${encodeURIComponent(id)}/idse` }, options);
+	}
+
+	/**
+	 * Conectar o actualizar el IDSE de un emisor
+	 *
+	 * Configura la conexión directa con el IDSE del IMSS para este emisor. Con signer: own usa la e.firma guardada del emisor (POST /v1/issuers/{id}/efirma con keep_for_downloads: true); con signer: representative guarda cifrada la e.firma de una persona física (representante legal). Con test: true prueba la conexión de inmediato y devuelve sus registros patronales. Gratis en pruebas y en producción.
+	 *
+	 * POST /v1/issuers/{id}/idse
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/connect-idse
+	 */
+	connect(id: string, params?: ConnectIdseParams, options?: RequestOptions): Promise<IdseConnection> {
+		return this.#client.request({ method: "POST", path: `/v1/issuers/${encodeURIComponent(id)}/idse`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Desconectar el IDSE de un emisor
+	 *
+	 * Elimina la conexión con el IDSE y borra cualquier e.firma de representante legal guardada. Los lotes, constancias y emisiones ya descargados se conservan. Si hay envíos sin confirmar o movimientos esperando resultado de su lote, responde 409 hasta que se resuelvan o se liberen.
+	 *
+	 * DELETE /v1/issuers/{id}/idse
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/disconnect-idse
+	 */
+	disconnect(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/issuers/${encodeURIComponent(id)}/idse` }, options);
+	}
+
+	/**
+	 * Probar la conexión con el IDSE
+	 *
+	 * Inicia sesión en el IDSE con la e.firma configurada, lee los registros patronales del patrón y actualiza status y employer_registrations. Gratis. En producción se puede probar como máximo una vez por minuto; en pruebas responde al instante.
+	 *
+	 * POST /v1/issuers/{id}/idse/test
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/test-idse-connection
+	 */
+	testConnection(id: string, options?: RequestOptions): Promise<IdseConnection> {
+		return this.#client.request({ method: "POST", path: `/v1/issuers/${encodeURIComponent(id)}/idse/test`, idempotent: true }, options);
+	}
+
+	/**
+	 * Revisar lotes y emisión del IDSE ahora
+	 *
+	 * Entra al IDSE ahora mismo para consultar lotes procesados (incluidos los enviados directo en el portal del IMSS), aplicar resultados a los movimientos, descargar constancias PDF/CSV y traer la emisión mensual (EMA) y bimestral (EBA) con confronta en vivo. En producción consume 1 timbre por revisión (se devuelve al instante si el IMSS falla o no responde) y tiene una espera mínima de 10 minutos entre revisiones manuales; los envíos hechos con POST /v1/idse_submissions se concilian solos en segundo plano sin otro timbre. En pruebas es gratis, genera al instante una emisión de ejemplo y emite idse_emision.ready.
+	 *
+	 * POST /v1/issuers/{id}/idse/sync
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/sync-idse
+	 */
+	sync(id: string, options?: RequestOptions): Promise<IdseSync> {
+		return this.#client.request({ method: "POST", path: `/v1/issuers/${encodeURIComponent(id)}/idse/sync`, idempotent: true }, options);
+	}
+}
+
+/** Nómina: fiscalisto.idseSubmissions. */
+export class IdseSubmissionsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Enviar movimientos directamente al IDSE
+	 *
+	 * Genera y firma con la e.firma conectada los archivos DISPMAG (uno por tipo: 08 altas/reingresos, 07 modificaciones de salario, 02 bajas) y los sube directamente al IDSE del IMSS. Consume 1 timbre por cada movimiento efectivamente enviado en producción; si el IDSE rechaza el archivo antes de asignar lote o falla el inicio de sesión, los timbres de los movimientos no enviados se devuelven al instante. Mande Idempotency-Key para reintentos seguros. En modo de pruebas es gratis, procesa el lote al instante, guarda constancias PDF/CSV y emite idse_lote.processed (use un NSS terminado en 99 o el texto RECHAZAR en el nombre para simular un rechazo del IMSS).
+	 *
+	 * POST /v1/idse_submissions
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/create-idse-submission
+	 */
+	create(params?: CreateIdseSubmissionParams, options?: RequestOptions): Promise<IdseSubmissionBatch> {
+		return this.#client.request({ method: "POST", path: "/v1/idse_submissions", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar envíos al IDSE
+	 *
+	 * Los archivos DISPMAG enviados al IDSE desde la API o la app, del más reciente al más antiguo.
+	 *
+	 * GET /v1/idse_submissions
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/list-idse-submissions
+	 */
+	list(params?: ListIdseSubmissionsParams, options?: RequestOptions): List<IdseSubmission> {
+		return this.#client.list({ path: "/v1/idse_submissions", query: params }, options);
+	}
+
+	/**
+	 * Ver un envío al IDSE
+	 *
+	 * Detalle de un envío al IDSE, sus movimientos incluidos, huella SHA-256, número de lote y enlace a su objeto lote (lote_id).
+	 *
+	 * GET /v1/idse_submissions/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-idse-submission
+	 */
+	get(id: string, options?: RequestOptions): Promise<IdseSubmission> {
+		return this.#client.request({ method: "GET", path: `/v1/idse_submissions/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Liberar un envío al IDSE sin confirmar
+	 *
+	 * Marca como no llegado al IMSS un envío en estado unconfirmed (o atascado más de 3 días sin procesarse) y devuelve sus movimientos a pendientes para poder corregirlos o enviarlos otra vez.
+	 *
+	 * POST /v1/idse_submissions/{id}/release
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/release-idse-submission
+	 */
+	release(id: string, options?: RequestOptions): Promise<IdseSubmissionRelease> {
+		return this.#client.request({ method: "POST", path: `/v1/idse_submissions/${encodeURIComponent(id)}/release`, idempotent: true }, options);
+	}
+}
+
+/** Nómina: fiscalisto.idseLotes. */
+export class IdseLotesResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar lotes del IDSE
+	 *
+	 * Todos los lotes registrados en el IDSE del emisor —tanto los enviados por Fiscalisto como los subidos directo en el portal del IMSS—, con sus totales y resultado por movimiento.
+	 *
+	 * GET /v1/idse_lotes
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/list-idse-lotes
+	 */
+	list(params?: ListIdseLotesParams, options?: RequestOptions): List<IdseLote> {
+		return this.#client.list({ path: "/v1/idse_lotes", query: params }, options);
+	}
+
+	/**
+	 * Ver un lote del IDSE
+	 *
+	 * Un lote del IDSE con el resultado renglón por renglón (aceptado o rechazado con código y motivo del IMSS) y disponibilidad de sus constancias PDF y CSV.
+	 *
+	 * GET /v1/idse_lotes/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-idse-lote
+	 */
+	get(id: string, options?: RequestOptions): Promise<IdseLote> {
+		return this.#client.request({ method: "GET", path: `/v1/idse_lotes/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Descargar constancia PDF de un lote
+	 *
+	 * La constancia de presentación en PDF entregada por el IMSS cuando procesa el lote.
+	 *
+	 * GET /v1/idse_lotes/{id}/pdf
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-idse-lote-pdf
+	 */
+	pdf(id: string, options?: RequestOptions): Promise<Uint8Array> {
+		return this.#client.request({ method: "GET", path: `/v1/idse_lotes/${encodeURIComponent(id)}/pdf`, as: "bytes" }, options);
+	}
+
+	/**
+	 * Descargar constancia CSV de un lote
+	 *
+	 * La constancia de presentación en CSV entregada por el IMSS cuando procesa el lote.
+	 *
+	 * GET /v1/idse_lotes/{id}/csv
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-idse-lote-csv
+	 */
+	csv(id: string, options?: RequestOptions): Promise<string> {
+		return this.#client.request({ method: "GET", path: `/v1/idse_lotes/${encodeURIComponent(id)}/csv`, as: "text" }, options);
+	}
+}
+
+/** Nómina: fiscalisto.idseEmisiones. */
+export class IdseEmisionesResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar emisiones mensuales (EMA/EBA)
+	 *
+	 * Las emisiones descargadas del IDSE, agrupadas por periodo (AAAA-MM) y sumadas entre todos los registros patronales del emisor, con confronta en vivo contra los empleados actuales (incluyendo créditos Infonavit en bimestres con EBA).
+	 *
+	 * GET /v1/idse_emisiones
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/list-idse-emisiones
+	 */
+	list(params?: ListIdseEmisionesParams, options?: RequestOptions): List<IdseEmision> {
+		return this.#client.list({ path: "/v1/idse_emisiones", query: params }, options);
+	}
+
+	/**
+	 * Ver una emisión del IMSS con confronta
+	 *
+	 * Totales EMA y EBA, confronta trabajador por trabajador contra la nómina actual (altas o bajas faltantes, diferencias de SBC, días o créditos Infonavit) y lista de archivos descargables.
+	 *
+	 * GET /v1/idse_emisiones/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-idse-emision
+	 */
+	get(id: string, options?: RequestOptions): Promise<IdseEmision> {
+		return this.#client.request({ method: "GET", path: `/v1/idse_emisiones/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Alinear registros patronales desde la emisión
+	 *
+	 * Asigna a cada empleado el registro patronal en el que la emisión guardada (EMA) lo lista, solo cuando aparece en uno solo; agrega a los registros patronales del emisor los que falten. Se salta a quien ya tiene ese registro, aparece en varios o tiene un movimiento IMSS posterior al periodo (un cambio o reingreso más reciente). No genera movimientos para el IDSE. Responde 400 si algún archivo de la emisión no se pudo leer (vuelva a descargarla con POST /v1/issuers/{id}/idse/sync) o si algún id de employees no es un empleado del emisor.
+	 *
+	 * POST /v1/idse_emisiones/{id}/align_registrations
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/align-idse-emision-registrations
+	 */
+	alignRegistrations(id: string, params?: AlignIdseEmisionRegistrationsParams, options?: RequestOptions): Promise<IdseEmisionAlignment> {
+		return this.#client.request({ method: "POST", path: `/v1/idse_emisiones/${encodeURIComponent(id)}/align_registrations`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Descargar un archivo de una emisión (EMA/EBA)
+	 *
+	 * Descarga uno de los archivos originales de la emisión (PDF de EMA, PDF de EBA o Excel) por el nombre listado en registrations[].files[].name.
+	 *
+	 * GET /v1/idse_emisiones/{id}/files/{name}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-idse-emision-file
+	 */
+	file(id: string, name: string, options?: RequestOptions): Promise<string> {
+		return this.#client.request({ method: "GET", path: `/v1/idse_emisiones/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`, as: "text" }, options);
 	}
 }
 
@@ -26529,6 +32132,18 @@ export class InvoiceBatchesResource {
 	get(id: string, options?: RequestOptions): Promise<InvoiceBatch> {
 		return this.#client.request({ method: "GET", path: `/v1/invoice_batches/${encodeURIComponent(id)}` }, options);
 	}
+
+	/**
+	 * Timbrar lo que falta de un lote
+	 *
+	 * Como «Timbrar las que faltan» en Facturar en lote: vuelve a timbrar en segundo plano las facturas del lote que fallaron o quedaron como borrador (cada una manda invoice.stamped o invoice.failed). Contesta el lote, ya timbrando (status processing). Uno que se está timbrando o sin facturas por timbrar contesta 409 batch_not_retryable. En pruebas cuentan contra las del día, como al crearlo.
+	 *
+	 * POST /v1/invoice_batches/{id}/retry
+	 * @see https://fiscalisto.com/docs/api/referencia/lotes/retry-invoice-batch
+	 */
+	retry(id: string, options?: RequestOptions): Promise<InvoiceBatch> {
+		return this.#client.request({ method: "POST", path: `/v1/invoice_batches/${encodeURIComponent(id)}/retry`, idempotent: true }, options);
+	}
 }
 
 /** Clientes: fiscalisto.taxIds. */
@@ -27327,6 +32942,90 @@ export class AttendanceResource {
 	}
 
 	/**
+	 * Ver las reglas de asistencia
+	 *
+	 * Como Asistencia › Horario y reglas: la tolerancia, la jornada de la empresa, cómo llegan las horas extra a la nómina, los días festivos propios y cuánto se aceptan las marcas sin conexión.
+	 *
+	 * GET /v1/attendance/settings
+	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/get-attendance-settings
+	 */
+	getSettings(params?: GetAttendanceSettingsParams, options?: RequestOptions): Promise<AttendanceSettings> {
+		return this.#client.request({ method: "GET", path: "/v1/attendance/settings", query: params }, options);
+	}
+
+	/**
+	 * Cambiar las reglas de asistencia
+	 *
+	 * Cambia solo lo que manda. Son de toda la empresa: una llave limitada a algunos emisores no las cambia (issuer_not_allowed). Un horario que la ley no permite: 400 attendance_invalid.
+	 *
+	 * POST /v1/attendance/settings
+	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/update-attendance-settings
+	 */
+	updateSettings(params?: UpdateAttendanceSettingsParams, options?: RequestOptions): Promise<AttendanceSettings> {
+		return this.#client.request({ method: "POST", path: "/v1/attendance/settings", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar lugares de asistencia
+	 *
+	 * Los lugares donde se marca (una planta, una tienda), con su ubicación y radio, su checador y los archivados. Todos en una página.
+	 *
+	 * GET /v1/attendance/sites
+	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/list-attendance-sites
+	 */
+	listSites(params?: ListAttendanceSitesParams, options?: RequestOptions): Promise<AttendanceSiteList> {
+		return this.#client.request({ method: "GET", path: "/v1/attendance/sites", query: params }, options);
+	}
+
+	/**
+	 * Crear un lugar de asistencia
+	 *
+	 * Un lugar donde se marca: con latitude y longitude, las marcas por teléfono deben estar a menos de radius_m. Hasta 200.
+	 *
+	 * POST /v1/attendance/sites
+	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/create-attendance-site
+	 */
+	createSite(params: CreateAttendanceSiteParams, options?: RequestOptions): Promise<AttendanceSite> {
+		return this.#client.request({ method: "POST", path: "/v1/attendance/sites", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Actualizar un lugar de asistencia
+	 *
+	 * Cambia solo lo que manda; con archived: true lo archiva y su checador deja de funcionar.
+	 *
+	 * POST /v1/attendance/sites/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/update-attendance-site
+	 */
+	updateSite(id: string, params?: UpdateAttendanceSiteParams, options?: RequestOptions): Promise<AttendanceSite> {
+		return this.#client.request({ method: "POST", path: `/v1/attendance/sites/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver la asistencia de un empleado
+	 *
+	 * Dónde marca un empleado (emp_…), su horario (el propio o el de la empresa), su rol de turnos y si puede marcar desde casa.
+	 *
+	 * GET /v1/attendance/people/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/get-attendance-person
+	 */
+	getPerson(id: string, options?: RequestOptions): Promise<AttendancePerson> {
+		return this.#client.request({ method: "GET", path: `/v1/attendance/people/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Cambiar la asistencia de un empleado
+	 *
+	 * Su lugar, su horario propio (null: el de la empresa), su rol de turnos (desde un día) o home office; lo que no mande queda igual.
+	 *
+	 * POST /v1/attendance/people/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/asistencia/update-attendance-person
+	 */
+	updatePerson(id: string, params?: UpdateAttendancePersonParams, options?: RequestOptions): Promise<AttendancePerson> {
+		return this.#client.request({ method: "POST", path: `/v1/attendance/people/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
 	 * Ver el calendario de turnos
 	 *
 	 * El turno de cada empleado cada día de un mes y de dónde sale: un cambio puesto en el calendario, su rol de turnos o su horario de la semana.
@@ -28071,6 +33770,18 @@ export class WarehousesResource {
 	}
 
 	/**
+	 * Crear un almacén
+	 *
+	 * Otro almacén del emisor, de la Matriz o de una sucursal (una bodega, la tienda, consignación). En un emisor de la API, enciende «Varios almacenes por sucursal» (Inventario avanzado) si estaba apagado; en una empresa se enciende en Inventario › Configurar inventario (si no, 400 inventory_refused).
+	 *
+	 * POST /v1/warehouses
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/create-warehouse
+	 */
+	create(params: CreateWarehouseParams, options?: RequestOptions): Promise<Warehouse> {
+		return this.#client.request({ method: "POST", path: "/v1/warehouses", body: params, idempotent: true }, options);
+	}
+
+	/**
 	 * Ver un almacén
 	 *
 	 * Un almacén del emisor.
@@ -28080,6 +33791,18 @@ export class WarehousesResource {
 	 */
 	get(id: string, options?: RequestOptions): Promise<Warehouse> {
 		return this.#client.request({ method: "GET", path: `/v1/warehouses/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Actualizar un almacén
+	 *
+	 * Cambia solo lo que manda: su nombre, clave, tipo, si es el de su sucursal, o lo archiva (vacío; su historial queda). Su emisor y su sucursal no cambian.
+	 *
+	 * POST /v1/warehouses/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/update-warehouse
+	 */
+	update(id: string, params?: UpdateWarehouseParams, options?: RequestOptions): Promise<Warehouse> {
+		return this.#client.request({ method: "POST", path: `/v1/warehouses/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
 	}
 
 	/**
@@ -28169,6 +33892,42 @@ export class StockAdjustmentsResource {
 	get(id: string, options?: RequestOptions): Promise<StockAdjustment> {
 		return this.#client.request({ method: "GET", path: `/v1/stock_adjustments/${encodeURIComponent(id)}` }, options);
 	}
+
+	/**
+	 * Aprobar un ajuste
+	 *
+	 * Un ajuste que espera aprobación (status pending, hecho en la app con «Aprobar ajustes» encendido) pasa su paso; con el último se aplica (status applied). La llave actúa como quien la creó, con su acceso en la empresa: debe poder aprobar ese paso, y no el ajuste que esa persona hizo (team_permission_denied, inventory_refused).
+	 *
+	 * POST /v1/stock_adjustments/{id}/approve
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/approve-stock-adjustment
+	 */
+	approve(id: string, params?: ApproveStockAdjustmentParams, options?: RequestOptions): Promise<StockAdjustment> {
+		return this.#client.request({ method: "POST", path: `/v1/stock_adjustments/${encodeURIComponent(id)}/approve`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Rechazar un ajuste
+	 *
+	 * Un ajuste que espera aprobación queda rechazado (status rejected): nada se mueve. La llave actúa como quien la creó, como al aprobar.
+	 *
+	 * POST /v1/stock_adjustments/{id}/reject
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/reject-stock-adjustment
+	 */
+	reject(id: string, params?: RejectStockAdjustmentParams, options?: RequestOptions): Promise<StockAdjustment> {
+		return this.#client.request({ method: "POST", path: `/v1/stock_adjustments/${encodeURIComponent(id)}/reject`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Deshacer un ajuste
+	 *
+	 * Lo que movió un ajuste aplicado regresa (status reversed), como «Deshacer» en la app. Uno que no está aplicado: 400 inventory_refused.
+	 *
+	 * POST /v1/stock_adjustments/{id}/reverse
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/reverse-stock-adjustment
+	 */
+	reverse(id: string, options?: RequestOptions): Promise<StockAdjustment> {
+		return this.#client.request({ method: "POST", path: `/v1/stock_adjustments/${encodeURIComponent(id)}/reverse`, idempotent: true }, options);
+	}
 }
 
 /** Inventario: fiscalisto.productionOrders. */
@@ -28181,7 +33940,7 @@ export class ProductionOrdersResource {
 	/**
 	 * Crear una orden de producción
 	 *
-	 * Una orden en borrador (status draft) para producir quantity de un producto con receta: sus components salen de la receta (la hoja de costo de Compras › Costos y márgenes) con su merma y rendimiento, y sus other_costs se escalan a la cantidad. Nada se mueve hasta iniciarla. Enciende Producción en el inventario si estaba apagada. Un producto sin receta: 400 inventory_refused.
+	 * Una orden en borrador (status draft) para producir quantity de un producto con receta: sus components salen de la receta (la hoja de costo de Compras › Costos y márgenes) con su merma y rendimiento, y sus other_costs se escalan a la cantidad. Nada se mueve hasta iniciarla. En un emisor de la API, enciende Producción en el inventario si estaba apagada; en una empresa se enciende en Inventario › Configurar inventario (si no, 400 inventory_refused). Un producto sin receta: 400 inventory_refused.
 	 *
 	 * POST /v1/production_orders
 	 * @see https://fiscalisto.com/docs/api/referencia/inventario/create-production-order
@@ -28248,6 +34007,1242 @@ export class ProductionOrdersResource {
 	 */
 	cancel(id: string, options?: RequestOptions): Promise<ProductionOrder> {
 		return this.#client.request({ method: "POST", path: `/v1/production_orders/${encodeURIComponent(id)}/cancel`, idempotent: true }, options);
+	}
+}
+
+/** Órdenes de compra: fiscalisto.purchaseOrders. */
+export class PurchaseOrdersResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Enviar, cancelar o etiquetar varias
+	 *
+	 * Como elegir varias en la lista de la app: cada una va por su lado, y las que no se pueden (esperan aprobación, no tienen correo, ya llegó algo) vuelven en skipped con su motivo. Al cancelar con aviso, a cada proveedor le llega un solo correo con todas sus órdenes.
+	 *
+	 * POST /v1/purchase_orders/bulk
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/bulk-purchase-orders
+	 */
+	bulk(params: BulkPurchaseOrdersParams, options?: RequestOptions): Promise<PurchaseOrderBulkResult> {
+		return this.#client.request({ method: "POST", path: "/v1/purchase_orders/bulk", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Crear una orden de compra
+	 *
+	 * Una orden en borrador (status draft) para un proveedor (por su RFC), con lo que se le pide: cada producto de su catálogo con cantidad y precio antes de impuestos. Sin iva_rate ni IEPS, cada línea toma los de su producto; sin retenciones, las del proveedor. Si pasa del monto de las reglas de Configurar compras, o un precio sube más de lo permitido, necesita aprobación antes de enviarse (approval). En un emisor de la API, enciende Órdenes de compra si estaban apagadas; en una empresa se encienden en Compras › Configurar compras (si no, 400 inventory_refused). No la envía: POST /v1/purchase_orders/{id}/send.
+	 *
+	 * POST /v1/purchase_orders
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/create-purchase-order
+	 */
+	create(params: CreatePurchaseOrderParams, options?: RequestOptions): Promise<PurchaseOrder> {
+		return this.#client.request({ method: "POST", path: "/v1/purchase_orders", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar órdenes de compra
+	 *
+	 * Las órdenes del emisor, las más recientes primero.
+	 *
+	 * GET /v1/purchase_orders
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/list-purchase-orders
+	 */
+	list(params?: ListPurchaseOrdersParams, options?: RequestOptions): List<PurchaseOrder> {
+		return this.#client.list({ path: "/v1/purchase_orders", query: params }, options);
+	}
+
+	/**
+	 * Ver una orden de compra
+	 *
+	 * Una orden con sus líneas: lo pedido, lo que confirmó el proveedor, lo que llegó y lo que facturó.
+	 *
+	 * GET /v1/purchase_orders/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/get-purchase-order
+	 */
+	get(id: string, options?: RequestOptions): Promise<PurchaseOrder> {
+		return this.#client.request({ method: "GET", path: `/v1/purchase_orders/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Cambiar una orden de compra
+	 *
+	 * Guarda una nueva versión, aunque ya se haya enviado o recibido en parte: lo que no mande se queda como está, y lines (si las manda) reemplaza todas sus líneas (cada producto conserva su línea y lo que llegó de ella). Si ya llegó o se facturó algo, el proveedor, el almacén y la moneda no cambian y ninguna línea baja de lo recibido. Si el total sube de lo aprobado o un precio sube, vuelve a pedir aprobación. Una ya enviada pide change_reason si la empresa lo exige, y el proveedor ve la versión anterior hasta reenviarla.
+	 *
+	 * POST /v1/purchase_orders/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/update-purchase-order
+	 */
+	update(id: string, params?: UpdatePurchaseOrderParams, options?: RequestOptions): Promise<PurchaseOrder> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Pedir la aprobación
+	 *
+	 * La orden pasa a esperar aprobación (approval pending), con los pasos de Configurar compras › «Pasos de aprobación»: a quienes aprueban les llega el aviso. Una cerrada o cancelada: 400 inventory_refused.
+	 *
+	 * POST /v1/purchase_orders/{id}/request_approval
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/request-purchase-order-approval
+	 */
+	requestApproval(id: string, options?: RequestOptions): Promise<PurchaseOrder> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/request_approval`, idempotent: true }, options);
+	}
+
+	/**
+	 * Aprobar una orden de compra
+	 *
+	 * Aprueba el paso que espera; con el último, approval queda approved y ya se puede enviar. Como en la app, nadie aprueba una orden que hizo o cambió (tampoco la llave que la hizo), y un paso que nombra personas lo aprueban ellas. Una que no espera aprobación: 400 inventory_refused.
+	 *
+	 * POST /v1/purchase_orders/{id}/approve
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/approve-purchase-order
+	 */
+	approve(id: string, params?: ApprovePurchaseOrderParams, options?: RequestOptions): Promise<PurchaseOrder> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/approve`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Rechazar una orden de compra
+	 *
+	 * La regresa a quien la hizo (approval rejected) con note, que es obligatoria. Para volver a pedirla, cámbiela y pida la aprobación otra vez.
+	 *
+	 * POST /v1/purchase_orders/{id}/reject
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/reject-purchase-order
+	 */
+	reject(id: string, params?: RejectPurchaseOrderParams, options?: RequestOptions): Promise<PurchaseOrder> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/reject`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Enviar una orden de compra
+	 *
+	 * Manda al proveedor un correo con su PDF y un enlace donde la confirma o propone cambios (status sent). Por omisión, a su correo en la orden y a sus contactos que reciben órdenes. Una que espera aprobación: 400 inventory_refused. En pruebas solo se envía a las personas de su empresa.
+	 *
+	 * POST /v1/purchase_orders/{id}/send
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/send-purchase-order
+	 */
+	send(id: string, params?: SendPurchaseOrderParams, options?: RequestOptions): Promise<PurchaseOrder> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/send`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Cerrar una orden de compra
+	 *
+	 * Lo que falta ya no llegará: se cierra con lo recibido (status closed), o se cancela si no llegó nada. Una sin nada pendiente: 400 inventory_refused.
+	 *
+	 * POST /v1/purchase_orders/{id}/close
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/close-purchase-order
+	 */
+	close(id: string, params?: ClosePurchaseOrderParams, options?: RequestOptions): Promise<PurchaseOrder> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/close`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Cancelar una orden de compra
+	 *
+	 * Una a la que no ha llegado nada (status canceled). Si ya se envió, pide reason cuando la empresa lo exige, y al proveedor se le avisa por correo según Configurar compras (con «Preguntar cada vez», solo con notify_supplier). Si ya llegó algo: use close.
+	 *
+	 * POST /v1/purchase_orders/{id}/cancel
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/cancel-purchase-order
+	 */
+	cancel(id: string, params?: CancelPurchaseOrderParams, options?: RequestOptions): Promise<PurchaseOrder> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/cancel`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Reabrir una orden de compra
+	 *
+	 * Una cerrada o cancelada vuelve a esperar lo que le falta (sent o partially_received), o a borrador si nunca se envió.
+	 *
+	 * POST /v1/purchase_orders/{id}/reopen
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/reopen-purchase-order
+	 */
+	reopen(id: string, options?: RequestOptions): Promise<PurchaseOrder> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/reopen`, idempotent: true }, options);
+	}
+
+	/**
+	 * Aceptar los cambios del proveedor
+	 *
+	 * Lo que el proveedor propuso en su página (supplier_response changes: cantidades, fechas, precios) se vuelve la orden.
+	 *
+	 * POST /v1/purchase_orders/{id}/accept_changes
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/accept-purchase-order-changes
+	 */
+	acceptChanges(id: string, options?: RequestOptions): Promise<PurchaseOrder> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/accept_changes`, idempotent: true }, options);
+	}
+
+	/**
+	 * Comentar una orden de compra
+	 *
+	 * Un comentario para su equipo en el historial de la orden (el proveedor no lo ve).
+	 *
+	 * POST /v1/purchase_orders/{id}/comments
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/comment-purchase-order
+	 */
+	comment(id: string, params: CommentPurchaseOrderParams, options?: RequestOptions): Promise<PurchaseOrderHistoryEntry> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/comments`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver el historial de una orden de compra
+	 *
+	 * Todo lo que pasó con la orden y sus comentarios, lo más reciente primero.
+	 *
+	 * GET /v1/purchase_orders/{id}/history
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/list-purchase-order-history
+	 */
+	history(id: string, params?: ListPurchaseOrderHistoryParams, options?: RequestOptions): List<PurchaseOrderHistoryEntry> {
+		return this.#client.list({ path: `/v1/purchase_orders/${encodeURIComponent(id)}/history`, query: params }, options);
+	}
+
+	/**
+	 * Recibir una orden de compra
+	 *
+	 * Lo que llegó de cada línea, sin su factura: entra al almacén de la orden a su precio (y su lote o series, si el producto los lleva), y la orden queda partially_received o received. Cuando llegue la factura del proveedor con las descargas del SAT o el buzón, se liga sola y se compara con la orden. Una que espera aprobación: 400 inventory_refused.
+	 *
+	 * POST /v1/purchase_orders/{id}/receive
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/receive-purchase-order
+	 */
+	receive(id: string, params: ReceivePurchaseOrderParams, options?: RequestOptions): Promise<PurchaseOrder> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/receive`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver el plan de pagos de una orden
+	 *
+	 * En cuántas partes factura el proveedor la orden y cuándo se paga cada una, con lo facturado de cada parte y los CFDI de la orden (y lo que les falta según el SAT). Sin plan, steps es []. Necesita el permiso de costos (inventario:costos).
+	 *
+	 * GET /v1/purchase_orders/{id}/payment_plan
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/get-purchase-order-payment-plan
+	 */
+	getPaymentPlan(id: string, options?: RequestOptions): Promise<PurchaseOrderPaymentPlan> {
+		return this.#client.request({ method: "GET", path: `/v1/purchase_orders/${encodeURIComponent(id)}/payment_plan` }, options);
+	}
+
+	/**
+	 * Poner el plan de pagos de una orden
+	 *
+	 * Reemplaza el plan de pagos de la orden: steps (deben sumar el total, o terminar con share rest) o template (un plan listo o de la empresa). Un anticipo se paga antes de la entrega. Queda en el historial; for_supplier lo deja como el plan de sus próximas órdenes con ese proveedor.
+	 *
+	 * POST /v1/purchase_orders/{id}/payment_plan
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/set-purchase-order-payment-plan
+	 */
+	setPaymentPlan(id: string, params?: SetPurchaseOrderPaymentPlanParams, options?: RequestOptions): Promise<PurchaseOrderPaymentPlan> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/payment_plan`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Quitar el plan de pagos de una orden
+	 *
+	 * La orden se factura y se paga conforme llega (las fechas de pago del Portal de proveedores).
+	 *
+	 * DELETE /v1/purchase_orders/{id}/payment_plan
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/delete-purchase-order-payment-plan
+	 */
+	deletePaymentPlan(id: string, options?: RequestOptions): Promise<PurchaseOrderPaymentPlan> {
+		return this.#client.request({ method: "DELETE", path: `/v1/purchase_orders/${encodeURIComponent(id)}/payment_plan` }, options);
+	}
+
+	/**
+	 * Listar los CFDI de una orden
+	 *
+	 * Las facturas recibidas de la orden: las de sus recepciones, las del Portal de proveedores, las que encontró Fiscalisto (anticipos, aplicaciones, servicios con el folio de la orden) y las vinculadas a mano, con sus notas de crédito y aplicaciones.
+	 *
+	 * GET /v1/purchase_orders/{id}/invoices
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/list-purchase-order-invoices
+	 */
+	listInvoices(id: string, options?: RequestOptions): Promise<PurchaseOrderInvoiceList> {
+		return this.#client.request({ method: "GET", path: `/v1/purchase_orders/${encodeURIComponent(id)}/invoices` }, options);
+	}
+
+	/**
+	 * Vincular una factura a una orden
+	 *
+	 * Como «Vincular factura»: una factura recibida del proveedor de la orden a su RFC que no llegó por su recepción ni por el portal (un CFDI de anticipo, una aplicación, la de un servicio). Una que ya es de otra orden, 400 inventory_refused. Contesta los CFDI de la orden.
+	 *
+	 * POST /v1/purchase_orders/{id}/invoices
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/link-purchase-order-invoice
+	 */
+	linkInvoice(id: string, params: LinkPurchaseOrderInvoiceParams, options?: RequestOptions): Promise<PurchaseOrderInvoiceList> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/invoices`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Desvincular una factura de una orden
+	 *
+	 * Solo las vinculadas (a mano o por Fiscalisto): las de una recepción o del portal se quitan desde ahí (400 inventory_refused). Contesta los CFDI de la orden.
+	 *
+	 * DELETE /v1/purchase_orders/{id}/invoices/{uuid}
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/unlink-purchase-order-invoice
+	 */
+	unlinkInvoice(id: string, uuid: string, options?: RequestOptions): Promise<PurchaseOrderInvoiceList> {
+		return this.#client.request({ method: "DELETE", path: `/v1/purchase_orders/${encodeURIComponent(id)}/invoices/${encodeURIComponent(uuid)}` }, options);
+	}
+
+	/**
+	 * Listar las facturas que se pueden vincular
+	 *
+	 * Las facturas recibidas del proveedor de la orden (I o E, desde 90 días antes de la orden) que aún no son suyas; other_purchase_order dice si ya son de otra.
+	 *
+	 * GET /v1/purchase_orders/{id}/linkable_invoices
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/list-purchase-order-linkable-invoices
+	 */
+	listLinkableInvoices(id: string, options?: RequestOptions): Promise<PurchaseOrderLinkableInvoiceList> {
+		return this.#client.request({ method: "GET", path: `/v1/purchase_orders/${encodeURIComponent(id)}/linkable_invoices` }, options);
+	}
+
+	/**
+	 * Listar las diferencias con el proveedor
+	 *
+	 * Las diferencias abiertas de las facturas del proveedor con la orden (precio, cantidad, no recibido…): se retienen de su pago. Se resuelven en la factura: POST /v1/supplier_invoices/{id}/accept_differences, o con su nota de crédito.
+	 *
+	 * GET /v1/purchase_orders/{id}/differences
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/list-purchase-order-differences
+	 */
+	listDifferences(id: string, options?: RequestOptions): Promise<PurchaseOrderDifferenceList> {
+		return this.#client.request({ method: "GET", path: `/v1/purchase_orders/${encodeURIComponent(id)}/differences` }, options);
+	}
+
+	/**
+	 * Ver a qué proyectos va una orden
+	 *
+	 * El proyecto de la orden, las partes de sus líneas que van a otros, y cuánto de ella es de cada uno.
+	 *
+	 * GET /v1/purchase_orders/{id}/projects
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/get-purchase-order-projects
+	 */
+	getProjects(id: string, options?: RequestOptions): Promise<PurchaseOrderProjects> {
+		return this.#client.request({ method: "GET", path: `/v1/purchase_orders/${encodeURIComponent(id)}/projects` }, options);
+	}
+
+	/**
+	 * Repartir una orden entre proyectos
+	 *
+	 * Reemplaza el reparto: project para toda la orden (o lo que lines no reparta; null ninguno) y lines para partes de líneas, cada una con su cantidad o lo que quede.
+	 *
+	 * POST /v1/purchase_orders/{id}/projects
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/set-purchase-order-projects
+	 */
+	setProjects(id: string, params?: SetPurchaseOrderProjectsParams, options?: RequestOptions): Promise<PurchaseOrderProjects> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/projects`, body: params, idempotent: true }, options);
+	}
+}
+
+/** Órdenes de compra: fiscalisto.directPurchases. */
+export class DirectPurchasesResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Registrar una compra
+	 *
+	 * Algo ya comprado y pagado (el mercado, una tienda, una nota a mano): una orden que nunca se envía (direct true), que llega completa ahora al precio pagado. Con no_invoice false espera su factura y se liga sola cuando llega; con true no es deducible y queda cerrada.
+	 *
+	 * POST /v1/direct_purchases
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/create-direct-purchase
+	 */
+	create(params: CreateDirectPurchaseParams, options?: RequestOptions): Promise<PurchaseOrder> {
+		return this.#client.request({ method: "POST", path: "/v1/direct_purchases", body: params, idempotent: true }, options);
+	}
+}
+
+/** Órdenes de compra: fiscalisto.purchaseOrderPayments. */
+export class PurchaseOrderPaymentsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Registrar un pago de una orden
+	 *
+	 * Un pago al proveedor contra la orden: los parciales se suman en amount_paid y payment_status. Solo en los estados de orden que Configurar compras › Pagos acepta, sin pasar de lo que falta (salvo que la empresa lo permita). No mueve dinero: para pagar por SPEI use Pagos a proveedores.
+	 *
+	 * POST /v1/purchase_orders/{id}/payments
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/create-purchase-order-payment
+	 */
+	create(id: string, params: CreatePurchaseOrderPaymentParams, options?: RequestOptions): Promise<PurchaseOrderPayment> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/payments`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar los pagos de una orden
+	 *
+	 * Todos los pagos registrados en la orden, también los anulados, el más reciente primero.
+	 *
+	 * GET /v1/purchase_orders/{id}/payments
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/list-purchase-order-payments
+	 */
+	list(id: string, params?: ListPurchaseOrderPaymentsParams, options?: RequestOptions): Promise<PurchaseOrderPaymentList> {
+		return this.#client.request({ method: "GET", path: `/v1/purchase_orders/${encodeURIComponent(id)}/payments`, query: params }, options);
+	}
+
+	/**
+	 * Anular un pago de una orden
+	 *
+	 * Un pago registrado por error deja de contar (status voided) y se queda en el historial con su motivo.
+	 *
+	 * POST /v1/purchase_orders/{id}/payments/{payment}/void
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/void-purchase-order-payment
+	 */
+	cancel(id: string, payment: string, params: VoidPurchaseOrderPaymentParams, options?: RequestOptions): Promise<PurchaseOrderPayment> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_orders/${encodeURIComponent(id)}/payments/${encodeURIComponent(payment)}/void`, body: params, idempotent: true }, options);
+	}
+}
+
+/** Órdenes de compra: fiscalisto.purchaseApprovalSteps. */
+export class PurchaseApprovalStepsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Ver los pasos de aprobación de compras
+	 *
+	 * Los «Pasos de aprobación» de las órdenes de compra de la empresa (Configurar compras): en qué orden y quién aprueba una orden antes de enviarla. Solo de una empresa (un emisor propio): un emisor de la API no tiene equipo (400 issuer_has_no_team).
+	 *
+	 * GET /v1/purchase_approval_steps
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/get-purchase-approval-steps
+	 */
+	get(params?: GetPurchaseApprovalStepsParams, options?: RequestOptions): Promise<PurchaseApprovalSteps> {
+		return this.#client.request({ method: "GET", path: "/v1/purchase_approval_steps", query: params }, options);
+	}
+
+	/**
+	 * Cambiar los pasos de aprobación de compras
+	 *
+	 * Reemplaza todos los pasos, como «Guardar» en Configurar compras: las órdenes que ya esperan conservan los suyos. Son de toda la empresa: necesita una llave de todos sus RFC y que quien creó la llave pueda configurar compras (inventario:configurar).
+	 *
+	 * POST /v1/purchase_approval_steps
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/set-purchase-approval-steps
+	 */
+	update(params: SetPurchaseApprovalStepsParams, options?: RequestOptions): Promise<PurchaseApprovalSteps> {
+		return this.#client.request({ method: "POST", path: "/v1/purchase_approval_steps", body: params, idempotent: true }, options);
+	}
+}
+
+/** Órdenes de compra: fiscalisto.purchaseProjects. */
+export class PurchaseProjectsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar los proyectos de compras
+	 *
+	 * Los proyectos de la empresa, los en curso primero, con lo pedido, en borrador y recibido de las órdenes de este emisor.
+	 *
+	 * GET /v1/purchase_projects
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/list-purchase-projects
+	 */
+	list(params?: ListPurchaseProjectsParams, options?: RequestOptions): Promise<PurchaseProjectList> {
+		return this.#client.request({ method: "GET", path: "/v1/purchase_projects", query: params }, options);
+	}
+
+	/**
+	 * Crear un proyecto de compras
+	 *
+	 * Un proyecto nuevo (su nombre no se repite en la empresa), para repartirle órdenes con POST /v1/purchase_orders/{id}/projects.
+	 *
+	 * POST /v1/purchase_projects
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/create-purchase-project
+	 */
+	create(params: CreatePurchaseProjectParams, options?: RequestOptions): Promise<PurchaseProject> {
+		return this.#client.request({ method: "POST", path: "/v1/purchase_projects", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver un proyecto de compras
+	 *
+	 * Un proyecto con lo pedido, en borrador y recibido de las órdenes de este emisor.
+	 *
+	 * GET /v1/purchase_projects/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/get-purchase-project
+	 */
+	get(id: string, options?: RequestOptions): Promise<PurchaseProject> {
+		return this.#client.request({ method: "GET", path: `/v1/purchase_projects/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Cambiar un proyecto de compras
+	 *
+	 * Lo que mande cambia; lo demás se queda. status done o canceled lo cierra (sus órdenes siguen en él).
+	 *
+	 * POST /v1/purchase_projects/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/update-purchase-project
+	 */
+	update(id: string, params?: UpdatePurchaseProjectParams, options?: RequestOptions): Promise<PurchaseProject> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_projects/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar un proyecto de compras
+	 *
+	 * Como «Borrar proyecto»: sus órdenes se quedan como están, sin él.
+	 *
+	 * DELETE /v1/purchase_projects/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/delete-purchase-project
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/purchase_projects/${encodeURIComponent(id)}` }, options);
+	}
+}
+
+/** Órdenes de compra: fiscalisto.purchaseSchedules. */
+export class PurchaseSchedulesResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar las compras frecuentes
+	 *
+	 * Las compras frecuentes de los almacenes del emisor, la que sigue primero (las pausadas al final).
+	 *
+	 * GET /v1/purchase_schedules
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/list-purchase-schedules
+	 */
+	list(params?: ListPurchaseSchedulesParams, options?: RequestOptions): Promise<PurchaseScheduleList> {
+		return this.#client.request({ method: "GET", path: "/v1/purchase_schedules", query: params }, options);
+	}
+
+	/**
+	 * Crear una compra frecuente
+	 *
+	 * Lo mismo al mismo proveedor en sus días: action remind avisa que toca pedir; draft hace la orden en borrador. Corre cada mañana a las 8 (hora de la Ciudad de México).
+	 *
+	 * POST /v1/purchase_schedules
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/create-purchase-schedule
+	 */
+	create(params: CreatePurchaseScheduleParams, options?: RequestOptions): Promise<PurchaseSchedule> {
+		return this.#client.request({ method: "POST", path: "/v1/purchase_schedules", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver una compra frecuente
+	 *
+	 * Una compra frecuente con su próxima fecha, la última orden que hizo y lo que costaría.
+	 *
+	 * GET /v1/purchase_schedules/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/get-purchase-schedule
+	 */
+	get(id: string, options?: RequestOptions): Promise<PurchaseSchedule> {
+		return this.#client.request({ method: "GET", path: `/v1/purchase_schedules/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Cambiar una compra frecuente
+	 *
+	 * Lo que mande cambia; lo demás se queda. paused true la pausa; false la vuelve a programar.
+	 *
+	 * POST /v1/purchase_schedules/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/update-purchase-schedule
+	 */
+	update(id: string, params?: UpdatePurchaseScheduleParams, options?: RequestOptions): Promise<PurchaseSchedule> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_schedules/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar una compra frecuente
+	 *
+	 * Deja de correr; las órdenes que ya hizo se quedan.
+	 *
+	 * DELETE /v1/purchase_schedules/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/delete-purchase-schedule
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/purchase_schedules/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Comenzar el pedido de una compra frecuente
+	 *
+	 * Como «Comenzar pedido»: hace ahora su orden en borrador, cada producto al último precio del proveedor, para cambiarla y enviarla.
+	 *
+	 * POST /v1/purchase_schedules/{id}/start
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/start-purchase-schedule
+	 */
+	start(id: string, options?: RequestOptions): Promise<PurchaseOrder> {
+		return this.#client.request({ method: "POST", path: `/v1/purchase_schedules/${encodeURIComponent(id)}/start`, idempotent: true }, options);
+	}
+}
+
+/** Portal de proveedores: fiscalisto.supplierPortalSettings. */
+export class SupplierPortalSettingsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Ver la configuración del portal
+	 *
+	 * Si el portal del RFC del emisor está encendido, su mensaje, su correo de contacto y sus reglas (Requisitos y reglas).
+	 *
+	 * GET /v1/supplier_portal_settings
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/get-supplier-portal-settings
+	 */
+	get(params?: GetSupplierPortalSettingsParams, options?: RequestOptions): Promise<SupplierPortalSettings> {
+		return this.#client.request({ method: "GET", path: "/v1/supplier_portal_settings", query: params }, options);
+	}
+
+	/**
+	 * Cambiar la configuración del portal
+	 *
+	 * Enciende o pausa el portal, cambia su mensaje y sus reglas (solo las que mande; se revisan como en la app) o agrega un conjunto listo de requisitos. Pide que quien creó la llave pueda configurar el portal (proveedores:configurar).
+	 *
+	 * POST /v1/supplier_portal_settings
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/update-supplier-portal-settings
+	 */
+	update(params?: UpdateSupplierPortalSettingsParams, options?: RequestOptions): Promise<SupplierPortalSettings> {
+		return this.#client.request({ method: "POST", path: "/v1/supplier_portal_settings", body: params, idempotent: true }, options);
+	}
+}
+
+/** Portal de proveedores: fiscalisto.supplierPortalRequirements. */
+export class SupplierPortalRequirementsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar los requisitos del portal
+	 *
+	 * Lo que el portal pide a los proveedores: documentos y datos, en su alta y con cada factura.
+	 *
+	 * GET /v1/supplier_portal_requirements
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/list-supplier-portal-requirements
+	 */
+	list(params?: ListSupplierPortalRequirementsParams, options?: RequestOptions): Promise<SupplierPortalRequirementList> {
+		return this.#client.request({ method: "GET", path: "/v1/supplier_portal_requirements", query: params }, options);
+	}
+
+	/**
+	 * Pedir algo nuevo en el portal
+	 *
+	 * Un documento (preset) o un dato (field_type) que se pide en el alta o con cada factura, a quién y cada cuánto vence.
+	 *
+	 * POST /v1/supplier_portal_requirements
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/create-supplier-portal-requirement
+	 */
+	create(params: CreateSupplierPortalRequirementParams, options?: RequestOptions): Promise<SupplierPortalRequirement> {
+		return this.#client.request({ method: "POST", path: "/v1/supplier_portal_requirements", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Cambiar un requisito del portal
+	 *
+	 * Lo que mande cambia; lo demás se queda.
+	 *
+	 * POST /v1/supplier_portal_requirements/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/update-supplier-portal-requirement
+	 */
+	update(id: string, params?: UpdateSupplierPortalRequirementParams, options?: RequestOptions): Promise<SupplierPortalRequirement> {
+		return this.#client.request({ method: "POST", path: `/v1/supplier_portal_requirements/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Dejar de pedir un requisito
+	 *
+	 * Deja de pedirse a todos los proveedores; lo que ya subieron se queda.
+	 *
+	 * DELETE /v1/supplier_portal_requirements/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/delete-supplier-portal-requirement
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/supplier_portal_requirements/${encodeURIComponent(id)}` }, options);
+	}
+}
+
+/** Portal de proveedores: fiscalisto.portalSuppliers. */
+export class PortalSuppliersResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Ver lo que subió un proveedor
+	 *
+	 * Los requisitos del alta que le aplican al proveedor y lo que subió de cada uno, con su revisión.
+	 *
+	 * GET /v1/portal_suppliers/{id}/requirements
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/list-portal-supplier-requirements
+	 */
+	listRequirements(id: string, options?: RequestOptions): Promise<PortalSupplierRequirementList> {
+		return this.#client.request({ method: "GET", path: `/v1/portal_suppliers/${encodeURIComponent(id)}/requirements` }, options);
+	}
+
+	/**
+	 * Aprobar lo que subió un proveedor
+	 *
+	 * Aprueba lo que subió para ese requisito (srq_…). Pide que quien creó la llave pueda revisar proveedores (proveedores:revisar). Contesta sus requisitos.
+	 *
+	 * POST /v1/portal_suppliers/{id}/requirements/{requirement}/approve
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/approve-portal-supplier-requirement
+	 */
+	approveRequirement(id: string, requirement: string, params?: ApprovePortalSupplierRequirementParams, options?: RequestOptions): Promise<PortalSupplierRequirementList> {
+		return this.#client.request({ method: "POST", path: `/v1/portal_suppliers/${encodeURIComponent(id)}/requirements/${encodeURIComponent(requirement)}/approve`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Rechazar lo que subió un proveedor
+	 *
+	 * Lo rechaza con su motivo (note): al proveedor le llega por correo para subirlo de nuevo. En pruebas el correo solo va a la gente de su Cuenta API. Contesta sus requisitos.
+	 *
+	 * POST /v1/portal_suppliers/{id}/requirements/{requirement}/reject
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/reject-portal-supplier-requirement
+	 */
+	rejectRequirement(id: string, requirement: string, params?: RejectPortalSupplierRequirementParams, options?: RequestOptions): Promise<PortalSupplierRequirementList> {
+		return this.#client.request({ method: "POST", path: `/v1/portal_suppliers/${encodeURIComponent(id)}/requirements/${encodeURIComponent(requirement)}/reject`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar proveedores del portal
+	 *
+	 * Los proveedores invitados o registrados en el Portal de proveedores del emisor, los más recientes primero: su alta, sus documentos, la cuenta a la que se le paga y su calificación.
+	 *
+	 * GET /v1/portal_suppliers
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/list-portal-suppliers
+	 */
+	list(params?: ListPortalSuppliersParams, options?: RequestOptions): List<PortalSupplier> {
+		return this.#client.list({ path: "/v1/portal_suppliers", query: params }, options);
+	}
+
+	/**
+	 * Invitar un proveedor al portal
+	 *
+	 * Como «Invitar proveedores» en la app: lo da de alta en el portal del emisor y, con send (por omisión), le manda la invitación a sus correos para que suba sus documentos y su cuenta. Uno que ya estaba contesta ese mismo proveedor (y le vuelve a mandar la invitación con send).
+	 *
+	 * POST /v1/portal_suppliers
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/invite-portal-supplier
+	 */
+	invite(params: InvitePortalSupplierParams, options?: RequestOptions): Promise<PortalSupplier> {
+		return this.#client.request({ method: "POST", path: "/v1/portal_suppliers", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver un proveedor del portal
+	 *
+	 * Su alta, sus documentos, su cuenta bancaria y su calificación por partes.
+	 *
+	 * GET /v1/portal_suppliers/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/get-portal-supplier
+	 */
+	get(id: string, options?: RequestOptions): Promise<PortalSupplier> {
+		return this.#client.request({ method: "GET", path: `/v1/portal_suppliers/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Aprobar, rechazar o suspender un proveedor
+	 *
+	 * Su alta, como en la app: approve la aprueba si ya tiene todos sus documentos (un alta incompleta solo la aprueba en la app quien configura el portal); reject y suspend piden el motivo, que el proveedor ve; reactivate lo vuelve a activar. Llega portal_supplier.approved al aprobarlo.
+	 *
+	 * POST /v1/portal_suppliers/{id}/decision
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/decide-portal-supplier
+	 */
+	decide(id: string, params: DecidePortalSupplierParams, options?: RequestOptions): Promise<PortalSupplier> {
+		return this.#client.request({ method: "POST", path: `/v1/portal_suppliers/${encodeURIComponent(id)}/decision`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Rechazar la cuenta bancaria nueva de un proveedor
+	 *
+	 * No se le paga a la cuenta nueva que dio el proveedor; si tenía una aprobada, se le sigue pagando ahí. Se le avisa por correo. Aprobar una cuenta se hace en la app: deja salir dinero a ella, así que una persona confirma quién es.
+	 *
+	 * POST /v1/portal_suppliers/{id}/reject_bank_account
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/reject-portal-supplier-bank-account
+	 */
+	rejectBankAccount(id: string, params: RejectPortalSupplierBankAccountParams, options?: RequestOptions): Promise<PortalSupplier> {
+		return this.#client.request({ method: "POST", path: `/v1/portal_suppliers/${encodeURIComponent(id)}/reject_bank_account`, body: params, idempotent: true }, options);
+	}
+}
+
+/** Órdenes de compra: fiscalisto.paymentPlanTemplates. */
+export class PaymentPlanTemplatesResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar los planes de pago
+	 *
+	 * Los planes listos de Fiscalisto (built_in) y los de la empresa (Configurar compras › Planes de pago), para template en POST /v1/purchase_orders/{id}/payment_plan.
+	 *
+	 * GET /v1/payment_plan_templates
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/list-payment-plan-templates
+	 */
+	list(params?: ListPaymentPlanTemplatesParams, options?: RequestOptions): Promise<PaymentPlanTemplateList> {
+		return this.#client.request({ method: "GET", path: "/v1/payment_plan_templates", query: params }, options);
+	}
+
+	/**
+	 * Guardar un plan de pagos de la empresa
+	 *
+	 * Agrega un plan a los de la empresa, o reemplaza el que tiene ese nombre. Son de toda la empresa: necesita una llave de todos sus RFC y, en una empresa, que quien creó la llave pueda configurar compras (inventario:configurar).
+	 *
+	 * POST /v1/payment_plan_templates
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/save-payment-plan-template
+	 */
+	create(params: SavePaymentPlanTemplateParams, options?: RequestOptions): Promise<PaymentPlanTemplate> {
+		return this.#client.request({ method: "POST", path: "/v1/payment_plan_templates", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar un plan de pagos de la empresa
+	 *
+	 * Las órdenes que ya lo usan conservan sus pagos. Los planes listos no se borran.
+	 *
+	 * DELETE /v1/payment_plan_templates/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/delete-payment-plan-template
+	 */
+	delete(id: string, params?: DeletePaymentPlanTemplateParams, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/payment_plan_templates/${encodeURIComponent(id)}`, query: params }, options);
+	}
+}
+
+/** Órdenes de compra: fiscalisto.requisitions. */
+export class RequisitionsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Hacer órdenes de compra de requisiciones
+	 *
+	 * Las líneas que esperan de esas requisiciones (todas, o solo lines con lo que Compras cambie) se agrupan por proveedor y almacén: cada grupo es una orden en borrador, cada producto al último precio de su proveedor. Un producto sin proveedor conocido ni supplier se queda fuera (skipped_lines) y su requisición sigue esperando.
+	 *
+	 * POST /v1/requisitions/to_orders
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/create-orders-from-requisitions
+	 */
+	toOrders(params: CreateOrdersFromRequisitionsParams, options?: RequestOptions): Promise<RequisitionOrdersResult> {
+		return this.#client.request({ method: "POST", path: "/v1/requisitions/to_orders", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Crear una requisición
+	 *
+	 * Lo que un almacén le pide a Compras: productos del catálogo y cuánto (status pending). A Compras le llega el aviso. Se vuelve órdenes de compra con POST /v1/requisitions/to_orders.
+	 *
+	 * POST /v1/requisitions
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/create-requisition
+	 */
+	create(params: CreateRequisitionParams, options?: RequestOptions): Promise<Requisition> {
+		return this.#client.request({ method: "POST", path: "/v1/requisitions", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar requisiciones
+	 *
+	 * Las requisiciones del emisor, las más recientes primero.
+	 *
+	 * GET /v1/requisitions
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/list-requisitions
+	 */
+	list(params?: ListRequisitionsParams, options?: RequestOptions): List<Requisition> {
+		return this.#client.list({ path: "/v1/requisitions", query: params }, options);
+	}
+
+	/**
+	 * Ver una requisición
+	 *
+	 * Una requisición con sus líneas y la orden de compra a la que fue cada una.
+	 *
+	 * GET /v1/requisitions/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/get-requisition
+	 */
+	get(id: string, options?: RequestOptions): Promise<Requisition> {
+		return this.#client.request({ method: "GET", path: `/v1/requisitions/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Cambiar una requisición
+	 *
+	 * Mientras espera (pending): lo que no mande se queda como está, y lines reemplaza todas sus líneas. Una ya atendida: 400 inventory_refused.
+	 *
+	 * POST /v1/requisitions/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/update-requisition
+	 */
+	update(id: string, params?: UpdateRequisitionParams, options?: RequestOptions): Promise<Requisition> {
+		return this.#client.request({ method: "POST", path: `/v1/requisitions/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Rechazar una requisición
+	 *
+	 * Compras no la atiende (status rejected), con su reason. Si parte ya fue a una orden, lo demás se descarta y queda ordered.
+	 *
+	 * POST /v1/requisitions/{id}/reject
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/reject-requisition
+	 */
+	reject(id: string, params: RejectRequisitionParams, options?: RequestOptions): Promise<Requisition> {
+		return this.#client.request({ method: "POST", path: `/v1/requisitions/${encodeURIComponent(id)}/reject`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Cancelar una requisición
+	 *
+	 * Quien la pidió (la misma llave) ya no la necesita (status canceled). Compras la rechaza en vez de cancelarla.
+	 *
+	 * POST /v1/requisitions/{id}/cancel
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/cancel-requisition
+	 */
+	cancel(id: string, options?: RequestOptions): Promise<Requisition> {
+		return this.#client.request({ method: "POST", path: `/v1/requisitions/${encodeURIComponent(id)}/cancel`, idempotent: true }, options);
+	}
+}
+
+/** Órdenes de compra: fiscalisto.supplierProducts. */
+export class SupplierProductsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar productos de proveedores
+	 *
+	 * Lo que vende un proveedor (supplier) o quién vende un producto (product), con su último precio, el anterior y sus condiciones: el catálogo de donde las órdenes de compra toman sus precios. Se aprende de sus órdenes y facturas, o se escribe con POST /v1/supplier_products. El preferido primero.
+	 *
+	 * GET /v1/supplier_products
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/list-supplier-products
+	 */
+	list(params?: ListSupplierProductsParams, options?: RequestOptions): Promise<SupplierProductList> {
+		return this.#client.request({ method: "GET", path: "/v1/supplier_products", query: params }, options);
+	}
+
+	/**
+	 * Guardar un producto de un proveedor
+	 *
+	 * Pone un producto en el catálogo de un proveedor, o cambia lo que mande: su código, precio (el anterior queda en previous_price), mínimo, días de entrega, descuento, IEPS o si es el preferido (solo uno por producto).
+	 *
+	 * POST /v1/supplier_products
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/save-supplier-product
+	 */
+	save(params: SaveSupplierProductParams, options?: RequestOptions): Promise<SupplierProduct> {
+		return this.#client.request({ method: "POST", path: "/v1/supplier_products", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Quitar un producto de un proveedor
+	 *
+	 * Lo quita de su catálogo; sus órdenes y facturas lo conservan.
+	 *
+	 * POST /v1/supplier_products/remove
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/remove-supplier-product
+	 */
+	remove(params: RemoveSupplierProductParams, options?: RequestOptions): Promise<DeletedSupplierProduct> {
+		return this.#client.request({ method: "POST", path: "/v1/supplier_products/remove", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Importar la lista de precios de un proveedor
+	 *
+	 * Como «Importar lista de precios» en su página: cada renglón se busca por su código del proveedor, su SKU o código de barras (code) o su descripción, y su precio queda en el catálogo. Lo que no se encuentra vuelve en unmatched, o se crea con create_products.
+	 *
+	 * POST /v1/supplier_products/import
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/import-supplier-prices
+	 */
+	importPrices(params: ImportSupplierPricesParams, options?: RequestOptions): Promise<SupplierPriceImport> {
+		return this.#client.request({ method: "POST", path: "/v1/supplier_products/import", body: params, idempotent: true }, options);
+	}
+}
+
+/** Órdenes de compra: fiscalisto.supplierPriceRequests. */
+export class SupplierPriceRequestsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar cambios de precio de proveedores
+	 *
+	 * Los precios nuevos que sus proveedores proponen en el Portal de proveedores, con el de antes y el de ahora de cada producto, los más recientes primero.
+	 *
+	 * GET /v1/supplier_price_requests
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/list-supplier-price-requests
+	 */
+	list(params?: ListSupplierPriceRequestsParams, options?: RequestOptions): Promise<SupplierPriceRequestList> {
+		return this.#client.request({ method: "GET", path: "/v1/supplier_price_requests", query: params }, options);
+	}
+
+	/**
+	 * Ver un cambio de precio
+	 *
+	 * Una propuesta de precios de un proveedor, producto por producto.
+	 *
+	 * GET /v1/supplier_price_requests/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/get-supplier-price-request
+	 */
+	get(id: string, options?: RequestOptions): Promise<SupplierPriceRequest> {
+		return this.#client.request({ method: "GET", path: `/v1/supplier_price_requests/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Decidir un cambio de precio
+	 *
+	 * Aprueba los productos de approve (sus precios entran al catálogo desde starts_on) y rechaza lo demás que espera en la propuesta; al proveedor le llega la respuesta con note. Una ya decidida: 400 inventory_refused.
+	 *
+	 * POST /v1/supplier_price_requests/{id}/decide
+	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/decide-supplier-price-request
+	 */
+	decide(id: string, params: DecideSupplierPriceRequestParams, options?: RequestOptions): Promise<SupplierPriceRequest> {
+		return this.#client.request({ method: "POST", path: `/v1/supplier_price_requests/${encodeURIComponent(id)}/decide`, body: params, idempotent: true }, options);
+	}
+}
+
+/** Inventario: fiscalisto.stockTransfers. */
+export class StockTransfersResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Crear un traspaso
+	 *
+	 * Un traspaso de un almacén a otro del mismo emisor, en borrador (status draft) o mandado de una vez con send: true (status in_transit: sale del origen al costo del emisor). En un emisor de la API, enciende «Varios almacenes por sucursal» si estaba apagado; en una empresa se enciende en Inventario › Configurar inventario (si no, 400 inventory_refused). Entre RFC distintos no es un traspaso: 400 inventory_refused.
+	 *
+	 * POST /v1/stock_transfers
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/create-stock-transfer
+	 */
+	create(params: CreateStockTransferParams, options?: RequestOptions): Promise<StockTransfer> {
+		return this.#client.request({ method: "POST", path: "/v1/stock_transfers", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar traspasos
+	 *
+	 * Los traspasos del emisor, los más recientes primero.
+	 *
+	 * GET /v1/stock_transfers
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/list-stock-transfers
+	 */
+	list(params?: ListStockTransfersParams, options?: RequestOptions): List<StockTransfer> {
+		return this.#client.list({ path: "/v1/stock_transfers", query: params }, options);
+	}
+
+	/**
+	 * Ver un traspaso
+	 *
+	 * Un traspaso con sus líneas: lo que salió y lo que llegó.
+	 *
+	 * GET /v1/stock_transfers/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/get-stock-transfer
+	 */
+	get(id: string, options?: RequestOptions): Promise<StockTransfer> {
+		return this.#client.request({ method: "GET", path: `/v1/stock_transfers/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Mandar un traspaso
+	 *
+	 * Lo de un borrador sale del almacén de origen (status in_transit), cada lote como se eligió. Uno ya mandado: 400 inventory_refused.
+	 *
+	 * POST /v1/stock_transfers/{id}/send
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/send-stock-transfer
+	 */
+	send(id: string, options?: RequestOptions): Promise<StockTransfer> {
+		return this.#client.request({ method: "POST", path: `/v1/stock_transfers/${encodeURIComponent(id)}/send`, idempotent: true }, options);
+	}
+
+	/**
+	 * Recibir un traspaso
+	 *
+	 * Lo que viene en camino entra al almacén destino al costo con que salió (status received). Mande lines para lo que de verdad llegó de alguna; lo que falte se perdió en el camino.
+	 *
+	 * POST /v1/stock_transfers/{id}/receive
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/receive-stock-transfer
+	 */
+	receive(id: string, params?: ReceiveStockTransferParams, options?: RequestOptions): Promise<StockTransfer> {
+		return this.#client.request({ method: "POST", path: `/v1/stock_transfers/${encodeURIComponent(id)}/receive`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Cancelar un traspaso
+	 *
+	 * Un borrador, o uno en camino (lo que salió regresa al origen), queda cancelado (status canceled). Uno recibido: 400 inventory_refused.
+	 *
+	 * POST /v1/stock_transfers/{id}/cancel
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/cancel-stock-transfer
+	 */
+	cancel(id: string, options?: RequestOptions): Promise<StockTransfer> {
+		return this.#client.request({ method: "POST", path: `/v1/stock_transfers/${encodeURIComponent(id)}/cancel`, idempotent: true }, options);
+	}
+}
+
+/** Inventario: fiscalisto.stockCounts. */
+export class StockCountsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Empezar un conteo físico
+	 *
+	 * Un conteo de un almacén (status open) con una línea por producto y lote de lo que el sistema espera ahí: todos los que llevan existencias, o los de products. En un emisor de la API, enciende «Conteos físicos» si estaba apagado; en una empresa se enciende en Inventario › Configurar inventario (si no, 400 inventory_refused). Otro conteo abierto de los mismos productos en ese almacén: 400 inventory_refused.
+	 *
+	 * POST /v1/stock_counts
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/create-stock-count
+	 */
+	create(params: CreateStockCountParams, options?: RequestOptions): Promise<StockCount> {
+		return this.#client.request({ method: "POST", path: "/v1/stock_counts", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar conteos
+	 *
+	 * Los conteos del emisor, los más recientes primero.
+	 *
+	 * GET /v1/stock_counts
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/list-stock-counts
+	 */
+	list(params?: ListStockCountsParams, options?: RequestOptions): List<StockCount> {
+		return this.#client.list({ path: "/v1/stock_counts", query: params }, options);
+	}
+
+	/**
+	 * Ver un conteo
+	 *
+	 * Un conteo: cuántas líneas tiene, cuántas se contaron y su ajuste al aplicarlo.
+	 *
+	 * GET /v1/stock_counts/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/get-stock-count
+	 */
+	get(id: string, options?: RequestOptions): Promise<StockCount> {
+		return this.#client.request({ method: "GET", path: `/v1/stock_counts/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Listar las líneas de un conteo
+	 *
+	 * Lo esperado y lo contado de cada producto y lote, en el orden en que se agregaron.
+	 *
+	 * GET /v1/stock_counts/{id}/lines
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/list-stock-count-lines
+	 */
+	listLines(id: string, params?: ListStockCountLinesParams, options?: RequestOptions): List<StockCountLine> {
+		return this.#client.list({ path: `/v1/stock_counts/${encodeURIComponent(id)}/lines`, query: params }, options);
+	}
+
+	/**
+	 * Registrar lo contado
+	 *
+	 * Lo que se contó de un producto (y lote): reemplaza lo anterior, o se suma con add: true. Un producto o lote que no se esperaba se agrega con lo esperado en 0. Un conteo cerrado: 400 inventory_refused.
+	 *
+	 * POST /v1/stock_counts/{id}/lines
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/count-stock-count-line
+	 */
+	countLine(id: string, params: CountStockCountLineParams, options?: RequestOptions): Promise<StockCountLine> {
+		return this.#client.request({ method: "POST", path: `/v1/stock_counts/${encodeURIComponent(id)}/lines`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Aplicar un conteo
+	 *
+	 * Las diferencias entre lo contado y lo que hay ahora son un ajuste «Conteo físico» (reason count), que se aplica al momento (status applied, con su adjustment). Sin diferencias, se cierra sin ajuste.
+	 *
+	 * POST /v1/stock_counts/{id}/apply
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/apply-stock-count
+	 */
+	apply(id: string, params?: ApplyStockCountParams, options?: RequestOptions): Promise<StockCount> {
+		return this.#client.request({ method: "POST", path: `/v1/stock_counts/${encodeURIComponent(id)}/apply`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Cancelar un conteo
+	 *
+	 * Un conteo abierto queda cancelado (status canceled): nada se ajusta.
+	 *
+	 * POST /v1/stock_counts/{id}/cancel
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/cancel-stock-count
+	 */
+	cancel(id: string, options?: RequestOptions): Promise<StockCount> {
+		return this.#client.request({ method: "POST", path: `/v1/stock_counts/${encodeURIComponent(id)}/cancel`, idempotent: true }, options);
+	}
+}
+
+/** Inventario: fiscalisto.inventorySettings. */
+export class InventorySettingsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Ver la configuración del inventario
+	 *
+	 * Como Inventario › Configurar inventario: las funciones encendidas, qué pasa al facturar más de lo que hay, desde cuánto un ajuste espera aprobación, a quién se avisa del stock bajo y el método de valuación del emisor.
+	 *
+	 * GET /v1/inventory_settings
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/get-inventory-settings
+	 */
+	get(params?: GetInventorySettingsParams, options?: RequestOptions): Promise<InventorySettings> {
+		return this.#client.request({ method: "GET", path: "/v1/inventory_settings", query: params }, options);
+	}
+
+	/**
+	 * Cambiar la configuración del inventario
+	 *
+	 * Cambia solo lo que manda. Las funciones y reglas son de toda la empresa: una llave limitada a algunos emisores no las cambia (issuer_not_allowed). Encender una de Inventario avanzado sin ese plan: feature_not_in_plan. valuation_method es del emisor; con movimientos, la ley lo mantiene cinco ejercicios (400 inventory_refused). Los cambios quedan en Ajustes › Cambios.
+	 *
+	 * POST /v1/inventory_settings
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/update-inventory-settings
+	 */
+	update(params?: UpdateInventorySettingsParams, options?: RequestOptions): Promise<InventorySettings> {
+		return this.#client.request({ method: "POST", path: "/v1/inventory_settings", body: params, idempotent: true }, options);
+	}
+}
+
+/** Inventario: fiscalisto.reorderSuggestions. */
+export class ReorderSuggestionsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar lo que hay que surtir
+	 *
+	 * Como «Por surtir»: los productos bajo su mínimo en cada almacén, sin contar lo que ya viene en órdenes de compra abiertas, con cuánto pedir y a qué proveedor. Hasta 500, en una página.
+	 *
+	 * GET /v1/reorder_suggestions
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/list-reorder-suggestions
+	 */
+	list(params?: ListReorderSuggestionsParams, options?: RequestOptions): Promise<ReorderSuggestionList> {
+		return this.#client.request({ method: "GET", path: "/v1/reorder_suggestions", query: params }, options);
+	}
+}
+
+/** Inventario: fiscalisto.inventoryReport. */
+export class InventoryReportResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Ver un reporte de inventario
+	 *
+	 * Como Inventario › Reportes: valuation (existencias y su valor al cierre de date, LISR art. 76), rotation (lo vendido, días de existencia y vueltas en days), slow_moving (lo que no salió en days), expiring (lotes que caducan en days) o abc (los productos por su costo de ventas en days: A el 80 %, B el 15 %, C el resto).
+	 *
+	 * GET /v1/inventory_report
+	 * @see https://fiscalisto.com/docs/api/referencia/inventario/get-inventory-report
+	 */
+	get(params: GetInventoryReportParams, options?: RequestOptions): Promise<InventoryReport> {
+		return this.#client.request({ method: "GET", path: "/v1/inventory_report", query: params }, options);
 	}
 }
 
@@ -28496,6 +35491,106 @@ export class PermissionsResource {
 	 */
 	list(options?: RequestOptions): Promise<PermissionList> {
 		return this.#client.request({ method: "GET", path: "/v1/permissions" }, options);
+	}
+}
+
+/** Equipo: fiscalisto.orgChart. */
+export class OrgChartResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Ver el organigrama
+	 *
+	 * Como Equipo › Organigrama: las áreas de la empresa y el jefe, el área y el puesto de cada persona, que los «Pasos de aprobación» usan (su jefe, quien encabeza su área). Pide que quien creó la llave pueda ver el equipo.
+	 *
+	 * GET /v1/org_chart
+	 * @see https://fiscalisto.com/docs/api/referencia/equipo/get-org-chart
+	 */
+	get(params?: GetOrgChartParams, options?: RequestOptions): Promise<OrgChart> {
+		return this.#client.request({ method: "GET", path: "/v1/org_chart", query: params }, options);
+	}
+
+	/**
+	 * Cambiar el lugar de una persona en el organigrama
+	 *
+	 * El jefe, el área o el puesto de un miembro (mem_…); lo que no mande queda igual. Un jefe que le reporta a esa persona: 400 org_chart_invalid. Pide que quien creó la llave pueda cambiar el acceso del equipo.
+	 *
+	 * POST /v1/org_chart/people/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/equipo/update-org-chart-person
+	 */
+	updatePerson(id: string, params?: UpdateOrgChartPersonParams, options?: RequestOptions): Promise<OrgChart> {
+		return this.#client.request({ method: "POST", path: `/v1/org_chart/people/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Crear un área
+	 *
+	 * Un área del organigrama, debajo de otra o hasta arriba, con quien la encabeza. Contesta el organigrama completo.
+	 *
+	 * POST /v1/org_chart/areas
+	 * @see https://fiscalisto.com/docs/api/referencia/equipo/create-org-chart-area
+	 */
+	createArea(params: CreateOrgChartAreaParams, options?: RequestOptions): Promise<OrgChart> {
+		return this.#client.request({ method: "POST", path: "/v1/org_chart/areas", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Actualizar un área
+	 *
+	 * Su nombre, el área de arriba o quien la encabeza; lo que no mande queda igual. Un área dentro de sí misma: 400 org_chart_invalid.
+	 *
+	 * POST /v1/org_chart/areas/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/equipo/update-org-chart-area
+	 */
+	updateArea(id: string, params?: UpdateOrgChartAreaParams, options?: RequestOptions): Promise<OrgChart> {
+		return this.#client.request({ method: "POST", path: `/v1/org_chart/areas/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar un área
+	 *
+	 * Sus subáreas y su gente pasan al área de arriba (o a ninguna). Contesta el organigrama como queda.
+	 *
+	 * DELETE /v1/org_chart/areas/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/equipo/delete-org-chart-area
+	 */
+	deleteArea(id: string, params?: DeleteOrgChartAreaParams, options?: RequestOptions): Promise<OrgChart> {
+		return this.#client.request({ method: "DELETE", path: `/v1/org_chart/areas/${encodeURIComponent(id)}`, query: params }, options);
+	}
+}
+
+/** Equipo: fiscalisto.approvalPolicy. */
+export class ApprovalPolicyResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Ver las aprobaciones de facturas
+	 *
+	 * Como Aprobaciones › Facturas: si las facturas (de más de threshold) y las cancelaciones de quien no puede aprobar esperan a quien sí antes de timbrarse.
+	 *
+	 * GET /v1/approval_policy
+	 * @see https://fiscalisto.com/docs/api/referencia/equipo/get-approval-policy
+	 */
+	get(params?: GetApprovalPolicyParams, options?: RequestOptions): Promise<ApprovalPolicy> {
+		return this.#client.request({ method: "GET", path: "/v1/approval_policy", query: params }, options);
+	}
+
+	/**
+	 * Cambiar las aprobaciones de facturas
+	 *
+	 * Cambia solo lo que manda. Pide que quien creó la llave pueda cambiar los datos de la empresa y aprobar facturas; encenderlas, que el plan tenga Aprobaciones (feature_not_in_plan). Queda en Ajustes › Cambios.
+	 *
+	 * POST /v1/approval_policy
+	 * @see https://fiscalisto.com/docs/api/referencia/equipo/update-approval-policy
+	 */
+	update(params?: UpdateApprovalPolicyParams, options?: RequestOptions): Promise<ApprovalPolicy> {
+		return this.#client.request({ method: "POST", path: "/v1/approval_policy", body: params, idempotent: true }, options);
 	}
 }
 
@@ -28759,35 +35854,135 @@ export class SatRetentionsResource {
 	}
 }
 
-/** Portal de proveedores: fiscalisto.portalSuppliers. */
-export class PortalSuppliersResource {
+/** Facturas: fiscalisto.stampQueue. */
+export class StampQueueResource {
 	readonly #client: Client;
 	constructor(client: Client) {
 		this.#client = client;
 	}
 
 	/**
-	 * Listar proveedores del portal
+	 * Listar facturas en cola
 	 *
-	 * Los proveedores invitados o registrados en el Portal de proveedores del emisor, los más recientes primero: su alta, sus documentos, la cuenta a la que se le paga y su calificación.
+	 * Las facturas «En cola», las más recientes primero (hasta 100): se mandaron a timbrar mientras el PAC no respondía y Fiscalisto las reintenta solas; cada una sale también en GET /v1/invoices con status processing. Al timbrarse llega invoice.stamped.
 	 *
-	 * GET /v1/portal_suppliers
-	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/list-portal-suppliers
+	 * GET /v1/stamp_queue
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas/list-stamp-queue
 	 */
-	list(params?: ListPortalSuppliersParams, options?: RequestOptions): List<PortalSupplier> {
-		return this.#client.list({ path: "/v1/portal_suppliers", query: params }, options);
+	list(params?: ListStampQueueParams, options?: RequestOptions): Promise<QueuedInvoiceList> {
+		return this.#client.request({ method: "GET", path: "/v1/stamp_queue", query: params }, options);
+	}
+}
+
+/** Facturas: fiscalisto.approvalRequests. */
+export class ApprovalRequestsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
 	}
 
 	/**
-	 * Ver un proveedor del portal
+	 * Listar aprobaciones
 	 *
-	 * Su alta, sus documentos, su cuenta bancaria y su calificación por partes.
+	 * Las facturas y cancelaciones que los miembros pidieron aprobar en la app (Pendientes › Por aprobar), las más recientes primero; por omisión las que esperan (status pending). can_approve dice si esta llave puede resolver el paso que espera.
 	 *
-	 * GET /v1/portal_suppliers/{id}
-	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/get-portal-supplier
+	 * GET /v1/approval_requests
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas/list-approval-requests
 	 */
-	get(id: string, options?: RequestOptions): Promise<PortalSupplier> {
-		return this.#client.request({ method: "GET", path: `/v1/portal_suppliers/${encodeURIComponent(id)}` }, options);
+	list(params?: ListApprovalRequestsParams, options?: RequestOptions): List<ApprovalRequest> {
+		return this.#client.list({ path: "/v1/approval_requests", query: params }, options);
+	}
+
+	/**
+	 * Ver una aprobación
+	 *
+	 * Qué se pidió, quién, en qué paso va y si esta llave puede resolverla.
+	 *
+	 * GET /v1/approval_requests/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas/get-approval-request
+	 */
+	get(id: string, options?: RequestOptions): Promise<ApprovalRequest> {
+		return this.#client.request({ method: "GET", path: `/v1/approval_requests/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Aprobar
+	 *
+	 * Como «Aprobar y timbrar» o «Aprobar y cancelar» en la app. Con pasos de aprobación, aprueba el paso que espera y pasa al siguiente; el último timbra la factura (como la persona que la pidió) o manda la cancelación al SAT. La llave solo aprueba un paso que no nombra a nadie: uno con personas contesta 403 approval_not_allowed y lo aprueban ellas en la app. Si timbrar pide confirmar un aviso (posible duplicado, cliente en la lista 69-B), contesta 409 approval_needs_confirmation con warnings: repítala con sus claves en acknowledged. Si el PAC no contesta, 202: quedó aprobada y se timbra sola.
+	 *
+	 * POST /v1/approval_requests/{id}/approve
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas/approve-approval-request
+	 */
+	approve(id: string, params?: ApproveApprovalRequestParams, options?: RequestOptions): Promise<ApprovalRequest> {
+		return this.#client.request({ method: "POST", path: `/v1/approval_requests/${encodeURIComponent(id)}/approve`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Rechazar
+	 *
+	 * Como «Rechazar con comentario»: quien la pidió recibe el comentario y la factura vuelve a borrador para corregirla. Una cancelación rechazada no se hace. Con pasos de aprobación, rechaza quien puede aprobar el paso que espera.
+	 *
+	 * POST /v1/approval_requests/{id}/reject
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas/reject-approval-request
+	 */
+	reject(id: string, params: RejectApprovalRequestParams, options?: RequestOptions): Promise<ApprovalRequest> {
+		return this.#client.request({ method: "POST", path: `/v1/approval_requests/${encodeURIComponent(id)}/reject`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Retirar
+	 *
+	 * Como «Retirar solicitud»: deja de esperar aprobación y el borrador se puede editar otra vez (POST /v1/invoices/{id} también la retira).
+	 *
+	 * POST /v1/approval_requests/{id}/withdraw
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas/withdraw-approval-request
+	 */
+	withdraw(id: string, options?: RequestOptions): Promise<ApprovalRequest> {
+		return this.#client.request({ method: "POST", path: `/v1/approval_requests/${encodeURIComponent(id)}/withdraw`, idempotent: true }, options);
+	}
+}
+
+/** Descargas del SAT: fiscalisto.cancellationRequests. */
+export class CancellationRequestsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar solicitudes de cancelación recibidas
+	 *
+	 * Las facturas recibidas cuyo proveedor pidió cancelarlas y esperan su respuesta, las más recientes primero (las que la app muestra para «Responder»). Sin respuesta en 3 días hábiles, el SAT la da por aceptada: responda con POST /v1/cancellation_requests/{id}/answer.
+	 *
+	 * GET /v1/cancellation_requests
+	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/list-cancellation-requests
+	 */
+	list(params?: ListCancellationRequestsParams, options?: RequestOptions): List<CancellationRequest> {
+		return this.#client.list({ path: "/v1/cancellation_requests", query: params }, options);
+	}
+
+	/**
+	 * Ver una solicitud de cancelación recibida
+	 *
+	 * Con el id de la factura recibida (sat_…): su estado (pendiente, aceptada, rechazada o vencida) y hasta cuándo responder. Una factura que nunca tuvo solicitud responde 404.
+	 *
+	 * GET /v1/cancellation_requests/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/get-cancellation-request
+	 */
+	get(id: string, options?: RequestOptions): Promise<CancellationRequest> {
+		return this.#client.request({ method: "GET", path: `/v1/cancellation_requests/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Aceptar o rechazar una solicitud de cancelación
+	 *
+	 * Como «Aceptar» o «Rechazar» en la app. Se firma con el CSD del RFC receptor guardado en Fiscalisto: sin él, 422 cancellation_answer_failed (súbalo en la app, en Credenciales). Un CFDI que timbró otro PAC se responde en el portal del SAT con la e.firma guardada: contesta 202 con answering mientras tanto y termina en uno o dos minutos. Aceptar cancela el CFDI y no se deshace. Una que ya no está pendiente responde 409 cancellation_request_not_pending.
+	 *
+	 * POST /v1/cancellation_requests/{id}/answer
+	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/answer-cancellation-request
+	 */
+	answer(id: string, params: AnswerCancellationRequestParams, options?: RequestOptions): Promise<CancellationRequest> {
+		return this.#client.request({ method: "POST", path: `/v1/cancellation_requests/${encodeURIComponent(id)}/answer`, body: params, idempotent: true }, options);
 	}
 }
 
@@ -28844,6 +36039,114 @@ export class SupplierInvoicesResource {
 	 */
 	markPaid(id: string, params: MarkSupplierInvoicePaidParams, options?: RequestOptions): Promise<SupplierInvoice> {
 		return this.#client.request({ method: "POST", path: `/v1/supplier_invoices/${encodeURIComponent(id)}/mark_paid`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Aprobar una factura de proveedor
+	 *
+	 * Como «Aprobar» en la app: le da su contrarecibo y la fecha en que vence su pago (o due_on), y llega supplier_invoice.approved. Con pasos de aprobación aprueba el paso que espera y pasa al siguiente; la llave solo aprueba un paso que no nombra a nadie (uno con personas contesta 403 approval_not_allowed y lo aprueban ellas en la app), nunca todos de una vez. Una que no se puede aprobar (rechazada, cancelada en el SAT) contesta 400 supplier_invoice_invalid.
+	 *
+	 * POST /v1/supplier_invoices/{id}/approve
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/approve-supplier-invoice
+	 */
+	approve(id: string, params?: ApproveSupplierInvoiceParams, options?: RequestOptions): Promise<SupplierInvoice> {
+		return this.#client.request({ method: "POST", path: `/v1/supplier_invoices/${encodeURIComponent(id)}/approve`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Rechazar una factura de proveedor
+	 *
+	 * Como «Rechazar» en la app: el proveedor ve el motivo en su portal y le llega por correo; llega supplier_invoice.rejected.
+	 *
+	 * POST /v1/supplier_invoices/{id}/reject
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/reject-supplier-invoice
+	 */
+	reject(id: string, params: RejectSupplierInvoiceParams, options?: RequestOptions): Promise<SupplierInvoice> {
+		return this.#client.request({ method: "POST", path: `/v1/supplier_invoices/${encodeURIComponent(id)}/reject`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Regresar una factura de proveedor a revisión
+	 *
+	 * Una aprobada, programada o rechazada vuelve a por revisar; una a medio aprobar regresa su último paso aprobado. Una pagada no se regresa.
+	 *
+	 * POST /v1/supplier_invoices/{id}/reopen
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/reopen-supplier-invoice
+	 */
+	reopen(id: string, options?: RequestOptions): Promise<SupplierInvoice> {
+		return this.#client.request({ method: "POST", path: `/v1/supplier_invoices/${encodeURIComponent(id)}/reopen`, idempotent: true }, options);
+	}
+
+	/**
+	 * Escribirle al proveedor sobre una factura
+	 *
+	 * Un mensaje que le llega por correo y queda en el historial de la factura, como el que se escribe en la app.
+	 *
+	 * POST /v1/supplier_invoices/{id}/messages
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/message-supplier-invoice
+	 */
+	message(id: string, params: MessageSupplierInvoiceParams, options?: RequestOptions): Promise<SupplierInvoice> {
+		return this.#client.request({ method: "POST", path: `/v1/supplier_invoices/${encodeURIComponent(id)}/messages`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Responder un pronto pago
+	 *
+	 * El proveedor pidió cobrar antes con un descuento: accept true la programa ese día por lo que queda tras el descuento (payable); false la declina y sigue su fecha. Sin solicitud de pronto pago, 400 supplier_invoice_invalid.
+	 *
+	 * POST /v1/supplier_invoices/{id}/early_payment
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/decide-supplier-invoice-early-payment
+	 */
+	decideEarlyPayment(id: string, params: DecideSupplierInvoiceEarlyPaymentParams, options?: RequestOptions): Promise<SupplierInvoice> {
+		return this.#client.request({ method: "POST", path: `/v1/supplier_invoices/${encodeURIComponent(id)}/early_payment`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Aceptar las diferencias con la orden de compra
+	 *
+	 * Como «Aceptar diferencia» en cada línea que no coincide con su orden de compra (precio o cantidad), o solo en lines: se paga como viene facturada y la factura puede aprobarse. Sin diferencias abiertas, 400 supplier_invoice_invalid.
+	 *
+	 * POST /v1/supplier_invoices/{id}/accept_differences
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/accept-supplier-invoice-differences
+	 */
+	acceptDifferences(id: string, params?: AcceptSupplierInvoiceDifferencesParams, options?: RequestOptions): Promise<SupplierInvoice> {
+		return this.#client.request({ method: "POST", path: `/v1/supplier_invoices/${encodeURIComponent(id)}/accept_differences`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Volver a retener las diferencias aceptadas
+	 *
+	 * Como «Deshacer» de «Aceptar diferencia»: esas líneas (o todas las aceptadas) se retienen de su pago otra vez. Sin diferencias aceptadas, 400 supplier_invoice_invalid.
+	 *
+	 * POST /v1/supplier_invoices/{id}/reopen_differences
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/reopen-supplier-invoice-differences
+	 */
+	reopenDifferences(id: string, params?: ReopenSupplierInvoiceDifferencesParams, options?: RequestOptions): Promise<SupplierInvoice> {
+		return this.#client.request({ method: "POST", path: `/v1/supplier_invoices/${encodeURIComponent(id)}/reopen_differences`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver las diferencias con la orden de compra
+	 *
+	 * Cada línea de la factura contra su orden de compra y lo recibido: qué no coincide, cuánto se retiene y si ya se aceptó o la cubrió una nota de crédito.
+	 *
+	 * GET /v1/supplier_invoices/{id}/differences
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/get-supplier-invoice-differences
+	 */
+	getDifferences(id: string, options?: RequestOptions): Promise<SupplierInvoiceDifferences> {
+		return this.#client.request({ method: "GET", path: `/v1/supplier_invoices/${encodeURIComponent(id)}/differences` }, options);
+	}
+
+	/**
+	 * Ver el contrarecibo de una factura de proveedor
+	 *
+	 * Los datos del contrarecibo que la app imprime: su folio, el día en que se dio y cuándo vence el pago. Una sin contrarecibo todavía (sin aprobar) contesta 400 supplier_invoice_invalid.
+	 *
+	 * GET /v1/supplier_invoices/{id}/contrarecibo
+	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/get-supplier-invoice-contrarecibo
+	 */
+	contrarecibo(id: string, options?: RequestOptions): Promise<Contrarecibo> {
+		return this.#client.request({ method: "GET", path: `/v1/supplier_invoices/${encodeURIComponent(id)}/contrarecibo` }, options);
 	}
 }
 
@@ -29189,6 +36492,18 @@ export class TicketsResource {
 	cancel(id: string, options?: RequestOptions): Promise<Ticket> {
 		return this.#client.request({ method: "DELETE", path: `/v1/tickets/${encodeURIComponent(id)}` }, options);
 	}
+
+	/**
+	 * Facturar un ticket a un cliente
+	 *
+	 * Como «Facturar a un cliente» en la app: timbra la factura del ticket (o de lo que queda por facturar) con los datos fiscales que el cliente le mandó, como la haría el portal, también si ya pasó su plazo (mientras la factura global no lo haya tomado). En una empresa la llave factura como la persona que la creó: necesita sus permisos de tickets y de timbrar, y su límite de aprobación. Responde el ticket, con su factura en `invoice`.
+	 *
+	 * POST /v1/tickets/{id}/invoice
+	 * @see https://fiscalisto.com/docs/api/referencia/autofactura/invoice-ticket
+	 */
+	invoice(id: string, params: InvoiceTicketParams, options?: RequestOptions): Promise<Ticket> {
+		return this.#client.request({ method: "POST", path: `/v1/tickets/${encodeURIComponent(id)}/invoice`, body: params, idempotent: true }, options);
+	}
 }
 
 /** Punto de venta: fiscalisto.pos. */
@@ -29213,13 +36528,73 @@ export class PosResource {
 	/**
 	 * Listar turnos y cortes de caja
 	 *
-	 * Los turnos abiertos y cerrados de las cajas del emisor, con ventas brutas, fondo inicial y diferencias de Corte Z.
+	 * Los turnos abiertos y cerrados de las cajas del emisor, con ventas brutas, fondo inicial y diferencias de Corte Z. En una empresa, como los ve en la caja la persona que creó la llave: pide su permiso «Ver tickets de autofactura», y en una caja con corte a ciegas, a quien no es supervisor no le muestra lo esperado ni la diferencia (`null`).
 	 *
 	 * GET /v1/pos/sessions
 	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/list-pos-sessions
 	 */
 	listSessions(params?: ListPosSessionsParams, options?: RequestOptions): Promise<PosSessionList> {
 		return this.#client.request({ method: "GET", path: "/v1/pos/sessions", query: params }, options);
+	}
+
+	/**
+	 * Abrir un turno de caja
+	 *
+	 * Abre el turno de una caja con su fondo inicial, como «Abrir turno» en la caja. La llave cobra como la persona que la creó: necesita su permiso de Punto de venta y su RFC, y si esa persona es un cajero (Configurar caja › Cajeros y PIN), solo en sus cajas; una caja con PIN de cajero obligatorio solo la abre uno de sus cajeros. Queda marcado «vía API» en el corte.
+	 *
+	 * POST /v1/pos/sessions
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/open-pos-session
+	 */
+	openSession(params: OpenPosSessionParams, options?: RequestOptions): Promise<PosSession> {
+		return this.#client.request({ method: "POST", path: "/v1/pos/sessions", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Registrar un ingreso o retiro de efectivo
+	 *
+	 * Un fondo o ingreso (`in`) o un retiro o sangría (`out`) del cajón en un turno abierto. Cuenta en el efectivo esperado del corte.
+	 *
+	 * POST /v1/pos/sessions/{id}/cash_movements
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/create-pos-cash-movement
+	 */
+	createCashMovement(id: string, params: CreatePosCashMovementParams, options?: RequestOptions): Promise<PosCashMovement> {
+		return this.#client.request({ method: "POST", path: `/v1/pos/sessions/${encodeURIComponent(id)}/cash_movements`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Cobrar una venta
+	 *
+	 * Cobra una venta en un turno abierto, como en la caja: los precios, promociones, impuestos y descuentos los calcula Fiscalisto con las reglas de la caja, descuenta existencias del almacén del turno y crea su ticket, que el cliente factura en el portal de autofactura o entra en la factura global. Un descuento o precio que la caja pide autorizar con PIN de supervisor solo lo da una llave de un administrador.
+	 *
+	 * POST /v1/pos/sessions/{id}/sales
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/create-pos-sale
+	 */
+	createSale(id: string, params: CreatePosSaleParams, options?: RequestOptions): Promise<PosSale> {
+		return this.#client.request({ method: "POST", path: `/v1/pos/sessions/${encodeURIComponent(id)}/sales`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Registrar una devolución
+	 *
+	 * Devuelve renglones de una venta en un turno abierto y reembolsa, como «Devolución» en la caja: nunca más de lo que se pagó de esa forma. Si la venta ya se facturó, timbra la nota de crédito, y para eso la persona de la llave necesita el permiso de timbrar.
+	 *
+	 * POST /v1/pos/sessions/{id}/returns
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/create-pos-return
+	 */
+	createReturn(id: string, params: CreatePosReturnParams, options?: RequestOptions): Promise<PosReturn> {
+		return this.#client.request({ method: "POST", path: `/v1/pos/sessions/${encodeURIComponent(id)}/returns`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Cerrar un turno (corte de caja)
+	 *
+	 * Cierra el turno con el efectivo contado y guarda su Corte Z. Con corte ciego, quien no es supervisor no ve el efectivo esperado ni la diferencia. Avisa con el webhook pos.shift_closed.
+	 *
+	 * POST /v1/pos/sessions/{id}/close
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/close-pos-session
+	 */
+	closeSession(id: string, params: ClosePosSessionParams, options?: RequestOptions): Promise<PosSession> {
+		return this.#client.request({ method: "POST", path: `/v1/pos/sessions/${encodeURIComponent(id)}/close`, body: params, idempotent: true }, options);
 	}
 
 	/**
@@ -29459,6 +36834,42 @@ export class AccountingResource {
 	}
 
 	/**
+	 * Ver el calendario fiscal
+	 *
+	 * Las obligaciones del RFC del emisor (pagos provisionales, DIOT, contabilidad electrónica, declaración anual…) de hace 60 días a 120 adelante, con su fecha límite, los días hábiles que faltan y si ya se presentó: según el SAT (declaraciones y envíos leídos con la e.firma) o marcada por una persona. Persona física: la pregunta de la regla 2.8.1.17 de cada año. Como Calendario fiscal en la app.
+	 *
+	 * GET /v1/accounting/deadlines
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/get-tax-deadlines
+	 */
+	deadlines(params?: GetTaxDeadlinesParams, options?: RequestOptions): Promise<TaxDeadlines> {
+		return this.#client.request({ method: "GET", path: "/v1/accounting/deadlines", query: params }, options);
+	}
+
+	/**
+	 * Marcar un paso del cierre o una obligación
+	 *
+	 * Marca como hecho (o desmarca) un paso del Cierre del mes o una obligación del calendario fiscal (su step en GET /v1/accounting/deadlines), como en la app. Es la palabra de quien lo marca: lo que el SAT muestra presentado cuenta aunque no se marque.
+	 *
+	 * POST /v1/accounting/close_steps
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/set-close-step
+	 */
+	setCloseStep(params: SetCloseStepParams, options?: RequestOptions): Promise<CloseStep> {
+		return this.#client.request({ method: "POST", path: "/v1/accounting/close_steps", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Contestar si los ingresos de un año pasaron de $4 millones
+	 *
+	 * Persona física con actividad empresarial, arrendamiento o plataformas: si sus ingresos de income_year no pasaron de $4,000,000, no presenta la DIOT ni la contabilidad electrónica del año siguiente (regla 2.8.1.17 RMF). Cada año se contesta aparte; null borra la respuesta. Un emisor persona moral contesta parameter_invalid en issuer.
+	 *
+	 * POST /v1/accounting/income_up_to_4m
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/set-income-up-to4m
+	 */
+	setIncomeUpTo4m(params: SetIncomeUpTo4mParams, options?: RequestOptions): Promise<IncomeUpTo4m> {
+		return this.#client.request({ method: "POST", path: "/v1/accounting/income_up_to_4m", body: params, idempotent: true }, options);
+	}
+
+	/**
 	 * Ver los CFDI de una cifra del cruce
 	 *
 	 * Los CFDI que forman lo facturado (invoiced) de una cifra del cruce de un mes, con los mismos cálculos de Impuestos: cada factura PUE o nota de crédito en su mes y cada factura PPD por lo que se pagó en el mes, con lo que aporta. La suma de cfdi más adjustment es invoiced. Sirve para ver por qué una cifra differs: con una diferencia, explanation trae los CFDI cuya combinación la suma (cancelados después, PPD sin cobro en el mes, de los días vecinos de otro mes, notas de crédito, cobros de PPD, repetidos o no declarados) y las posibles causas. Gratis: no consulta al SAT.
@@ -29495,6 +36906,30 @@ export class AccountingResource {
 	}
 
 	/**
+	 * Cambiar una cuenta del catálogo
+	 *
+	 * Cambia el nombre, el número o el código agrupador de una cuenta, como «Editar» en Catálogo de cuentas; lo que no mande se queda igual. El catálogo es de toda la empresa (sus RFC lo comparten): una llave limitada a algunos emisores contesta issuer_not_allowed. Las pólizas, la balanza y la contabilidad electrónica usan el cambio desde ese momento y va a la bitácora.
+	 *
+	 * POST /v1/accounting/accounts/{number}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/update-ledger-account
+	 */
+	updateAccount(number: string, params?: UpdateLedgerAccountParams, options?: RequestOptions): Promise<LedgerAccount> {
+		return this.#client.request({ method: "POST", path: `/v1/accounting/accounts/${encodeURIComponent(number)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar una cuenta del catálogo
+	 *
+	 * Borra una cuenta que se agregó al catálogo (las del catálogo base no se borran). Si la usa una póliza, los saldos iniciales, una factura o una regla, contesta parameter_invalid con dónde cambiarla antes. Como el cambio, necesita una llave de todos los emisores de la empresa.
+	 *
+	 * DELETE /v1/accounting/accounts/{number}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/delete-ledger-account
+	 */
+	deleteAccount(number: string, params?: DeleteLedgerAccountParams, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/accounting/accounts/${encodeURIComponent(number)}`, query: params }, options);
+	}
+
+	/**
 	 * Ver los estados financieros consolidados
 	 *
 	 * El estado de resultados y el balance general de varios RFC del espacio del emisor sumados cuenta por cuenta (comparten el catálogo), menos las eliminaciones del mes (POST /v1/accounting/consolidation_eliminations), con la hoja de consolidación (el saldo de cada cuenta en cada RFC, lo eliminado y el consolidado) y lo que los RFC se facturaron entre ellos sin impuestos. Los libros de cada RFC no cambian. Un emisor con un solo RFC contesta parameter_invalid en rfcs.
@@ -29516,6 +36951,18 @@ export class AccountingResource {
 	 */
 	electronicAccounting(params: GetElectronicAccountingParams, options?: RequestOptions): Promise<Uint8Array> {
 		return this.#client.request({ method: "GET", path: "/v1/accounting/electronic_accounting", query: params, as: "bytes" }, options);
+	}
+
+	/**
+	 * Ver la contabilidad electrónica que recibió el SAT
+	 *
+	 * Los envíos de contabilidad electrónica que el SAT tiene del RFC del emisor en un año (catálogo, balanzas, pólizas y auxiliares), con su folio, cuándo los recibió y su estado, leídos con la e.firma guardada. Como Contabilidad electrónica › Enviada al SAT. Necesita el permiso «Ver descargas y cumplimiento».
+	 *
+	 * GET /v1/accounting/electronic_accounting_receipts
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/get-electronic-accounting-receipts
+	 */
+	electronicAccountingReceipts(params: GetElectronicAccountingReceiptsParams, options?: RequestOptions): Promise<ElectronicAccountingReceipts> {
+		return this.#client.request({ method: "GET", path: "/v1/accounting/electronic_accounting_receipts", query: params }, options);
 	}
 
 	/**
@@ -29576,6 +37023,74 @@ export class AccountingResource {
 	 */
 	iepsCustomersFile(params: GetIepsCustomersFileParams, options?: RequestOptions): Promise<string> {
 		return this.#client.request({ method: "GET", path: "/v1/accounting/ieps_customers/file", query: params, as: "text" }, options);
+	}
+}
+
+/** Contabilidad: fiscalisto.vatRefundRequests. */
+export class VatRefundRequestsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar las solicitudes de devolución de IVA
+	 *
+	 * El seguimiento de las solicitudes de devolución de IVA del emisor, el mes más reciente primero, con los plazos que calculamos: cuándo debe resolver el SAT, cuándo vence un requerimiento, si el SAT va tarde y hasta cuándo hay recurso de una negativa. Como Devolución de IVA en la app.
+	 *
+	 * GET /v1/accounting/vat_refund_requests
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/list-vat-refund-requests
+	 */
+	list(params?: ListVatRefundRequestsParams, options?: RequestOptions): Promise<VatRefundRequestList> {
+		return this.#client.request({ method: "GET", path: "/v1/accounting/vat_refund_requests", query: params }, options);
+	}
+
+	/**
+	 * Registrar una solicitud de devolución de IVA
+	 *
+	 * Registra una solicitud que presentó (o prepara) en el SAT, como «Registrar solicitud» en Devolución de IVA. No presenta nada en el SAT: eso se hace en el FED con la e.firma. Una del mismo mes que siga en trámite contesta parameter_invalid en month; las fechas no pueden ser futuras.
+	 *
+	 * POST /v1/accounting/vat_refund_requests
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/create-vat-refund-request
+	 */
+	create(params: CreateVatRefundRequestParams, options?: RequestOptions): Promise<VatRefundRequest> {
+		return this.#client.request({ method: "POST", path: "/v1/accounting/vat_refund_requests", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver una solicitud de devolución de IVA
+	 *
+	 * La solicitud (vtr_…) con sus plazos de hoy.
+	 *
+	 * GET /v1/accounting/vat_refund_requests/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/get-vat-refund-request
+	 */
+	get(id: string, options?: RequestOptions): Promise<VatRefundRequest> {
+		return this.#client.request({ method: "GET", path: `/v1/accounting/vat_refund_requests/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Actualizar una solicitud de devolución de IVA
+	 *
+	 * Cambia lo que mande (un requerimiento, la resolución, el depósito); lo demás se queda igual. information_requests, si lo manda, reemplaza la lista.
+	 *
+	 * POST /v1/accounting/vat_refund_requests/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/update-vat-refund-request
+	 */
+	update(id: string, params?: UpdateVatRefundRequestParams, options?: RequestOptions): Promise<VatRefundRequest> {
+		return this.#client.request({ method: "POST", path: `/v1/accounting/vat_refund_requests/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar una solicitud de devolución de IVA
+	 *
+	 * Borra su seguimiento. En el SAT no cambia nada.
+	 *
+	 * DELETE /v1/accounting/vat_refund_requests/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/delete-vat-refund-request
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/accounting/vat_refund_requests/${encodeURIComponent(id)}` }, options);
 	}
 }
 
@@ -29644,6 +37159,54 @@ export class ManualEntriesResource {
 	 */
 	delete(id: string, options?: RequestOptions): Promise<Deleted> {
 		return this.#client.request({ method: "DELETE", path: `/v1/accounting/manual_entries/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Listar los archivos de una póliza a mano
+	 *
+	 * Los archivos guardados con la póliza (el estado de cuenta, un contrato, el cálculo de una provisión), el más nuevo primero, como «Archivos» en la póliza de la app.
+	 *
+	 * GET /v1/accounting/manual_entries/{id}/files
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/list-manual-entry-files
+	 */
+	listFiles(id: string, params?: ListManualEntryFilesParams, options?: RequestOptions): Promise<ManualEntryFileList> {
+		return this.#client.request({ method: "GET", path: `/v1/accounting/manual_entries/${encodeURIComponent(id)}/files`, query: params }, options);
+	}
+
+	/**
+	 * Guardar un archivo con una póliza a mano
+	 *
+	 * Guarda un archivo con la póliza: PDF, imagen, Word, Excel, CSV, XML o ZIP, hasta 20 por póliza. Se revisa que sea lo que dice su extensión y cuenta en el espacio de su plan; sin espacio, o con un tipo que no se acepta, contesta parameter_invalid en file.
+	 *
+	 * POST /v1/accounting/manual_entries/{id}/files
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/upload-manual-entry-file
+	 */
+	uploadFile(id: string, params: UploadManualEntryFileParams, options?: RequestOptions): Promise<ManualEntryFile> {
+		return this.#client.request({ method: "POST", path: `/v1/accounting/manual_entries/${encodeURIComponent(id)}/files`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Descargar un archivo de una póliza
+	 *
+	 * El archivo como se subió, siempre como descarga.
+	 *
+	 * GET /v1/accounting/manual_entry_files/{id}/download
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/download-manual-entry-file
+	 */
+	downloadFile(id: string, options?: RequestOptions): Promise<string> {
+		return this.#client.request({ method: "GET", path: `/v1/accounting/manual_entry_files/${encodeURIComponent(id)}/download`, as: "text" }, options);
+	}
+
+	/**
+	 * Borrar un archivo de una póliza
+	 *
+	 * Lo borra para siempre; la póliza no cambia.
+	 *
+	 * DELETE /v1/accounting/manual_entry_files/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/delete-manual-entry-file
+	 */
+	deleteFile(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/accounting/manual_entry_files/${encodeURIComponent(id)}` }, options);
 	}
 
 	/**
@@ -29932,6 +37495,18 @@ export class ClosedPeriodResource {
 	 */
 	set(params: SetClosedPeriodParams, options?: RequestOptions): Promise<ClosedPeriod> {
 		return this.#client.request({ method: "POST", path: "/v1/accounting/closed_period", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver qué cambió en un mes cerrado
+	 *
+	 * Las cuentas cuyos cargos, abonos o saldo final ya no son los de cuando se cerró el mes, y los CFDI del mes que llegaron o se cancelaron después (lo que probablemente lo cambió), como avisa Cierre del mes. changed es false si el mes no está cerrado, se cerró antes de que se guardaran sus saldos o nada cambió.
+	 *
+	 * GET /v1/accounting/closed_period/changes
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/get-closed-period-changes
+	 */
+	changes(params: GetClosedPeriodChangesParams, options?: RequestOptions): Promise<ClosedPeriodChanges> {
+		return this.#client.request({ method: "GET", path: "/v1/accounting/closed_period/changes", query: params }, options);
 	}
 }
 
@@ -30280,6 +37855,18 @@ export class ConsolidationEliminationsResource {
 	 */
 	create(params: CreateConsolidationEliminationParams, options?: RequestOptions): Promise<ConsolidationElimination> {
 		return this.#client.request({ method: "POST", path: "/v1/accounting/consolidation_eliminations", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Copiar las eliminaciones del mes anterior
+	 *
+	 * Copia a month las eliminaciones del mes anterior, como «Copiar del mes anterior» en Consolidación; contesta la lista copiada. Un mes que ya tiene eliminaciones, o un mes anterior sin ellas, contesta parameter_invalid en month. Son de toda la empresa: una llave limitada a algunos emisores contesta issuer_not_allowed.
+	 *
+	 * POST /v1/accounting/consolidation_eliminations/copy
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/copy-consolidation-eliminations
+	 */
+	copy(params: CopyConsolidationEliminationsParams, options?: RequestOptions): Promise<ConsolidationEliminationList> {
+		return this.#client.request({ method: "POST", path: "/v1/accounting/consolidation_eliminations/copy", body: params, idempotent: true }, options);
 	}
 
 	/**
@@ -30752,6 +38339,118 @@ export class RecurringInvoicesResource {
 	 */
 	run(id: string, options?: RequestOptions): Promise<Invoice> {
 		return this.#client.request({ method: "POST", path: `/v1/recurring_invoices/${encodeURIComponent(id)}/run`, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver su actualización por INPC
+	 *
+	 * Si su precio sube cada año lo que subió el INPC (una renta, una iguala): en qué mes, desde qué INPC base, con qué tope y mínimo, y si se aplica solo o espera a que lo decida.
+	 *
+	 * GET /v1/recurring_invoices/{id}/inpc
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas-recurrentes/get-recurring-invoice-inpc
+	 */
+	getInpc(id: string, options?: RequestOptions): Promise<RecurringInvoiceInpc> {
+		return this.#client.request({ method: "GET", path: `/v1/recurring_invoices/${encodeURIComponent(id)}/inpc` }, options);
+	}
+
+	/**
+	 * Actualizar con el INPC cada año
+	 *
+	 * Como «Actualizar con el INPC cada año» en la app: cada año, en month, su precio sube lo que subió el INPC desde base_period. La primera vez month y base_period son obligatorios; después, lo que no mande se queda como está. Con apply propose, el ajuste espera en GET /v1/inpc_adjustments. En una empresa, lo cambia la persona que creó la llave si puede cambiar precios (productos:editar); apply auto en una recurrente que se timbra sola pide además que esa persona pueda timbrarla sin aprobación.
+	 *
+	 * POST /v1/recurring_invoices/{id}/inpc
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas-recurrentes/update-recurring-invoice-inpc
+	 */
+	updateInpc(id: string, params?: UpdateRecurringInvoiceInpcParams, options?: RequestOptions): Promise<RecurringInvoiceInpc> {
+		return this.#client.request({ method: "POST", path: `/v1/recurring_invoices/${encodeURIComponent(id)}/inpc`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Dejar de actualizar con el INPC
+	 *
+	 * Su precio ya no sube con el INPC; un ajuste por decidir se va con ella. Contesta cómo queda (enabled false).
+	 *
+	 * DELETE /v1/recurring_invoices/{id}/inpc
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas-recurrentes/delete-recurring-invoice-inpc
+	 */
+	deleteInpc(id: string, options?: RequestOptions): Promise<RecurringInvoiceInpc> {
+		return this.#client.request({ method: "DELETE", path: `/v1/recurring_invoices/${encodeURIComponent(id)}/inpc` }, options);
+	}
+}
+
+/** Facturas recurrentes: fiscalisto.inpcAdjustments. */
+export class InpcAdjustmentsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar ajustes por INPC por decidir
+	 *
+	 * Los ajustes anuales por INPC que esperan su decisión (también en Pendientes): de cuánto a cuánto sube cada recurrente y cómo se calculó; waiting_for_index si falta el INPC (acéptelo con factor).
+	 *
+	 * GET /v1/inpc_adjustments
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas-recurrentes/list-inpc-adjustments
+	 */
+	list(params?: ListInpcAdjustmentsParams, options?: RequestOptions): Promise<InpcAdjustmentList> {
+		return this.#client.request({ method: "GET", path: "/v1/inpc_adjustments", query: params }, options);
+	}
+
+	/**
+	 * Aceptar un ajuste por INPC
+	 *
+	 * «Aceptar» (el del INPC) o «Cambiar…» (con factor o new_amount). La recurrente se repite con el precio nuevo y, si así está, se le escribe al cliente. En una empresa, lo hace la persona que creó la llave si puede cambiar precios (productos:editar) y, si la recurrente se timbra sola, puede timbrarla sin aprobación.
+	 *
+	 * POST /v1/inpc_adjustments/{id}/accept
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas-recurrentes/accept-inpc-adjustment
+	 */
+	accept(id: string, params?: AcceptInpcAdjustmentParams, options?: RequestOptions): Promise<InpcAdjustment> {
+		return this.#client.request({ method: "POST", path: `/v1/inpc_adjustments/${encodeURIComponent(id)}/accept`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Mantener el precio
+	 *
+	 * «Mantener el precio» este año: no cambia nada y el próximo ajuste parte de este mes.
+	 *
+	 * POST /v1/inpc_adjustments/{id}/keep
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas-recurrentes/keep-inpc-adjustment
+	 */
+	keep(id: string, options?: RequestOptions): Promise<InpcAdjustment> {
+		return this.#client.request({ method: "POST", path: `/v1/inpc_adjustments/${encodeURIComponent(id)}/keep`, idempotent: true }, options);
+	}
+}
+
+/** Facturas: fiscalisto.pendingItems. */
+export class PendingItemsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar pendientes
+	 *
+	 * Como Pendientes en la app: lo que ya pasó y necesita una factura o una decisión, con por qué y cuánto: borradores listos (se timbran con POST /v1/invoices/{id}/stamp), recurrentes que fallaron, cotizaciones aceptadas, facturas globales de tickets, ajustes por INPC, pagos y correcciones que pidieron sus clientes, y clientes que toca facturar. Del RFC del emisor.
+	 *
+	 * GET /v1/pending_items
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas/list-pending-items
+	 */
+	list(params?: ListPendingItemsParams, options?: RequestOptions): Promise<PendingItemList> {
+		return this.#client.request({ method: "GET", path: "/v1/pending_items", query: params }, options);
+	}
+
+	/**
+	 * Esconder un pendiente
+	 *
+	 * Como «Este mes no» o «Todavía no»: lo esconde hasta el mes que entra o por 7 días, sin cambiar nada más. En una empresa, lo hace la persona que creó la llave si puede hacer borradores (facturar:borradores).
+	 *
+	 * POST /v1/pending_items/{id}/dismiss
+	 * @see https://fiscalisto.com/docs/api/referencia/facturas/dismiss-pending-item
+	 */
+	dismiss(id: string, params: DismissPendingItemParams, options?: RequestOptions): Promise<PendingItem> {
+		return this.#client.request({ method: "POST", path: `/v1/pending_items/${encodeURIComponent(id)}/dismiss`, body: params, idempotent: true }, options);
 	}
 }
 
@@ -31336,6 +39035,9 @@ export class FiscalistoApi extends Core {
 	readonly invoices = new InvoicesResource(this);
 	readonly receivables = new ReceivablesResource(this);
 	readonly customers = new CustomersResource(this);
+	readonly collectionSettings = new CollectionSettingsResource(this);
+	readonly collectionReminders = new CollectionRemindersResource(this);
+	readonly onlinePaymentSettings = new OnlinePaymentSettingsResource(this);
 	readonly cashForecast = new CashForecastResource(this);
 	readonly bankTransactions = new BankTransactionsResource(this);
 	readonly purchaseReceipts = new PurchaseReceiptsResource(this);
@@ -31353,6 +39055,10 @@ export class FiscalistoApi extends Core {
 	readonly payrollPayouts = new PayrollPayoutsResource(this);
 	readonly imssMovements = new ImssMovementsResource(this);
 	readonly imssFiles = new ImssFilesResource(this);
+	readonly idse = new IdseResource(this);
+	readonly idseSubmissions = new IdseSubmissionsResource(this);
+	readonly idseLotes = new IdseLotesResource(this);
+	readonly idseEmisiones = new IdseEmisionesResource(this);
 	readonly employeeDeductions = new EmployeeDeductionsResource(this);
 	readonly variableSalaries = new VariableSalariesResource(this);
 	readonly annualAdjustments = new AnnualAdjustmentsResource(this);
@@ -31403,6 +39109,24 @@ export class FiscalistoApi extends Core {
 	readonly stockMovements = new StockMovementsResource(this);
 	readonly stockAdjustments = new StockAdjustmentsResource(this);
 	readonly productionOrders = new ProductionOrdersResource(this);
+	readonly purchaseOrders = new PurchaseOrdersResource(this);
+	readonly directPurchases = new DirectPurchasesResource(this);
+	readonly purchaseOrderPayments = new PurchaseOrderPaymentsResource(this);
+	readonly purchaseApprovalSteps = new PurchaseApprovalStepsResource(this);
+	readonly purchaseProjects = new PurchaseProjectsResource(this);
+	readonly purchaseSchedules = new PurchaseSchedulesResource(this);
+	readonly supplierPortalSettings = new SupplierPortalSettingsResource(this);
+	readonly supplierPortalRequirements = new SupplierPortalRequirementsResource(this);
+	readonly portalSuppliers = new PortalSuppliersResource(this);
+	readonly paymentPlanTemplates = new PaymentPlanTemplatesResource(this);
+	readonly requisitions = new RequisitionsResource(this);
+	readonly supplierProducts = new SupplierProductsResource(this);
+	readonly supplierPriceRequests = new SupplierPriceRequestsResource(this);
+	readonly stockTransfers = new StockTransfersResource(this);
+	readonly stockCounts = new StockCountsResource(this);
+	readonly inventorySettings = new InventorySettingsResource(this);
+	readonly reorderSuggestions = new ReorderSuggestionsResource(this);
+	readonly inventoryReport = new InventoryReportResource(this);
 	readonly satCatalogs = new SatCatalogsResource(this);
 	readonly satLists = new SatListsResource(this);
 	readonly cfdiVerifications = new CfdiVerificationsResource(this);
@@ -31410,11 +39134,15 @@ export class FiscalistoApi extends Core {
 	readonly invitations = new InvitationsResource(this);
 	readonly roles = new RolesResource(this);
 	readonly permissions = new PermissionsResource(this);
+	readonly orgChart = new OrgChartResource(this);
+	readonly approvalPolicy = new ApprovalPolicyResource(this);
 	readonly exports = new ExportsResource(this);
 	readonly satDownloads = new SatDownloadsResource(this);
 	readonly satInvoices = new SatInvoicesResource(this);
 	readonly satRetentions = new SatRetentionsResource(this);
-	readonly portalSuppliers = new PortalSuppliersResource(this);
+	readonly stampQueue = new StampQueueResource(this);
+	readonly approvalRequests = new ApprovalRequestsResource(this);
+	readonly cancellationRequests = new CancellationRequestsResource(this);
 	readonly supplierInvoices = new SupplierInvoicesResource(this);
 	readonly payableInvoices = new PayableInvoicesResource(this);
 	readonly payouts = new PayoutsResource(this);
@@ -31425,6 +39153,7 @@ export class FiscalistoApi extends Core {
 	readonly tickets = new TicketsResource(this);
 	readonly pos = new PosResource(this);
 	readonly accounting = new AccountingResource(this);
+	readonly vatRefundRequests = new VatRefundRequestsResource(this);
 	readonly manualEntries = new ManualEntriesResource(this);
 	readonly automaticEntries = new AutomaticEntriesResource(this);
 	readonly prepaidExpenses = new PrepaidExpensesResource(this);
@@ -31452,6 +39181,8 @@ export class FiscalistoApi extends Core {
 	readonly bankMovements = new BankMovementsResource(this);
 	readonly storeConnections = new StoreConnectionsResource(this);
 	readonly recurringInvoices = new RecurringInvoicesResource(this);
+	readonly inpcAdjustments = new InpcAdjustmentsResource(this);
+	readonly pendingItems = new PendingItemsResource(this);
 	readonly quotes = new QuotesResource(this);
 	readonly salesOrders = new SalesOrdersResource(this);
 	readonly apiKeys = new ApiKeysResource(this);
