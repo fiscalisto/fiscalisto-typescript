@@ -12508,7 +12508,7 @@ export interface TaxDeadlines {
 		period: string;
 		/** Qué es, en palabras. */
 		title: string;
-		/** Su fecha límite. */
+		/** Su fecha límite. Un pago que cae en viernes o día inhábil pasa al siguiente día hábil (CFF 12). */
 		due_on: string;
 		/** Con la prórroga por el sexto dígito del RFC, o null. */
 		due_extended_on: string | null;
@@ -20421,7 +20421,7 @@ export interface ListImssMovementsParams {
 export interface ReportImssMovementsParams {
 	/** Emisor (iss_…). Si la llave tiene un solo emisor o la cuenta tiene uno solo, puede omitirse. */
 	issuer?: string;
-	/** Los movimientos (imv_…) que el IMSS ya recibió, hasta 1,000. */
+	/** Los movimientos (imv_…) que el IMSS ya recibió, hasta 1,000. Mande movements, rejected o ambos. */
 	movements?: string[];
 	/** true (por omisión): marcarlos como presentados; false: devolverlos a pendientes (si los marcó por error). */
 	reported?: boolean;
@@ -27939,9 +27939,9 @@ export interface CreateStoreConnectionParams {
 	/** Mercado Libre, Tiendanube y Amazon: a dónde volver después de autorizar (se agregan store_connection y status). */
 	return_url?: string;
 	/** Cómo se vuelve ticket cada pedido. */
-	settings?: {
+	settings: {
 		/** c_ClaveProdServ de lo que vende (8 dígitos). */
-		product_key?: string;
+		product_key: string;
 		/** c_ClaveUnidad. Por omisión, la de la clave del producto. */
 		unit_key?: string;
 		/** Tasa de IVA incluida en los precios. Por omisión 0.16; también como número (0.16 o 16). */
