@@ -3708,6 +3708,8 @@ export interface PayrollTax {
 	issuer: string;
 	/** El mes: 2026-11. */
 	month: string;
+	/** Los empleados distintos pagados en el mes en todos los estados; es el número que mide el tamaño de la empresa. */
+	employees: number;
 	/** Lo que paga en todos los estados. */
 	total: number;
 	/** Cada estado con recibos del mes, de mayor a menor base. */
@@ -3748,6 +3750,10 @@ export interface PayrollTax {
 			/** La opción, como la muestra la app. */
 			label: string;
 		}[] | null;
+		/** Las condiciones o reglas de las opciones de tasa del estado, o null. */
+		option_note: string | null;
+		/** Por qué la tasa aplicada difiere de la opción elegida (tope de trabajadores, nómina o año), o null. */
+		rate_note: string | null;
 		/** El artículo que lo cobra. */
 		law: string | null;
 	}[];
@@ -6134,10 +6140,10 @@ export interface SatInvoice {
 		payment_form: string | null;
 		/** De dónde salió el dinero: petty_cash (caja chica), reimbursement (una persona, que después se le reembolsó), bank u other. */
 		money_source: "petty_cash" | "reimbursement" | "bank" | "other" | null;
-		/** true cuando la marcó una regla de Ajustes › Pagos sin complemento. */
+		/** true cuando la marcó una regla de Ajustes › Pagos de facturas recibidas. */
 		by_rule: boolean;
 	} | null;
-	/** Solo en una PUE recibida pagada en efectivo cuando la empresa pide confirmar estos pagos (Ajustes › Pagos en efectivo): pending hasta que alguien anote de dónde salió el dinero (mark_paid con money_source), confirmed después. Null en las demás. Sus impuestos no cambian. */
+	/** Solo en una PUE recibida pagada en efectivo cuando la empresa pide confirmar estos pagos (Ajustes › Pagos de facturas recibidas › Efectivo (PUE)): pending hasta que alguien anote de dónde salió el dinero (mark_paid con money_source), confirmed después. Null en las demás. Sus impuestos no cambian. */
 	cash_confirmation: "pending" | "confirmed" | null;
 	/** Cuándo alguien confirmó el pago en efectivo (cash_confirmation confirmed), en hora del centro de México. Null en las demás. */
 	cash_confirmed_at: string | null;
@@ -12500,7 +12506,7 @@ export interface TaxDeadlines {
 	today: string;
 	/** Las obligaciones de hace 60 días a 120 días adelante. */
 	deadlines: {
-		/** mensual, diot, balanza, anual, nomina_anual… */
+		/** mensual, diot, balanza, anual, informativa, partes_relacionadas, constancias_retenciones… */
 		obligation: string;
 		/** El paso que la marca en POST /v1/accounting/close_steps. */
 		step: string;
@@ -20172,7 +20178,7 @@ export interface CreateExtraordinaryPayrollReceiptParams {
 	isr_method?: "lower" | "art96" | "art174";
 	/** finiquito: resignation (renuncia, común acuerdo o fin de contrato, por omisión; prima de antigüedad solo con 15 años o más), dismissal (despido sin causa: suma 3 meses de salario integrado y la prima de antigüedad), justified_dismissal (despido por una causa del art. 47 de la LFT: sin indemnización, con prima de antigüedad), worker_rescission (el trabajador rescinde por una causa del art. 51: 3 meses, 20 días por año y prima de antigüedad) o death (fallecimiento: prima de antigüedad a sus beneficiarios, sin importar los años). */
 	exit_reason?: "resignation" | "dismissal" | "justified_dismissal" | "worker_rescission" | "death";
-	/** finiquito con dismissal: incluye 20 días por año de servicio (LFT art. 50), cuando el patrón no lo reinstala. */
+	/** finiquito con dismissal: incluye 20 días por año de servicio (LFT art. 50 fr. II), cuando el patrón no lo reinstala; si el tipo de contrato del empleado es por obra o tiempo determinado (02, 03), la indemnización de la fr. I (la mitad del tiempo servido si fue menos de un año; 6 meses más 20 días por año siguiente). */
 	twenty_days_per_year?: boolean;
 	/** finiquito: los días de vacaciones del año de servicio en curso que ya tomó. Por omisión, los de sus recibos timbrados (GET /v1/employees/{id}/vacations). */
 	vacation_days_taken?: number;
@@ -20203,7 +20209,7 @@ export interface PreviewExtraordinaryPayrollReceiptParams {
 	isr_method?: "lower" | "art96" | "art174";
 	/** finiquito: resignation (renuncia, común acuerdo o fin de contrato, por omisión; prima de antigüedad solo con 15 años o más), dismissal (despido sin causa: suma 3 meses de salario integrado y la prima de antigüedad), justified_dismissal (despido por una causa del art. 47 de la LFT: sin indemnización, con prima de antigüedad), worker_rescission (el trabajador rescinde por una causa del art. 51: 3 meses, 20 días por año y prima de antigüedad) o death (fallecimiento: prima de antigüedad a sus beneficiarios, sin importar los años). */
 	exit_reason?: "resignation" | "dismissal" | "justified_dismissal" | "worker_rescission" | "death";
-	/** finiquito con dismissal: incluye 20 días por año de servicio (LFT art. 50), cuando el patrón no lo reinstala. */
+	/** finiquito con dismissal: incluye 20 días por año de servicio (LFT art. 50 fr. II), cuando el patrón no lo reinstala; si el tipo de contrato del empleado es por obra o tiempo determinado (02, 03), la indemnización de la fr. I (la mitad del tiempo servido si fue menos de un año; 6 meses más 20 días por año siguiente). */
 	twenty_days_per_year?: boolean;
 	/** finiquito: los días de vacaciones del año de servicio en curso que ya tomó. Por omisión, los de sus recibos timbrados (GET /v1/employees/{id}/vacations). */
 	vacation_days_taken?: number;
@@ -28501,7 +28507,7 @@ export interface CreateSalesOrderParams {
 	issuer?: string;
 	/** Hacerlo de una cotización (quo_…): toma su cliente y sus conceptos, y la cotización queda aceptada. Sin customer ni items. */
 	quote?: string;
-	/** Un cliente de su catálogo (cus_…) o uno con sus datos fiscales (como en POST /v1/invoices: se agrega a sus clientes). */
+	/** Un cliente de su catálogo (cus_…) o uno con sus datos fiscales (como en POST /v1/invoices: se agrega a sus clientes). Obligatorio salvo con quote. */
 	customer?: string | {
 		/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
 		tax_id: string;
@@ -28523,7 +28529,7 @@ export interface CreateSalesOrderParams {
 		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
 	};
-	/** Los conceptos, como en POST /v1/invoices (hasta 200). */
+	/** Los conceptos, como en POST /v1/invoices (hasta 200). Obligatorios salvo con quote. */
 	items?: {
 		/** Un producto de su catálogo (prd_…): toma su clave, unidad, precio e impuestos. */
 		product?: string;
@@ -36347,7 +36353,7 @@ export class SatInvoicesResource {
 	/**
 	 * Quitar la marca de pagada
 	 *
-	 * Deshace mark_paid (o lo que marcó una regla de Pagos sin complemento): una PPD vuelve a Por pagar y una PUE pierde su origen del dinero. Una regla ya no la vuelve a marcar.
+	 * Deshace mark_paid (o lo que marcó una regla de Pagos de facturas recibidas): una PPD vuelve a Por pagar y una PUE pierde su origen del dinero. Una regla ya no la vuelve a marcar.
 	 *
 	 * POST /v1/sat_invoices/{id}/mark_unpaid
 	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/mark-sat-invoice-unpaid
