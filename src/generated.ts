@@ -13204,10 +13204,10 @@ export interface PayoutTransfer {
 	supplier_tax_id: string;
 	/** El nombre del proveedor, o null. */
 	supplier_name: string | null;
-	/** La cuenta del proveedor (pya_…) a la que va. */
-	payee_account: string;
-	/** La CLABE de 18 dígitos a la que va. */
-	clabe: string;
+	/** La cuenta del proveedor (pya_…) a la que va; null en awaiting_account. */
+	payee_account: string | null;
+	/** La CLABE de 18 dígitos a la que va; null en awaiting_account. */
+	clabe: string | null;
 	/** El banco de la CLABE, o null. */
 	bank: string | null;
 	/** Cuánto, en pesos. */
@@ -13218,8 +13218,8 @@ export interface PayoutTransfer {
 	concept: string;
 	/** La referencia numérica SPEI, o null. */
 	reference: string | null;
-	/** queued (por salir), sending, in_transit (en camino), unknown (por confirmar con el banco), succeeded (llegó), failed (no salió), returning (el banco la está devolviendo), returned (la devolvieron), not_sent o removed (se quitó del pago). */
-	status: "queued" | "sending" | "in_transit" | "unknown" | "succeeded" | "failed" | "returning" | "returned" | "not_sent" | "removed";
+	/** queued (por salir), sending, in_transit (en camino), unknown (por confirmar con el banco), succeeded (llegó), failed (no salió), returning (el banco la está devolviendo), returned (la devolvieron), not_sent, removed (se quitó del pago) o awaiting_account (en un borrador, el proveedor todavía no tiene cuenta lista: no se puede mandar a firmar). */
+	status: "queued" | "sending" | "in_transit" | "unknown" | "succeeded" | "failed" | "returning" | "returned" | "not_sent" | "removed" | "awaiting_account";
 	/** La clave de rastreo SPEI, o null antes de salir. */
 	tracking_key: string | null;
 	/** La liga al CEP de Banxico, o null mientras no llega. */
@@ -14040,6 +14040,8 @@ export interface IssuerBranding {
 	pdf_style: "clasico" | "moderno" | "compacto" | "minimalista" | null;
 	/** Color del PDF (#RRGGBB); null: el de Fiscalisto (#0B7C77). */
 	pdf_color: string | null;
+	/** Si el PDF de sus facturas de ingreso lleva «Cómo se paga» (PUE o PPD explicado al cliente) junto al total; true por omisión. */
+	pdf_payment_note: boolean;
 	/** Dirección pública del logo; null si no tiene. */
 	logo_url: string | null;
 }
@@ -17608,6 +17610,8 @@ export interface UpdateIssuerBrandingParams {
 	pdf_style?: "clasico" | "moderno" | "compacto" | "minimalista" | null;
 	/** Color del PDF, como #2563EB. null: el de Fiscalisto (#0B7C77). */
 	pdf_color?: string | null;
+	/** Si el PDF de sus facturas de ingreso lleva «Cómo se paga» junto al total: una frase que explica al cliente si se paga en una sola exhibición (PUE) o en parcialidades (PPD). Por omisión true. El método y la forma de pago se imprimen siempre. */
+	pdf_payment_note?: boolean;
 }
 
 /** Los parámetros de GET /v1/schedule_settings. */
