@@ -2128,9 +2128,9 @@ export interface Invoice {
 		tax_id: string | null;
 		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
 		legal_name: string | null;
-		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… */
+		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… Obligatorio salvo con XEXX010101000, que lleva 616 si lo omite. */
 		tax_system?: string;
-		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. */
+		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. Obligatorio salvo con XEXX010101000, que lleva el del lugar de expedición si lo omite. */
 		zip?: string;
 		/** Si es extranjero: su país de residencia (ResidenciaFiscal, c_Pais) y su número de registro tributario (NumRegIdTrib), con el RFC genérico XEXX010101000. */
 		foreign?: Record<string, unknown>;
@@ -3064,7 +3064,7 @@ export interface ExternalPayrollReceiptPreview {
 		tax_id: string;
 		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
 		legal_name: string;
-		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. */
+		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. Obligatorio salvo con XEXX010101000, que lleva el del lugar de expedición si lo omite. */
 		zip: string;
 	};
 	/** El recibo de nómina 1.2: empleado, periodo, percepciones, deducciones y otros pagos. */
@@ -3112,9 +3112,9 @@ export interface InvoicePreview {
 		tax_id: string | null;
 		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
 		legal_name: string | null;
-		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… */
+		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… Obligatorio salvo con XEXX010101000, que lleva 616 si lo omite. */
 		tax_system?: string;
-		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. */
+		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. Obligatorio salvo con XEXX010101000, que lleva el del lugar de expedición si lo omite. */
 		zip?: string;
 		/** Si es extranjero: su país de residencia (ResidenciaFiscal, c_Pais) y su número de registro tributario (NumRegIdTrib), con el RFC genérico XEXX010101000. */
 		foreign?: Record<string, unknown>;
@@ -9258,6 +9258,10 @@ export interface Ticket {
 	url: string | null;
 	/** Lo que se cobró, impuestos incluidos y sin propina. */
 	total: number;
+	/** Moneda de la venta (c_Moneda, ISO 4217): MXN por omisión, o USD, EUR… */
+	currency: string;
+	/** Tipo de cambio registrado para monedas distintas a MXN, o null (en pesos, o cuando se toma el FIX del DOF al timbrar). */
+	exchange_rate: number | null;
 	/** La propina (no va en la factura). */
 	tip: number;
 	/** c_FormaPago de la venta. */
@@ -16223,18 +16227,18 @@ export interface InvoiceCreate {
 		tax_id: string;
 		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
 		legal_name: string;
-		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… */
-		tax_system: string;
-		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. */
-		zip: string;
+		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… Obligatorio salvo con XEXX010101000, que lleva 616 si lo omite. */
+		tax_system?: string;
+		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. Obligatorio salvo con XEXX010101000, que lleva el del lugar de expedición si lo omite. */
+		zip?: string;
 		/** Correo a donde se envía (varios separados por comas). Solo se usa si se pide enviarlo. */
 		email?: string | null;
 		/** Si es extranjero: su país de residencia (ResidenciaFiscal, c_Pais) y su número de registro tributario (NumRegIdTrib), con el RFC genérico XEXX010101000. */
 		foreign?: {
 			/** País de residencia fiscal, clave de 3 letras de c_Pais (USA, CAN…). */
 			country: string;
-			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). */
-			tax_id: string;
+			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). En facturas sin Comercio Exterior puede omitirse. */
+			tax_id?: string;
 		};
 		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
@@ -17688,6 +17692,8 @@ export interface ListInvoicesParams {
 	type?: "I" | "E" | "P" | "T" | "N";
 	/** RFC del cliente o su id (cus_…). */
 	customer?: string;
+	/** Método de pago (MetodoPago): PUE (en una sola exhibición) o PPD (en parcialidades o diferido). */
+	payment_method?: "PUE" | "PPD";
 	/** Facturas de ingreso por lo que deben: unpaid, partial, open (unpaid o partial) o paid. */
 	payment_status?: "unpaid" | "partial" | "open" | "paid";
 	/** Con fecha del CFDI desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
@@ -17762,18 +17768,18 @@ export interface UpdateInvoiceParams {
 		tax_id: string;
 		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
 		legal_name: string;
-		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… */
-		tax_system: string;
-		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. */
-		zip: string;
+		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… Obligatorio salvo con XEXX010101000, que lleva 616 si lo omite. */
+		tax_system?: string;
+		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. Obligatorio salvo con XEXX010101000, que lleva el del lugar de expedición si lo omite. */
+		zip?: string;
 		/** Correo a donde se envía (varios separados por comas). Solo se usa si se pide enviarlo. */
 		email?: string | null;
 		/** Si es extranjero: su país de residencia (ResidenciaFiscal, c_Pais) y su número de registro tributario (NumRegIdTrib), con el RFC genérico XEXX010101000. */
 		foreign?: {
 			/** País de residencia fiscal, clave de 3 letras de c_Pais (USA, CAN…). */
 			country: string;
-			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). */
-			tax_id: string;
+			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). En facturas sin Comercio Exterior puede omitirse. */
+			tax_id?: string;
 		};
 		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
@@ -19323,18 +19329,18 @@ export interface CreateAdvanceParams {
 		tax_id: string;
 		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
 		legal_name: string;
-		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… */
-		tax_system: string;
-		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. */
-		zip: string;
+		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… Obligatorio salvo con XEXX010101000, que lleva 616 si lo omite. */
+		tax_system?: string;
+		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. Obligatorio salvo con XEXX010101000, que lleva el del lugar de expedición si lo omite. */
+		zip?: string;
 		/** Correo a donde se envía (varios separados por comas). Solo se usa si se pide enviarlo. */
 		email?: string | null;
 		/** Si es extranjero: su país de residencia (ResidenciaFiscal, c_Pais) y su número de registro tributario (NumRegIdTrib), con el RFC genérico XEXX010101000. */
 		foreign?: {
 			/** País de residencia fiscal, clave de 3 letras de c_Pais (USA, CAN…). */
 			country: string;
-			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). */
-			tax_id: string;
+			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). En facturas sin Comercio Exterior puede omitirse. */
+			tax_id?: string;
 		};
 		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
@@ -26109,6 +26115,10 @@ export interface CreateTicketParams {
 	folio: string;
 	/** Lo que se cobró, impuestos incluidos y sin propina. Con `lines` puede omitirlo (es su suma); si lo manda, debe ser igual. */
 	total?: number;
+	/** Moneda de la venta (c_Moneda, ISO 4217, p. ej. MXN o USD). Por omisión MXN. */
+	currency?: string;
+	/** Tipo de cambio en pesos (hasta 6 decimales) cuando `currency` no es MXN. Si se omite, Fiscalisto toma el FIX del DOF al timbrar. */
+	exchange_rate?: number | null;
 	/** Propina: no va en la factura. El cliente puede escribir el total con ella o sin ella. */
 	tip?: number;
 	/** c_FormaPago de la venta: 01 efectivo, 04 tarjeta de crédito… */
@@ -26222,21 +26232,21 @@ export interface InvoiceTicketParams {
 	tax_id: string;
 	/** Su nombre o razón social, como en su constancia de situación fiscal. */
 	legal_name: string;
-	/** Su régimen fiscal (c_RegimenFiscal, ej. 612). */
-	tax_system: string;
-	/** Su código postal fiscal. Vacío para uno del extranjero (lleva el del emisor). */
-	zip: string;
+	/** Su régimen fiscal (c_RegimenFiscal, ej. 612). Con XEXX010101000 puede omitirse (616). */
+	tax_system?: string;
+	/** Su código postal fiscal. Vacío u omitido para uno del extranjero (lleva el del emisor). */
+	zip?: string;
 	/** Uno o más correos, separados por coma (hasta 5), a los que se manda la factura. En pruebas solo a las personas de su cuenta. */
 	email?: string;
-	/** Con XEXX010101000: de dónde es y su tax ID. */
+	/** Con XEXX010101000: de dónde es y, opcionalmente, su tax ID. */
 	foreign?: {
 		/** País de residencia fiscal (c_Pais, ej. USA). */
 		country: string;
-		/** Su número de registro tributario allá. */
-		tax_id: string;
+		/** Su número de registro tributario allá (opcional sin Comercio Exterior). */
+		tax_id?: string;
 	};
-	/** Uso del CFDI (c_UsoCFDI, ej. G03). */
-	cfdi_use: string;
+	/** Uso del CFDI (c_UsoCFDI, ej. G03). Con XEXX010101000 puede omitirse (S01). */
+	cfdi_use?: string;
 }
 
 export interface UpdateSelfInvoicingParams {
@@ -28156,18 +28166,18 @@ export interface CreateQuoteParams {
 		tax_id: string;
 		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
 		legal_name: string;
-		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… */
-		tax_system: string;
-		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. */
-		zip: string;
+		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… Obligatorio salvo con XEXX010101000, que lleva 616 si lo omite. */
+		tax_system?: string;
+		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. Obligatorio salvo con XEXX010101000, que lleva el del lugar de expedición si lo omite. */
+		zip?: string;
 		/** Correo a donde se envía (varios separados por comas). Solo se usa si se pide enviarlo. */
 		email?: string | null;
 		/** Si es extranjero: su país de residencia (ResidenciaFiscal, c_Pais) y su número de registro tributario (NumRegIdTrib), con el RFC genérico XEXX010101000. */
 		foreign?: {
 			/** País de residencia fiscal, clave de 3 letras de c_Pais (USA, CAN…). */
 			country: string;
-			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). */
-			tax_id: string;
+			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). En facturas sin Comercio Exterior puede omitirse. */
+			tax_id?: string;
 		};
 		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
@@ -28336,18 +28346,18 @@ export interface UpdateQuoteParams {
 		tax_id: string;
 		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
 		legal_name: string;
-		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… */
-		tax_system: string;
-		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. */
-		zip: string;
+		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… Obligatorio salvo con XEXX010101000, que lleva 616 si lo omite. */
+		tax_system?: string;
+		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. Obligatorio salvo con XEXX010101000, que lleva el del lugar de expedición si lo omite. */
+		zip?: string;
 		/** Correo a donde se envía (varios separados por comas). Solo se usa si se pide enviarlo. */
 		email?: string | null;
 		/** Si es extranjero: su país de residencia (ResidenciaFiscal, c_Pais) y su número de registro tributario (NumRegIdTrib), con el RFC genérico XEXX010101000. */
 		foreign?: {
 			/** País de residencia fiscal, clave de 3 letras de c_Pais (USA, CAN…). */
 			country: string;
-			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). */
-			tax_id: string;
+			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). En facturas sin Comercio Exterior puede omitirse. */
+			tax_id?: string;
 		};
 		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
@@ -28519,18 +28529,18 @@ export interface CreateSalesOrderParams {
 		tax_id: string;
 		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
 		legal_name: string;
-		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… */
-		tax_system: string;
-		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. */
-		zip: string;
+		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… Obligatorio salvo con XEXX010101000, que lleva 616 si lo omite. */
+		tax_system?: string;
+		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. Obligatorio salvo con XEXX010101000, que lleva el del lugar de expedición si lo omite. */
+		zip?: string;
 		/** Correo a donde se envía (varios separados por comas). Solo se usa si se pide enviarlo. */
 		email?: string | null;
 		/** Si es extranjero: su país de residencia (ResidenciaFiscal, c_Pais) y su número de registro tributario (NumRegIdTrib), con el RFC genérico XEXX010101000. */
 		foreign?: {
 			/** País de residencia fiscal, clave de 3 letras de c_Pais (USA, CAN…). */
 			country: string;
-			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). */
-			tax_id: string;
+			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). En facturas sin Comercio Exterior puede omitirse. */
+			tax_id?: string;
 		};
 		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
@@ -28708,18 +28718,18 @@ export interface UpdateSalesOrderParams {
 		tax_id: string;
 		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
 		legal_name: string;
-		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… */
-		tax_system: string;
-		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. */
-		zip: string;
+		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… Obligatorio salvo con XEXX010101000, que lleva 616 si lo omite. */
+		tax_system?: string;
+		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. Obligatorio salvo con XEXX010101000, que lleva el del lugar de expedición si lo omite. */
+		zip?: string;
 		/** Correo a donde se envía (varios separados por comas). Solo se usa si se pide enviarlo. */
 		email?: string | null;
 		/** Si es extranjero: su país de residencia (ResidenciaFiscal, c_Pais) y su número de registro tributario (NumRegIdTrib), con el RFC genérico XEXX010101000. */
 		foreign?: {
 			/** País de residencia fiscal, clave de 3 letras de c_Pais (USA, CAN…). */
 			country: string;
-			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). */
-			tax_id: string;
+			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). En facturas sin Comercio Exterior puede omitirse. */
+			tax_id?: string;
 		};
 		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
