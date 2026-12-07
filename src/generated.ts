@@ -8367,6 +8367,8 @@ export interface PortalSupplierRequirement {
 	submitted_at: string | null;
 	/** Cuándo se revisó. */
 	reviewed_at: string | null;
+	/** Lo que subió, tal como está ahora: mándelo como revision al aprobarlo o rechazarlo para que no se decida un archivo que cambió después de revisarlo. null si no ha subido nada. */
+	revision: string | null;
 }
 
 /** Una requisición: lo que un almacén le pide a Compras. */
@@ -10729,6 +10731,95 @@ export interface AnnualReturn {
 	};
 	/** El ISR del artículo 10 (dividendos que no salieron de la CUFIN, de este año y los dos anteriores) acreditado contra el ISR del ejercicio; ya restado en balance. */
 	dividend_tax_credited: number;
+	/** Los estímulos fiscales capturados con tax_incentives: deducciones adicionales (LISR art. 186, Plan México, LIF 2026 art. 20 apartado A fr. VIII), estímulos de la LIF acreditables contra el ISR del ejercicio y créditos del Título VII. */
+	tax_incentives: {
+		/** Deducciones adicionales aplicadas antes de la PTU. */
+		additional_deductions: {
+			/** Hasta cuánto se aplican: los ingresos acumulables menos las deducciones autorizadas (0 si no hay utilidad). */
+			cap: number;
+			/** Total en la moneda del comprobante (Total). */
+			total: number;
+			/** Lo restado de la utilidad antes de la PTU. */
+			applied: number;
+			/** Lo que no cupo; no pasa a otros ejercicios. */
+			not_applied: number;
+			/** Cada deducción adicional capturada. */
+			rows: {
+				/** El archivo .key en base64 (puede traer el prefijo data:). */
+				key: "disabled_workers" | "senior_workers" | "training" | "innovation" | "books";
+				/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
+				concept: string;
+				/** Base del impuesto retenido (BaseRet). */
+				base: number;
+				/** Tasa en por ciento (TasadeTraslado o TasadeRetencion). */
+				rate: number;
+				/** Importe. */
+				amount: number;
+				/** Lo aplicado de esta deducción adicional en el año. */
+				applied: number;
+				/** false si el estímulo no aplica en el ejercicio. */
+				in_force: boolean;
+				/** El fundamento legal de la deducción adicional. */
+				legal_basis: string;
+				/** El campo del formulario del SAT. */
+				sat_field: string;
+			}[];
+		};
+		/** Estímulos de la LIF (art. 20, apartado A) acreditados contra el ISR causado del ejercicio. */
+		lif_credits: {
+			/** Lo acreditado contra el ISR del ejercicio. */
+			applied: number;
+			/** Lo que no alcanzó y se pierde. */
+			lost: number;
+			/** Cada estímulo de la LIF capturado. */
+			rows: {
+				/** El archivo .key en base64 (puede traer el prefijo data:). */
+				key: "diesel_machinery" | "diesel_transport" | "tolls" | "fossil_fuels" | "mining_duty";
+				/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
+				concept: string;
+				/** Base del impuesto retenido (BaseRet). */
+				base: number;
+				/** Importe. */
+				amount: number;
+				/** Lo acreditado contra el ISR causado del año. */
+				applied: number;
+				/** Lo que no alcanzó contra el ISR causado y se pierde. */
+				lost: number;
+				/** El fundamento legal del estímulo. */
+				legal_basis: string;
+				/** El campo del formulario del SAT. */
+				sat_field: string;
+			}[];
+		};
+		/** Créditos fiscales del Título VII de la LISR acreditados contra el ISR del ejercicio. */
+		tax_credits: {
+			/** Lo acreditado contra el ISR del ejercicio. */
+			applied: number;
+			/** Cada crédito fiscal del Título VII capturado. */
+			rows: {
+				/** El artículo de la LISR: 189 (cine), 190 (teatro, artes, música, obras literarias), 202 (investigación y desarrollo de tecnología), 203 (deporte de alto rendimiento) o 204 (equipos de alimentación para vehículos eléctricos). */
+				article: "189" | "190" | "202" | "203" | "204";
+				/** Año (Ejercicio). */
+				year: number;
+				/** Importe. */
+				amount: number;
+				/** Lo acreditado de este crédito en el ejercicio. */
+				applied: number;
+				/** Lo que pasa al año siguiente. */
+				remaining: number;
+				/** El último ejercicio en que se puede aplicar. */
+				last_year: number;
+				/** true si ya pasaron los diez ejercicios siguientes al de su otorgamiento. */
+				expired: boolean;
+				/** El fundamento legal del crédito fiscal. */
+				legal_basis: string;
+				/** El campo del formulario del SAT. */
+				sat_field: string;
+			}[];
+		};
+		/** El requisito y el fundamento de cada estímulo capturado, y lo que no se aplicó. */
+		notices: string[];
+	};
 	/** La utilidad fiscal neta. */
 	net_tax_profit: {
 		/** Las partidas no deducibles que restan. */
@@ -10862,6 +10953,17 @@ export interface AnnualReturn {
 			/** AAAA-MM de su última actualización. */
 			updated_to: string;
 		}[];
+		/** Lo que queda de los créditos del Título VII. */
+		tax_credits: {
+			/** El artículo de la LISR: 189 (cine), 190 (teatro, artes, música, obras literarias), 202 (investigación y desarrollo de tecnología), 203 (deporte de alto rendimiento) o 204 (equipos de alimentación para vehículos eléctricos). */
+			article: "189" | "190" | "202" | "203" | "204";
+			/** El ejercicio en que se determinó el crédito. */
+			year: number;
+			/** Lo que queda por aplicar. */
+			amount: number;
+		}[];
+		/** El ISR causado del año, para el tope del 10% de los créditos de los artículos 189, 190 y 203 del año siguiente. */
+		prior_year_income_tax: number;
 	};
 	/** Lo capturado con POST /v1/accounting/annual_returns/{year}. */
 	captured: {
@@ -10898,6 +11000,53 @@ export interface AnnualReturn {
 		exception_78e: boolean;
 		/** Mes inicial (MesIni), 1 a 12. */
 		from_month: number;
+		/** Los estímulos fiscales capturados para el ejercicio. */
+		tax_incentives: {
+			/** Salarios base de retención (art. 96) pagados a trabajadores con discapacidad del 80% o más o invidentes (LISR art. 186). */
+			disabled_workers_wages: number;
+			/** Salarios base de retención (art. 96) pagados a trabajadores de 65 años o más (LISR art. 186, tercer párrafo). */
+			senior_workers_wages: number;
+			/** Gastos de capacitación capturados para el estímulo de Plan México. */
+			training: {
+				/** Lo gastado en el ejercicio. */
+				year_amount: number;
+				/** Lo gastado en cada uno de los tres ejercicios anteriores, del más antiguo al más reciente. */
+				prior_years: unknown[];
+			} | null;
+			/** Gastos de innovación capturados para el estímulo de Plan México. */
+			innovation: {
+				/** Lo gastado en el ejercicio. */
+				year_amount: number;
+				/** Lo gastado en cada uno de los tres ejercicios anteriores, del más antiguo al más reciente. */
+				prior_years: unknown[];
+			} | null;
+			/** Costo de libros, periódicos y revistas adquiridos en 2026 (LIF 2026 art. 20, apartado A, fr. VIII). */
+			books_cost: number;
+			/** Estímulos de la LIF capturados contra el ISR causado. */
+			lif: {
+				/** Estímulo capturado de diésel en maquinaria (LIF art. 20, apartado A, fr. I y II). */
+				diesel_machinery: number;
+				/** Estímulo capturado de diésel en transporte (LIF art. 20, apartado A, fr. IV). */
+				diesel_transport: number;
+				/** Peajes pagados sin IVA capturados (LIF art. 20, apartado A, fr. V). */
+				tolls: number;
+				/** Estímulo capturado de combustibles fósiles que no se queman (LIF art. 20, apartado A, fr. VI). */
+				fossil_fuels: number;
+				/** Derecho especial sobre minería pagado capturado (LIF art. 20, apartado A, fr. VII). */
+				mining_duty: number;
+			};
+			/** Créditos fiscales del Título VII de la LISR capturados. */
+			credits: {
+				/** El artículo de la LISR: 189 (cine), 190 (teatro, artes, música, obras literarias), 202 (investigación y desarrollo de tecnología), 203 (deporte de alto rendimiento) o 204 (equipos de alimentación para vehículos eléctricos). */
+				article: "189" | "190" | "202" | "203" | "204";
+				/** El ejercicio en que se determinó el crédito. */
+				year: number;
+				/** Lo que queda por aplicar. */
+				amount: number;
+			}[];
+			/** ISR causado del ejercicio inmediato anterior, tope del 10% para los créditos de los artículos 189, 190 y 203. */
+			prior_year_income_tax: number | null;
+		};
 	};
 }
 
@@ -10935,6 +11084,821 @@ export interface AnnualReturnCarryForward {
 	total_losses: number;
 	/** true si se pusieron en los pagos provisionales del año siguiente (no tenían pérdidas en Impuestos). */
 	provisional_payments_updated: boolean;
+}
+
+/** El borrador de la declaración anual de una persona física, con de dónde sale cada cifra. */
+export interface IndividualAnnualReturn {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "individual_annual_return";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor. */
+	issuer: string;
+	/** El ejercicio. */
+	year: number;
+	/** El régimen de ISR de sus pagos provisionales en Impuestos. */
+	regime: "business_activity" | "rental" | "resico" | null;
+	/** Los regímenes de su constancia de situación fiscal. */
+	tax_systems: string[];
+	/** true si está obligado a presentarla (artículo 98, fracción III, y 150). */
+	must_file: boolean;
+	/** Por qué está obligado. */
+	filing_reasons: string[];
+	/** true si la regla 3.17.11 de la RMF lo releva: un patrón, intereses de hasta 20,000 y sin ISR a cargo. */
+	relieved_from_filing: boolean;
+	/** Los capítulos de ingresos. */
+	chapters: {
+		/** El capítulo de la ley (título IV, capítulos I a IX). */
+		chapter: "salaries" | "business_activity" | "rental" | "platforms" | "interest" | "dividends" | "asset_sales" | "asset_acquisition" | "other_income";
+		/** El nombre del capítulo, en español. */
+		title: string;
+		/** Lo que acumula a la base. */
+		taxable_amount: number;
+		/** Sus renglones. */
+		lines: {
+			/** La clave estable del renglón. */
+			key: string;
+			/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
+			concept: string;
+			/** Importe. */
+			amount: number;
+			/** El artículo de la ley o regla. */
+			legal_basis: string;
+			/** Dónde va en el formulario de la declaración anual del SAT. */
+			sat_field: string | null;
+		}[];
+		/** De dónde sale cada cifra. */
+		sources: {
+			/** Descripción. */
+			description: string;
+			/** Importe. */
+			amount: number;
+			/** La pantalla de la app que lo muestra (ruta relativa). */
+			app_path: string | null;
+		}[];
+	}[];
+	/** Todos los ingresos, exentos incluidos: la base del tope de 15% del artículo 151. */
+	total_income: number;
+	/** Los ingresos acumulables, después de restar las pérdidas por intereses y por enajenación y las deducciones de arrendamiento mayores a sus ingresos (artículo 195 del Reglamento). */
+	taxable_income: number;
+	/** La base gravable después de deducciones personales. */
+	tax_base: number;
+	/** Las deducciones personales del artículo 151. */
+	personal_deductions: {
+		/** Lo menor de 5 UMA anuales o 15% del total de ingresos. */
+		cap: number;
+		/** Las deducciones sujetas al tope general. */
+		subject_to_cap: number;
+		/** Lo que sí se deduce de ellas. */
+		within_cap: number;
+		/** Lo que pasó del tope y no se deduce. */
+		over_cap: number;
+		/** Retiro, colegiaturas, incapacidad y artículo 185: con sus propios topes. */
+		outside_cap: number;
+		/** Total en la moneda del comprobante (Total). */
+		total: number;
+		/** De dónde sale cada cifra. */
+		sources: {
+			/** Descripción. */
+			description: string;
+			/** Importe. */
+			amount: number;
+			/** La pantalla de la app que lo muestra (ruta relativa). */
+			app_path: string | null;
+		}[];
+	};
+	/** La tarifa del artículo 152 sobre la base. */
+	tariff_tax: number;
+	/** ISR de la parte no acumulable de una venta (art. 120). */
+	non_cumulative_tax: number;
+	/** ISR de la separación no acumulable (art. 95). */
+	separation_tax: number;
+	/** ISR del retiro anticipado de un PPR (art. 142). */
+	retirement_withdrawal_tax: number;
+	/** El crédito de la región fronteriza. */
+	border_credit: number;
+	/** El ISR del ejercicio. */
+	tax: number;
+	/** Lo que se acredita contra el ISR del ejercicio. */
+	credits: {
+		/** El ISR que pagó la sociedad por los dividendos (artículo 140). */
+		dividend_tax: number;
+		/** El ISR del extranjero que se acredita en el año, hasta su límite (artículo 5). */
+		foreign_tax: number;
+		/** El subsidio para el empleo causado que se acredita, hasta el ISR del ejercicio; no se devuelve. */
+		employment_subsidy: number;
+		/** Los pagos provisionales del año. */
+		provisional_payments: number;
+		/** Las retenciones del año. */
+		withholdings: number;
+	};
+	/** El ISR a cargo del artículo 152. El ISR definitivo de stock_exchange.tax y transport_facility.balance_due se paga aparte en la misma declaración. */
+	balance_due: number;
+	/** A favor: solo hasta el ISR pagado o retenido (artículo 152). */
+	balance_in_favor: number;
+	/** Las parcialidades de la regla 3.17.3 de la RMF, si las pidió. */
+	installments: {
+		/** De 1 a 6 parcialidades. */
+		count: number;
+		/** La primera, que se paga con la declaración. */
+		first: number;
+		/** Cada una de las siguientes, antes de actualización y recargos. */
+		each_following: number;
+		/** El factor de la regla 3.17.3. */
+		factor: number;
+	} | null;
+	/** Acciones vendidas en bolsa o mercado reconocido (art. 129), si las capturó o hay constancia. */
+	stock_exchange: {
+		/** La ganancia neta del año en bolsa. */
+		gain: number;
+		/** La pérdida neta del año en bolsa. */
+		loss_of_year: number;
+		/** Las pérdidas de los diez años anteriores que se restaron. */
+		prior_losses_applied: number;
+		/** La ganancia sobre la que se paga. */
+		base: number;
+		/** El ISR del 10%, definitivo; se paga junto con la anual, aparte de balance_due. */
+		tax: number;
+		/** La pérdida que queda para los siguientes años. */
+		losses_to_carry: number;
+		/** De dónde sale cada cifra. */
+		sources: {
+			/** Descripción. */
+			description: string;
+			/** Importe. */
+			amount: number;
+			/** La pantalla de la app que lo muestra (ruta relativa). */
+			app_path: string | null;
+		}[];
+	} | null;
+	/** Facilidad administrativa de autotransporte terrestre (RFA 2026 reglas 2.2, 3.3 y 4.2): deducción de hasta 8% sin comprobante e ISR definitivo del 16%. */
+	transport_facility: {
+		/** Gastos sin comprobante registrados (sin combustibles). */
+		expenses: number;
+		/** Tope legal: el menor entre 8% de los ingresos propios y $1,000,000. */
+		cap: number;
+		/** Monto deducido en actividad empresarial (topado a ingresos menos deducciones autorizadas). */
+		deducted: number;
+		/** ISR anual definitivo del 16% sobre lo deducido; no es acreditable ni deducible (RFA 2026 reglas 2.2, 3.3 y 4.2, fr. III). */
+		tax: number;
+		/** Pagos provisionales del 16% hechos por este mismo concepto (fr. IV). */
+		provisional_payments: number;
+		/** Diferencia a cargo del ISR del 16%: se paga con la anual, aparte de balance_due. */
+		balance_due: number;
+		/** Diferencia a favor del ISR del 16%. */
+		balance_in_favor: number;
+	} | null;
+	/** El cálculo anual del artículo 113-F (annual_required dice si es obligatoria). */
+	resico: {
+		/** Los ingresos cobrados del año. */
+		income: number;
+		/** La tasa de la tabla del artículo 113-F. */
+		rate: number;
+		/** El ISR anual de RESICO. */
+		tax: number;
+		/** Los pagos mensuales. */
+		monthly_payments: number;
+		/** Total retenido (MontoTotRet). */
+		withheld: number;
+		/** El ISR a cargo. */
+		balance_due: number;
+		/** El ISR a favor. */
+		balance_in_favor: number;
+		/** true si pasó del límite del artículo 113-E: desde el mes siguiente tributa en otro régimen y balance_due y balance_in_favor son 0. */
+		over_cap: boolean;
+		/** true si la anual del artículo 113-F es obligatoria: en 2022 y 2023, y después de 2026 si la RMF no repite la regla 3.13.7. */
+		annual_required: boolean;
+		/** Mes (2 a 12) a partir del cual dejó RESICO durante el año, o null si siguió en RESICO (artículo 113-E, tercer párrafo; artículo 113-I). */
+		exit_month: number | null;
+		/** Al salir de RESICO: true si los pagos de los meses en RESICO quedan definitivos (regla 3.13.5, fr. I; ley desde 2027); false si se recalcula el año completo acreditando lo pagado (fr. II). */
+		prior_months_final: boolean;
+		/** De dónde sale cada cifra. */
+		sources: {
+			/** Descripción. */
+			description: string;
+			/** Importe. */
+			amount: number;
+			/** La pantalla de la app que lo muestra (ruta relativa). */
+			app_path: string | null;
+		}[];
+	} | null;
+	/** La determinación del impuesto, como el formulario del SAT. */
+	summary: {
+		/** La clave estable del renglón. */
+		key: string;
+		/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
+		concept: string;
+		/** Importe. */
+		amount: number;
+		/** El artículo de la ley o regla. */
+		legal_basis: string;
+		/** Dónde va en el formulario de la declaración anual del SAT. */
+		sat_field: string | null;
+	}[];
+	/** Avisos que no impidieron timbrar (por ejemplo, el XML se guardará después). */
+	warnings: {
+		/** Nivel educativo (nivelEducativo). */
+		level: "error" | "warning" | "info";
+		/** Qué pasó y cómo corregirlo, para una persona. */
+		message: string;
+	}[];
+	/** Contra la precarga del SAT. */
+	sat_prefill: {
+		/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
+		concept: string;
+		/** La cifra de Fiscalisto. */
+		fiscalisto: number;
+		/** La cifra de la precarga del SAT. */
+		sat: number;
+		/** Fiscalisto menos el SAT. */
+		difference: number;
+	}[];
+	computed: IndividualAnnualReturnCapture;
+	captured: IndividualAnnualReturnCapture;
+}
+
+/** El borrador de la declaración anual de una persona moral del RESICO (artículos 206 a 215 de la Ley del ISR). */
+export interface ResicoAnnualReturn {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "resico_annual_return";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor. */
+	issuer: string;
+	/** El ejercicio. */
+	year: number;
+	/** Hasta qué mes van las cifras: 12 en un año cerrado; en el año en curso, el mes actual o el de through_month. */
+	through_month: number;
+	/** true si el ejercicio no está completo (through_month menor a 12): es una estimación de enero a ese mes, no la anual. */
+	estimated: boolean;
+	/** Los ingresos cobrados en el año, sin IVA (artículo 207). */
+	income: number;
+	/** Las deducciones autorizadas pagadas en el año, las inversiones con los porcientos del artículo 209 (artículos 208 a 210). */
+	deductions: number;
+	/** La PTU pagada en el año (artículos 9 y 211). */
+	profit_sharing_paid: number;
+	/** La utilidad fiscal: ingresos menos deducciones menos la PTU pagada, no menos de cero (artículo 212). */
+	tax_profit: number;
+	/** La pérdida fiscal del año: solo cuando las deducciones pasan los ingresos, más la PTU pagada (artículo 212). Se resta, actualizada, de la utilidad de los diez años siguientes (artículo 57). */
+	loss: number;
+	/** Las pérdidas de años anteriores aplicadas, las capturadas en Impuestos › ISR (artículos 57 y 212). */
+	prior_losses_applied: number;
+	/** El resultado fiscal: utilidad fiscal menos pérdidas aplicadas. */
+	tax_result: number;
+	/** El ISR del ejercicio: 30% del resultado fiscal (artículos 9 y 212). */
+	income_tax: number;
+	/** Los pagos provisionales del año efectivamente pagados (artículo 212, fracción I). */
+	provisional_payments: number;
+	/** El ISR que le retuvieron por intereses (artículos 54 y 211). */
+	withholdings: number;
+	/** El ISR del ejercicio menos pagos provisionales y retenciones: positivo a cargo, negativo a favor. */
+	balance: number;
+	/** La renta gravable para la PTU: ingresos menos deducciones, sin restar la PTU pagada ni las pérdidas, y menos la nómina exenta no deducible por la fracción XXX del artículo 28 (artículos 9 y 212). */
+	profit_sharing_base: number;
+	/** El cálculo renglón por renglón. */
+	lines: {
+		/** El archivo .key en base64 (puede traer el prefijo data:). */
+		key: "income" | "deductions" | "profit_sharing" | "tax_profit" | "prior_losses_applied" | "tax_result" | "income_tax" | "provisional_payments" | "withholdings";
+		/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
+		concept: string;
+		/** Lo que se resta va negativo. */
+		amount: number;
+		/** El artículo de la Ley del ISR. */
+		legal_basis: string;
+	}[];
+	/** Avisos: pérdidas que quedan, la pérdida del año, la base de la PTU. */
+	warnings: string[];
+}
+
+/** El papel de trabajo de la declaración anual de una persona moral con fines no lucrativos (régimen 603, LISR Título III, artículos 79 a 89). */
+export interface NonprofitAnnualReturn {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "nonprofit_annual_return";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor. */
+	issuer: string;
+	/** El ejercicio. */
+	year: number;
+	/** Último mes incluido en el cálculo (12 en ejercicios cerrados). */
+	through_month: number;
+	/** true cuando through_month es menor a 12 (ejercicio en curso). */
+	estimated: boolean;
+	/** true si es donataria autorizada (artículo 82: límite del 10% en actividades distintas y transparencia en mayo). */
+	authorized_donee: boolean;
+	/** true si Datos fiscales tiene el número de oficio de donataria autorizada (aunque falte su fecha). */
+	authorized_donee_in_profile: boolean;
+	/** Fracción del artículo 79 de la LISR (I a XXVI) o investment_fund para fondos de inversión, o null si aún no se confirma. */
+	art79_fraction: "I" | "II" | "III" | "IV" | "V" | "VI" | "VII" | "VIII" | "IX" | "X" | "XI" | "XII" | "XIII" | "XIV" | "XV" | "XVI" | "XVII" | "XVIII" | "XIX" | "XX" | "XXI" | "XXII" | "XXIII" | "XXIV" | "XXV" | "XXVI" | "investment_fund" | null;
+	/** Origen de ingresos y erogaciones: cfdi (flujo de efectivo de CFDI y nómina) o books (contabilidad). */
+	source: "cfdi" | "books";
+	/** true si está sujeta al remanente distribuible ficto del artículo 79, penúltimo párrafo. */
+	subject_to_deemed_surplus: boolean;
+	/** Plazos legales de presentación y pago (AAAA-MM-DD). */
+	deadlines: {
+		/** Plazo de la declaración anual informativa de ingresos y erogaciones (15 de febrero, artículo 86, fracción III y tercer párrafo; CFF artículo 12), o null si la fracción confirmada no está obligada y el remanente distribuible es 0. */
+		informative_return: string | null;
+		/** Plazo del entero definitivo del ISR del 35% por remanente distribuible ficto (último día de febrero, artículo 79, último párrafo; CFF artículo 12). */
+		deemed_surplus_tax: string;
+		/** Plazo de la declaración del ISR del Título II por actividades distintas sobre el límite (31 de marzo, artículos 9 y 80; CFF artículo 12). */
+		title_ii_tax: string;
+		/** Plazo de la declaración informativa de transparencia para donatarias autorizadas (mayo del año siguiente, artículo 82, fracción VI; la regla de la RMF de ese año, en la RMF 2026 la 3.10.1.12), o null si no es donataria. */
+		transparency_report: string | null;
+	};
+	/** Cifras detectadas en Fiscalisto antes de ajustes capturados. */
+	sources: {
+		/** Ingresos cobrados en CFDI emitidos (sin IVA ni IEPS). */
+		cfdi_income: number;
+		/** Recibos de donativo emitidos con complemento Donatarias cobrados en el periodo. */
+		cfdi_donations: number;
+		/** Erogaciones pagadas en CFDI recibidos (sin IVA). */
+		cfdi_expenses: number;
+		/** Nómina efectivamente pagada según recibos timbrados. */
+		payroll_paid: number;
+		/** Remuneraciones exentas en nómina (reglas 3.10.1.20 y 3.10.2.7 de la RMF 2026). */
+		exempt_payroll: number;
+		/** Erogaciones no deducibles conforme al Título IV detectadas en CFDI pagados, con su IVA (efectivo > $2,000, S01, 69-B, gastos personales, bares y restaurantes al 100%, automóviles y donativos otorgados; artículos 147 y 148, fracción VIII, segundo párrafo). No incluye los CFDI marcados como movimiento de fondos o divisas ni los marcados «Requiere revisión». */
+		cfdi_non_deductible_expenses: number;
+		/** IVA trasladado en las erogaciones no deducibles detectadas, incluido en cfdi_non_deductible_expenses (artículo 148, fracción VIII, segundo párrafo). No se resta de las deducciones autorizadas porque cfdi_expenses es sin IVA. */
+		cfdi_non_deductible_vat: number;
+		/** CFDI pagados marcados «Requiere revisión» (sin IVA): quedan fuera del remanente ficto y de las deducciones autorizadas hasta que se clasifiquen. */
+		cfdi_pending_review: number;
+		/** Número de CFDI pagados marcados «Requiere revisión». */
+		cfdi_pending_review_count: number;
+		/** IVA trasladado en CFDI pagados (referencia para el artículo 148, fracción VIII). */
+		cfdi_vat_paid: number;
+		/** true si la organización tiene resultados en contabilidad. */
+		has_books: boolean;
+		/** Ingresos contables en balanza (cuentas 4, 702 y 704). */
+		book_income: number;
+		/** Erogaciones contables en balanza (cuentas 5, 6, 701 y 703). */
+		book_expenses: number;
+		/** Gastos no deducibles registrados en cuentas 601.83 y 612 de la balanza. */
+		book_non_deductible_expenses: number;
+	};
+	/** Declaración anual informativa de ingresos y erogaciones y remanente distribuible ordinario (artículos 80 y 86). */
+	informative: {
+		/** true si la organización debe presentar la declaración del 15 de febrero (fracciones V a XIX y XXV del artículo 79, donatarias autorizadas, fondos de inversión o cuando determine remanente distribuible; artículo 86, segundo y tercer párrafos). */
+		required: boolean;
+		/** true cuando no es donataria autorizada y aún no se captura la fracción del artículo 79. */
+		to_confirm: boolean;
+		/** Ingresos obtenidos totales del ejercicio. */
+		total_income: number;
+		/** Erogaciones efectuadas totales del ejercicio. */
+		total_expenses: number;
+		/** Diferencia entre ingresos obtenidos y erogaciones efectuadas. */
+		difference: number;
+		/** Ingresos exentos del artículo 93 o con impuesto definitivo (artículo 80, primer párrafo). */
+		exempt_income_art93: number;
+		/** Deducciones autorizadas (erogaciones menos no deducibles). */
+		authorized_deductions: number;
+		/** Remanente distribuible ordinario del ejercicio (artículo 80, primer párrafo). */
+		distributable_surplus: number;
+		/** Remanente distribuible entregado en efectivo o en bienes a integrantes (artículo 80, tercer párrafo). */
+		distributed_surplus: number;
+		/** Renglones de la declaración anual informativa y remanente ordinario. */
+		lines: {
+			/** El archivo .key en base64 (puede traer el prefijo data:). */
+			key: "total_income" | "total_expenses" | "difference" | "exempt_income_art93" | "authorized_deductions" | "distributable_surplus" | "omitted_income" | "unmade_purchases" | "non_deductible_expenses" | "member_loans" | "deemed_surplus" | "deemed_surplus_tax";
+			/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
+			concept: string;
+			/** Lo que se resta va negativo. */
+			amount: number;
+			/** El artículo de la Ley del ISR. */
+			legal_basis: string;
+		}[];
+	};
+	/** Remanente distribuible ficto e ISR definitivo del 35% (artículo 79, penúltimo y último párrafos). */
+	deemed_surplus: {
+		/** true si aplica el remanente distribuible ficto (artículo 79, penúltimo párrafo). */
+		applies: boolean;
+		/** true cuando no es donataria autorizada y aún no se confirma la fracción del artículo 79 ni subject_to_deemed_surplus. */
+		estimated: boolean;
+		/** Omisiones de ingresos. */
+		omitted_income: number;
+		/** Compras no realizadas e indebidamente registradas. */
+		unmade_purchases: number;
+		/** Erogaciones no deducibles conforme al Título IV usadas en el cálculo. */
+		non_deductible_expenses: number;
+		/** Origen de non_deductible_expenses: cfdi, books o captured. */
+		non_deductible_expenses_source: "cfdi" | "books" | "captured";
+		/** Préstamos a socios, integrantes o familiares en línea recta. */
+		member_loans: number;
+		/** Total de remanente distribuible ficto. */
+		total: number;
+		/** Tasa máxima de la tarifa del artículo 152 (0.35). */
+		rate: number;
+		/** ISR definitivo a cargo de la persona moral sobre el remanente ficto (35%). */
+		income_tax: number;
+		/** Fecha límite de pago (AAAA-MM-DD, último día de febrero). */
+		due_on: string;
+		/** Desglose renglón por renglón del remanente distribuible ficto. */
+		lines: {
+			/** El archivo .key en base64 (puede traer el prefijo data:). */
+			key: "total_income" | "total_expenses" | "difference" | "exempt_income_art93" | "authorized_deductions" | "distributable_surplus" | "omitted_income" | "unmade_purchases" | "non_deductible_expenses" | "member_loans" | "deemed_surplus" | "deemed_surplus_tax";
+			/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
+			concept: string;
+			/** Lo que se resta va negativo. */
+			amount: number;
+			/** El artículo de la Ley del ISR. */
+			legal_basis: string;
+		}[];
+	};
+	/** Actividades distintas al objeto autorizado o con terceros e ISR del Título II (artículo 80, sexto a octavo párrafos). */
+	unrelated_activities: {
+		/** Límite legal: 0.10 para donatarias autorizadas, 0.05 para las demás. */
+		limit_rate: number;
+		/** Importe del límite sobre los ingresos totales. */
+		limit_amount: number;
+		/** Ingresos capturados por actividades distintas o con terceros. */
+		income: number;
+		/** Proporción sobre ingresos totales (0 a 1), o null si ingresos son 0. */
+		share: number | null;
+		/** true cuando los ingresos no relacionados exceden el límite. */
+		exceeds_limit: boolean;
+		/** Excedente sobre el límite del 10% o 5%. */
+		excess: number;
+		/** Ingresos gravables del Título II: solo el excedente en donatarias (artículo 80, séptimo párrafo) o el total no relacionado en las demás (sexto párrafo). */
+		taxable_income_base: number;
+		/** Deducciones estrictamente indispensables atribuibles a toda la actividad distinta (RLISR artículo 137). */
+		deductions: number;
+		/** Deducciones aplicadas al cálculo del ISR del Título II: en donatarias, prorrateadas a la proporción del excedente sobre el 10%; en las demás, el total cuando exceden el 5% (artículo 80, sexto y séptimo párrafos; RLISR artículo 137). */
+		applicable_deductions: number;
+		/** Utilidad fiscal gravable conforme al Título II. */
+		tax_profit: number;
+		/** Tasa del ISR del Título II (0.30, artículo 9). */
+		rate: number;
+		/** ISR causado del Título II (30%). */
+		income_tax: number;
+		/** Pagos provisionales o retenciones acreditables contra este ISR. */
+		provisional_payments: number;
+		/** ISR neto del Título II: positivo a cargo, negativo a favor. */
+		balance: number;
+		/** Fecha límite de la declaración del Título II (31 de marzo). */
+		due_on: string;
+		/** true en donatarias cuando los ingresos por actividades distintas superan el 50% del total (pérdida de autorización, artículo 80 último párrafo y 82-Quáter). */
+		revocation_risk: boolean;
+		/** 0.50 para donatarias autorizadas, null para las demás. */
+		revocation_limit_rate: number | null;
+		/** 50% de ingresos totales para donatarias autorizadas, o null. */
+		revocation_limit_amount: number | null;
+	};
+	/** Retenciones a terceros detectadas en el periodo (artículo 86, fracción V). */
+	third_party_withholdings: {
+		/** ISR retenido en nómina (artículo 86, fracción V y 99). */
+		payroll_isr: number;
+		/** ISR retenido en CFDI recibidos por pagos a terceros. */
+		cfdi_isr: number;
+		/** IVA retenido en CFDI recibidos (LIVA artículo 1-A). */
+		cfdi_vat: number;
+	};
+	/** Total de ISR a cargo de la persona moral (remanente ficto más ISR neto del Título II). */
+	total_income_tax_due: number;
+	/** Datos capturados por el usuario para este ejercicio. */
+	captured: {
+		/** true si es donataria autorizada (artículo 82: límite del 10% en actividades distintas y declaración de transparencia en mayo). Sin este campo se toma de Datos fiscales. */
+		authorized_donee?: boolean;
+		/** Fracción del artículo 79 de la LISR (I a XXVI) o investment_fund para fondos de inversión. Define si está sujeta al remanente ficto (artículo 79, penúltimo párrafo), si debe la informativa del 15 de febrero (artículo 86, tercer párrafo) y si aplica la regla 3.10.2.7 de la RMF 2026. */
+		art79_fraction?: "I" | "II" | "III" | "IV" | "V" | "VI" | "VII" | "VIII" | "IX" | "X" | "XI" | "XII" | "XIII" | "XIV" | "XV" | "XVI" | "XVII" | "XVIII" | "XIX" | "XX" | "XXI" | "XXII" | "XXIII" | "XXIV" | "XXV" | "XXVI" | "investment_fund";
+		/** true para tomar ingresos y erogaciones de la contabilidad (balanza) en lugar del flujo de efectivo de CFDI y nómina (artículo 80, segundo párrafo). */
+		use_books?: boolean;
+		/** false si la organización no está comprendida en el artículo 79, penúltimo párrafo (por ejemplo sindicatos, cámaras o colegios, fracciones I a IV). Las donatarias autorizadas siempre lo están. */
+		subject_to_deemed_surplus?: boolean;
+		/** Ingresos obtenidos en el ejercicio sin CFDI (cuotas, apoyos, intereses). */
+		other_income?: number;
+		/** Erogaciones efectuadas en el ejercicio sin CFDI o no reflejadas en nómina. */
+		other_expenses?: number;
+		/** Ingresos exentos del artículo 93 o con impuesto definitivo excluidos del remanente distribuible (artículo 80, primer párrafo). */
+		exempt_income_art93?: number;
+		/** Remanente distribuible entregado en efectivo o en bienes a los integrantes (artículo 80, tercer párrafo; prohibido para donatarias, artículo 82, fracción IV). */
+		distributed_surplus?: number;
+		/** Omisiones de ingresos para el remanente distribuible ficto (artículo 79, penúltimo párrafo). */
+		omitted_income?: number;
+		/** Compras no realizadas e indebidamente registradas (artículo 79, penúltimo párrafo). */
+		unmade_purchases?: number;
+		/** Erogaciones no deducibles conforme al Título IV (artículo 79, penúltimo párrafo). Sin este campo se usan las detectadas en los CFDI pagados. */
+		non_deductible_expenses?: number;
+		/** Préstamos a socios o integrantes, cónyuges, ascendientes o descendientes en línea recta (artículo 79, penúltimo párrafo, salvo SOCAP fracción XIII). */
+		member_loans?: number;
+		/** Ingresos por actividades distintas al objeto autorizado (donatarias, límite 10%) o ventas/servicios a terceros (demás no lucrativas, límite 5%; artículo 80, sexto y séptimo párrafos). */
+		unrelated_income?: number;
+		/** Deducciones estrictamente indispensables atribuibles a esas actividades conforme al Título II y artículo 137 del Reglamento de la LISR. */
+		unrelated_deductions?: number;
+		/** Pagos provisionales o retenciones acreditables contra el ISR del Título II del artículo 80. */
+		title_ii_provisional_payments?: number;
+	};
+	/** Avisos fiscales: plazos, remanente ficto, límite del 10%/5%/50%, retenciones, PTU y transparencia. */
+	warnings: string[];
+}
+
+/** Las cifras de la declaración anual de una persona física, por capítulo: lo que calculó Fiscalisto o lo capturado con POST. */
+export interface IndividualAnnualReturnCapture {
+	/** Sueldos y salarios (capítulo I). */
+	salaries?: {
+		/** Ingresos gravados. */
+		taxable?: number;
+		/** Ingresos exentos. */
+		exempt?: number;
+		/** ISR retenido. */
+		withheld?: number;
+		/** Número de patrones. */
+		employers?: number;
+		/** Dos o más patrones a la vez. */
+		simultaneous_employers?: boolean;
+		/** Dejó de trabajar antes del 31 de diciembre. */
+		stopped_working?: boolean;
+		/** Recibió indemnización o pago por separación. */
+		severance?: boolean;
+		/** Del pago por separación o retiro gravado, lo que pasa del último sueldo mensual ordinario: no se acumula y paga a la tasa del año (artículo 95). */
+		severance_non_accumulable?: number;
+		/** Subsidio para el empleo causado que dicen sus recibos de nómina: no es ingreso y se acredita contra el ISR del ejercicio sin pasar de él (decreto del subsidio para el empleo, artículo Tercero). */
+		employment_subsidy?: number;
+		/** Le pagó alguien que no retiene. */
+		unwithheld_income?: boolean;
+		/** Le avisó a su patrón que presentaría su anual. */
+		told_employer?: boolean;
+	};
+	/** Actividad empresarial y profesional (capítulo II, sección I). */
+	business_activity?: {
+		/** Ingresos cobrados. */
+		income?: number;
+		/** Deducciones pagadas e inversiones. */
+		deductions?: number;
+		/** PTU pagada en el año. */
+		profit_sharing_paid?: number;
+		/** Pérdidas de ejercicios anteriores por amortizar. */
+		prior_losses?: number;
+		/** Pagos provisionales hechos. */
+		provisional_payments?: number;
+		/** ISR que le retuvieron. */
+		withheld?: number;
+		/** Parte no deducible de las prestaciones exentas (artículo 28, fracción XXX). */
+		nondeductible_exempt_benefits?: number;
+		/** Porcentaje de los ingresos en la región fronteriza. */
+		border_region_percent?: number;
+		/** Región fronteriza norte o sur; sin ella se toma del código postal fiscal. */
+		border_region?: "norte" | "sur";
+		/** Gastos sin documentación con requisitos fiscales (excluyendo combustibles) para dedicados exclusivamente al autotransporte terrestre: deducible hasta 8% de los ingresos propios, tope $1,000,000 y sin generar pérdida (RFA 2026 reglas 2.2, 3.3 y 4.2). */
+		transport_unreceipted_expenses?: number;
+		/** Pagos provisionales efectuados a la tasa del 16% por la facilidad de autotransporte (RFA 2026 reglas 2.2, 3.3 y 4.2, fr. IV). */
+		transport_provisional_16?: number;
+	};
+	/** Arrendamiento (capítulo III). */
+	rental?: {
+		/** Rentas cobradas. */
+		income?: number;
+		/** flat_35 (35% de los ingresos) o actual (gastos con CFDI); la anual puede cambiarla (RLISR artículo 196). */
+		deduction_method?: "flat_35" | "actual";
+		/** Gastos con CFDI pagados. */
+		actual_expenses?: number;
+		/** Impuesto predial pagado. */
+		property_tax?: number;
+		/** Pagos provisionales hechos. */
+		provisional_payments?: number;
+		/** ISR que le retuvieron. */
+		withheld?: number;
+		/** Desglose por inmueble (artículos 114 a 116; Reglamento artículos 196 y 199). Si se envía, reemplaza los totales del capítulo. */
+		properties?: {
+			/** Nombre o dirección del inmueble. */
+			description: string;
+			/** Número de cuenta predial (artículo 199 del Reglamento). */
+			property_tax_account?: string;
+			/** Rentas cobradas del inmueble completo en el año: con co_ownership_percent se aplica su porcentaje. */
+			income: number;
+			/** Si se omite usa la opción del capítulo; mezclar flat_35 y actual entre inmuebles genera error (artículo 196 del Reglamento). */
+			deduction_method?: "flat_35" | "actual";
+			/** Gastos reales con CFDI del inmueble completo (artículo 115, fr. I a VI, sin predial), o renta pagada al arrendador si es subarrendamiento; con co_ownership_percent se aplica su porcentaje. */
+			actual_expenses?: number;
+			/** Impuesto predial pagado del inmueble completo (no aplica en subarrendamiento); con co_ownership_percent se aplica su porcentaje. */
+			property_tax?: number;
+			/** Subarrendamiento: solo se deduce la renta que paga al arrendador (artículo 115, tercer párrafo). */
+			sublease?: boolean;
+			/** Porcentaje de copropiedad que le corresponde (0 a 100; por omisión 100). */
+			co_ownership_percent?: number;
+			/** Sus propios pagos provisionales por este inmueble (artículo 116): no se les aplica co_ownership_percent. */
+			provisional_payments?: number;
+			/** ISR retenido (10%) por personas morales sobre las rentas del inmueble completo, como lo muestra el CFDI del representante común (artículo 92); con co_ownership_percent se aplica su porcentaje. */
+			withheld?: number;
+		}[];
+		/** Arrendamiento a través de fideicomiso y FIBRAs (artículos 117, 187 y 188; constancia clave 17). */
+		trust?: {
+			/** Rendimientos de arrendamiento en fideicomiso de la constancia fiduciaria (artículo 117). */
+			income?: number;
+			/** Deducciones correspondientes que reporta la constancia fiduciaria (se usan con deducción real). */
+			deductions?: number;
+			/** Pagos provisionales cuatrimestrales del 10% efectuados por la fiduciaria en mayo, septiembre y enero (artículo 117, segundo párrafo). */
+			provisional_payments?: number;
+			/** ISR retenido por la fiduciaria (incluido el 30% de FIBRAs). */
+			withheld?: number;
+			/** Resultado fiscal distribuido por FIBRAs (artículos 187 y 188; ya viene neto, sin deducción del 35%). */
+			fibra_distributions?: number;
+		};
+	};
+	/** Plataformas tecnológicas (capítulo II, sección III). */
+	platforms?: {
+		/** Ingresos sin IVA. */
+		income?: number;
+		/** ISR que retuvo la plataforma. */
+		withheld?: number;
+		/** Optó por pagos definitivos (artículo 113-B). */
+		final_withholding?: boolean;
+		/** Deducciones, si acumula los ingresos. */
+		deductions?: number;
+	};
+	/** Intereses (capítulo VI). */
+	interest?: {
+		/** Intereses nominales. */
+		nominal?: number;
+		/** Intereses reales. */
+		real?: number;
+		/** Intereses exentos por cuentas bancarias de ahorro/nómina o inversiones en SOFIPO/cooperativas con saldo promedio diario de hasta 5 UMA anuales (artículo 93, fracción XX; artículo 96 del Reglamento). */
+		exempt?: number;
+		/** Pérdida por intereses del año. */
+		loss?: number;
+		/** ISR retenido. */
+		withheld?: number;
+		/** Pérdidas por intereses de los 5 años anteriores. */
+		prior_losses?: number;
+	};
+	/** Dividendos (capítulo VIII). */
+	dividends?: {
+		/** Dividendos de sociedades residentes en México, antes del 10% adicional que le retuvieron (artículo 140, segundo párrafo). */
+		amount?: number;
+		/** ISR que pagó la sociedad, que se acumula y se acredita (artículo 140). */
+		corporate_tax_credit?: number;
+		/** Tiene la constancia y el CFDI de los dividendos; sin ellos no se acredita el ISR de la sociedad (artículo 140). Si no se envía, se toma como que no. */
+		has_certificate?: boolean;
+		/** Dividendos de sociedades del extranjero, antes del impuesto retenido allá (artículo 142, fracción V). El impuesto extranjero se acredita en foreign_income. */
+		foreign_dividends?: number;
+	};
+	/** Pérdidas por venta de inmuebles o acciones de los tres años anteriores por aplicar (art. 122). */
+	prior_asset_sale_losses?: {
+		/** Partes (pérdida ÷ años) aún no restadas, actualizadas salvo las de inmuebles. */
+		pending_parts?: number;
+		/** Crédito (resto × tasa de ese año) aún no acreditado. */
+		pending_credit?: number;
+		/** Pérdidas por venta desglosadas por año de origen (artículo 122): se aplican de la más antigua a la más reciente y vencen exactamente al tercer año. */
+		by_year?: {
+			/** Año calendario en que ocurrió la pérdida (vigente solo en los tres años siguientes, artículo 122). */
+			year: number;
+			/** real_estate (inmueble; no se actualiza) o shares (acciones; sí se actualiza, artículo 121 último párrafo). */
+			asset_type?: "real_estate" | "shares";
+			/** Partes (pérdida ÷ años) de ese año aún no restadas. */
+			pending_parts: number;
+			/** Crédito en pesos (resto × tasa de ese año) aún no acreditado. */
+			pending_credit: number;
+		}[];
+	};
+	/** Acciones vendidas en bolsa o mercado reconocido (art. 129): 10% definitivo que se declara con la anual. */
+	stock_exchange?: {
+		/** La ganancia del año que dicen las constancias del intermediario. */
+		gain?: number;
+		/** La pérdida del año que dicen esas constancias. */
+		loss?: number;
+		/** Pérdidas en bolsa de los diez años anteriores, actualizadas, que aún no ha restado: solo se restan de estas ganancias. */
+		prior_losses?: number;
+	};
+	/** Régimen simplificado de confianza (capítulo II, sección IV). */
+	resico?: {
+		/** Ingresos cobrados. */
+		income?: number;
+		/** Pagos mensuales. */
+		monthly_payments?: number;
+		/** ISR retenido. */
+		withheld?: number;
+		/** Actividades agrícolas, ganaderas, silvícolas o pesqueras. */
+		primary_sector?: boolean;
+		/** Mes (2 a 12) a partir del cual dejó RESICO y pasó a actividad empresarial o arrendamiento (artículo 113-E, tercer párrafo; artículo 113-I; regla 3.13.5 de la RMF). */
+		exit_month?: number;
+		/** Al salir de RESICO a mitad de año: true deja definitivos los pagos de los meses en RESICO y la anual cubre desde exit_month (regla 3.13.5, fr. I, solo si el ejercicio anterior tributó en RESICO); false recalcula todo el año desde enero acreditando lo pagado en RESICO (fr. II). Por omisión: hasta 2026, true solo si Impuestos › ISR del año anterior dice RESICO; desde 2027, true (artículo 113-E, tercer párrafo). */
+		prior_months_final?: boolean;
+	};
+	/** Deducciones personales (artículo 151). */
+	personal_deductions?: {
+		/** Honorarios médicos, dentales y hospitalarios. */
+		medical?: number;
+		/** Gastos por incapacidad o discapacidad: fuera del tope solo con disability_certified. */
+		disability_medical?: number;
+		/** Tiene el certificado público (50% o más) y cada CFDI relaciona el gasto (art. 151 fr. I). */
+		disability_certified?: boolean;
+		/** Lentes ópticos graduados. */
+		eyeglasses?: number;
+		/** Personas con lentes (2,500 por cada una). */
+		eyeglasses_people?: number;
+		/** Gastos funerales. */
+		funeral?: number;
+		/** Donativos. */
+		donations?: number;
+		/** De ellos, a gobierno. */
+		government_donations?: number;
+		/** Intereses reales del crédito hipotecario. */
+		mortgage_interest?: number;
+		/** Aportaciones complementarias de retiro. */
+		retirement_contributions?: number;
+		/** Primas de seguros de gastos médicos. */
+		health_insurance?: number;
+		/** Transporte escolar obligatorio. */
+		school_transport?: number;
+		/** Impuesto local sobre sueldos y salarios, si su tasa no pasa de 5% (artículo 151, fracción VIII). */
+		local_payroll_tax?: number;
+		/** Depósitos en cuentas personales de ahorro (artículo 185). */
+		savings_185?: number;
+		/** Colegiaturas por nivel escolar, con su tope por alumno. */
+		tuition?: {
+			/** Nivel educativo (nivelEducativo). */
+			level: "preschool" | "primary" | "secondary" | "technical" | "high_school";
+			/** Importe. */
+			amount: number;
+			/** Nombre del alumno. Si un alumno cursó dos niveles en el año, use el mismo nombre en ambos: aplica el tope mayor. */
+			student?: string;
+		}[];
+	};
+	/** Adquisición de bienes (capítulo V, artículos 130 a 132): donaciones no exentas, tesoros, prescripción, diferencia de avalúo mayor al 10% o mejoras a beneficio del propietario. */
+	asset_acquisition?: {
+		/** Ingreso gravado por adquisición de bienes (artículo 130). En donaciones, solo la parte no exenta del artículo 93 fracción XXIII: el excedente sobre 3 UMA anuales de las que no vienen del cónyuge ni de ascendientes o descendientes en línea recta, o las de descendientes cuyos bienes se vendieron o donaron a otro descendiente. */
+		income?: number;
+		/** Deducciones anuales del artículo 131 (contribuciones salvo ISR, gastos notariales, gastos de juicio, avalúo y comisiones). */
+		deductions?: number;
+		/** Pago provisional del 20% enterado directamente dentro de los 15 días (artículo 132, primer párrafo). */
+		provisional_payments?: number;
+		/** ISR del 20% retenido y enterado por notario o fedatario público (artículo 132, segundo párrafo). */
+		withheld?: number;
+		/** Tipo de adquisición conforme al artículo 130 (opcional, para avisos específicos). */
+		kind?: "donation" | "treasure" | "prescription" | "appraisal_difference" | "lease_improvements";
+	};
+	/** Demás ingresos (capítulo IX, artículos 141 a 146). */
+	other_income?: {
+		/** Ingresos. */
+		income?: number;
+		/** ISR retenido. */
+		withheld?: number;
+		/** Pagos provisionales. */
+		provisional_payments?: number;
+		/** Retiro de un plan personal de retiro antes de los 65 años o sin invalidez: aportaciones deducidas, actualizadas, más intereses reales, actualizados (artículo 142, fracción XVIII). */
+		retirement_plan_withdrawal?: number;
+		/** Años desde que abrió el plan hasta el retiro: el retiro se divide entre ellos (máximo cinco) y esa parte se acumula; con más de cinco, todo paga a la tasa promedio. */
+		retirement_plan_years?: number;
+		/** Con más de cinco años: la tasa promedio de los cinco ejercicios anteriores, en decimal (0.2135 = 21.35%). */
+		retirement_plan_average_rate?: number;
+		/** Retiros de cuentas personales especiales para el ahorro, seguros o fondos de inversión del artículo 185: se acumulan en el año (fracción II). */
+		savings_account_withdrawal?: number;
+		/** La tasa del año de los depósitos, en decimal: el ISR del retiro no puede ser mayor (artículo 185, fracción II). */
+		savings_account_deposit_rate?: number;
+		/** Ingresos netos (después de la retención a la tasa máxima del artículo 152) como condómino o fideicomisario de inmueble destinado a hospedaje administrado por un tercero, si opta por acumularlos: se multiplican por 1.4286 y se acredita esa tasa máxima sobre la base acumulada (artículo 142, fracción XIII; artículo 145, noveno y décimo párrafos). */
+		lodging_trust_net?: number;
+	};
+	/** Ventas de bienes: inmuebles, acciones fuera de bolsa (capítulo IV). */
+	asset_sales?: {
+		/** Descripción. */
+		description: string;
+		/** real_estate (inmueble), shares (acciones, partes sociales o certificados de aportación patrimonial) u other. Una pérdida solo se resta si es real_estate o shares (artículo 122); sin asset_type no se toma. */
+		asset_type?: "real_estate" | "shares" | "other";
+		/** El ingreso por la venta. */
+		sale_price: number;
+		/** Precio menos las deducciones del artículo 121 (costo actualizado, mejoras, gastos notariales, impuestos y derechos, avalúo y comisiones); negativo si fue pérdida (artículo 122, solo inmuebles o acciones). */
+		gain: number;
+		/** Años completos que tuvo el bien, para el artículo 120. */
+		years_held: number;
+		/** El pago provisional que hizo el notario (artículo 126), con el 5% que enteró a la entidad federativa (artículo 127): ese 5% se acredita contra él. */
+		provisional_payment: number;
+		/** Tasa promedio de los últimos cinco ejercicios, incluido el de la venta, en decimal (0.2135 = 21.35%) (artículo 120, fracción III, inciso b). */
+		average_rate?: number;
+		/** Enajenación en parcialidades (artículo 120, último párrafo; artículo 203 del Reglamento). El ISR de la parte no acumulable solo se difiere con term_months mayor a 18 y tax_interest_guaranteed. */
+		installment_sale?: boolean;
+		/** Monto efectivamente cobrado en este año de la venta a plazos (proporciona el ISR no acumulable a enterar en el año). */
+		collected_in_year?: number;
+		/** Año en que ocurrió la venta a plazos; si es anterior a este ejercicio, solo se entera la parte proporcional del ISR no acumulable diferido. */
+		sale_year?: number;
+		/** Para parcialidades cobradas de una venta de años anteriores: el ISR no acumulable total determinado en el año de la venta. */
+		total_non_accumulable_tax?: number;
+		/** Garantizó el interés fiscal y renovó la garantía anual conforme al artículo 203, fracción IV, del Reglamento. */
+		tax_interest_guaranteed?: boolean;
+		/** Plazo pactado para cobrar el precio, en meses. El ISR de la parte no acumulable solo se difiere a los años de cobro si el plazo es mayor a 18 meses y se garantizó el interés fiscal; si no, se paga completo en el año de la venta (artículo 120, último párrafo). */
+		term_months?: number;
+	}[];
+	/** Ingresos del extranjero por país: el ISR pagado allá se acredita hasta el impuesto mexicano sobre ese ingreso (artículo 5). */
+	foreign_income?: {
+		/** País o territorio. */
+		country: string;
+		/** Ingreso de fuente extranjera de ese país, con el impuesto extranjero incluido y sus deducciones restadas; súmelo también en su capítulo. */
+		income: number;
+		/** Impuesto sobre la renta pagado en ese país. */
+		tax: number;
+	}[];
+	/** Ingresos acumulables del año anterior, antes de deducciones personales, para el tope de donativos (7%; 4% a gobierno; artículo 151, fracción III). Sin él se toma el borrador del año anterior y, si no tiene ingresos, los donativos no se deducen. */
+	prior_year_taxable_income?: number;
+	/** Obsoleto: ISR pagado en el extranjero sin su ingreso; no se acredita. Use foreign_income. */
+	foreign_tax_paid?: number;
+	/** ISR extranjero de los diez años anteriores, dentro de su límite, aún sin acreditar, actualizado (art. 5). */
+	prior_foreign_tax_pending?: number;
+	/** Préstamos, donativos y premios recibidos en el año; si pasan de $600,000 se informan en la anual (artículo 90). */
+	loans_gifts_prizes?: number;
+	/** Otros ingresos exentos (cuentan en el tope de 15%). */
+	other_exempt_income?: number;
+	/** Ingresos con pago definitivo. */
+	other_final_tax_income?: number;
+	/** Pagar el ISR a cargo en parcialidades (regla 3.17.3 de la RMF), de 2 a 6. */
+	installments?: number;
 }
 
 /** Un catálogo por giro: las cuentas que usa un negocio de ese tipo además de las que la app ya lleva. */
@@ -13026,6 +13990,8 @@ export interface PortalSupplier {
 		expired: number;
 		/** Cuántos vencen en los próximos 7 días. */
 		expiring: number;
+		/** Lo que subió en su alta, tal como está ahora: mándelo como revision al aprobar su alta (POST /v1/portal_suppliers/{id}/decision) para no aprobar un documento que cambió después de revisarlo. null si no ha subido nada. */
+		revision: string | null;
 	};
 	/** La cuenta a la que se le paga, o null. Una nueva queda pending hasta que se aprueba en la app; mientras, se le paga a previous_clabe. */
 	bank_account: {
@@ -24363,7 +25329,7 @@ export interface CreatePurchaseOrderParams {
 	note?: string | null;
 	/** ISO 4217 (MXN, USD…). Por omisión, la del proveedor o MXN. */
 	currency?: string;
-	/** Pesos por unidad de la moneda. Por omisión, el del día. */
+	/** Pesos por unidad de la moneda. Por omisión, el del día. Sin el permiso inventario:costos no se toma: cuenta el que la orden ya tenía o el oficial del día. */
 	exchange_rate?: number | null;
 	/** Un descuento a toda la orden, en % (o discount_amount). */
 	discount_percent?: number | null;
@@ -24379,7 +25345,7 @@ export interface CreatePurchaseOrderParams {
 		product: string;
 		/** Cuánto, en la unidad del producto. */
 		quantity: number;
-		/** Precio por unidad antes de impuestos, en la moneda de la orden. */
+		/** Precio por unidad antes de impuestos, en la moneda de la orden. Sin el permiso inventario:costos (de la llave o de la persona) no se toma: cuenta el precio que la línea ya tenía, o el del catálogo del proveedor, y lo mismo con su IVA, IEPS y descuento. */
 		unit_price: number;
 		/** Tasa de IVA: 0.16, 0.08, 0 o exempt. Por omisión, la del producto. */
 		iva_rate?: "0" | "0.16" | "0.08" | "exempt";
@@ -24442,7 +25408,7 @@ export interface UpdatePurchaseOrderParams {
 	note?: string | null;
 	/** ISO 4217 (MXN, USD…). Por omisión, la del proveedor o MXN. */
 	currency?: string;
-	/** Pesos por unidad de la moneda. Por omisión, el del día. */
+	/** Pesos por unidad de la moneda. Por omisión, el del día. Sin el permiso inventario:costos no se toma: cuenta el que la orden ya tenía o el oficial del día. */
 	exchange_rate?: number | null;
 	/** Un descuento a toda la orden, en % (o discount_amount). */
 	discount_percent?: number | null;
@@ -24458,7 +25424,7 @@ export interface UpdatePurchaseOrderParams {
 		product: string;
 		/** Cuánto, en la unidad del producto. */
 		quantity: number;
-		/** Precio por unidad antes de impuestos, en la moneda de la orden. */
+		/** Precio por unidad antes de impuestos, en la moneda de la orden. Sin el permiso inventario:costos (de la llave o de la persona) no se toma: cuenta el precio que la línea ya tenía, o el del catálogo del proveedor, y lo mismo con su IVA, IEPS y descuento. */
 		unit_price: number;
 		/** Tasa de IVA: 0.16, 0.08, 0 o exempt. Por omisión, la del producto. */
 		iva_rate?: "0" | "0.16" | "0.08" | "exempt";
@@ -24575,7 +25541,7 @@ export interface CreateDirectPurchaseParams {
 		product: string;
 		/** Cuánto, en la unidad del producto. */
 		quantity: number;
-		/** Precio por unidad antes de impuestos, en la moneda de la orden. */
+		/** Precio por unidad antes de impuestos, en la moneda de la orden. Sin el permiso inventario:costos (de la llave o de la persona) no se toma: cuenta el precio que la línea ya tenía, o el del catálogo del proveedor, y lo mismo con su IVA, IEPS y descuento. */
 		unit_price: number;
 		/** Tasa de IVA: 0.16, 0.08, 0 o exempt. Por omisión, la del producto. */
 		iva_rate?: "0" | "0.16" | "0.08" | "exempt";
@@ -24993,11 +25959,15 @@ export interface UpdateSupplierPortalRequirementParams {
 export interface ApprovePortalSupplierRequirementParams {
 	/** El motivo: obligatorio al rechazar (el proveedor lo ve y le llega por correo). */
 	note?: string | null;
+	/** El revision de lo que revisó (de GET /v1/portal_suppliers/{id}/requirements): si el proveedor subió otro archivo después, no se decide y contesta 409 supplier_requirement_changed. Sin él, se decide lo que haya. */
+	revision?: string;
 }
 
 export interface RejectPortalSupplierRequirementParams {
 	/** El motivo: obligatorio al rechazar (el proveedor lo ve y le llega por correo). */
 	note?: string | null;
+	/** El revision de lo que revisó (de GET /v1/portal_suppliers/{id}/requirements): si el proveedor subió otro archivo después, no se decide y contesta 409 supplier_requirement_changed. Sin él, se decide lo que haya. */
+	revision?: string;
 }
 
 /** Los parámetros de GET /v1/payment_plan_templates. */
@@ -25899,6 +26869,8 @@ export interface DecidePortalSupplierParams {
 	decision: "approve" | "reject" | "suspend" | "reactivate";
 	/** El motivo: obligatorio al rechazar o suspender (el proveedor lo ve). */
 	note?: string | null;
+	/** Con approve: el documents.revision del proveedor que revisó. Aprobar el alta aprueba los documentos que esperan revisión: si el proveedor subió otro archivo (o cambió una respuesta) después, no se aprueba y contesta 409 supplier_requirement_changed. Sin él, se aprueba lo que haya. */
+	revision?: string;
 }
 
 export interface RejectPortalSupplierBankAccountParams {
@@ -27554,10 +28526,425 @@ export interface SaveAnnualReturnParams {
 			amount: number;
 		}[];
 	};
+	/** Los estímulos fiscales del año, capturados por usted (Fiscalisto no decide si cumple los requisitos). Sin este campo se quedan los guardados. */
+	tax_incentives?: {
+		/** Salario base de retención (artículo 96) pagado a trabajadores con discapacidad del 80% o más o invidentes, con certificado del IMSS: se deduce 25% adicional (LISR art. 186, primer y segundo párrafos). */
+		disabled_workers_wages?: number;
+		/** Salario base de retención (artículo 96) pagado a trabajadores de 65 años o más: se deduce 25% adicional (LISR art. 186, tercer párrafo). */
+		senior_workers_wages?: number;
+		/** Plan México: gastos de capacitación. Se deduce 25% de lo que pasa del promedio de los tres ejercicios anteriores (Decreto DOF 21-01-2025, artículo Cuarto, en 2025 y 2026; LISR, Artículo Tercero transitorio, apartado A, fr. I, inciso e), de 2027 a 2030). */
+		training?: {
+			/** Lo gastado en el año. */
+			year_amount: number;
+			/** Lo gastado en cada uno de los tres ejercicios anteriores, del más antiguo al más reciente (0 si no hubo gasto: también se promedia). */
+			prior_years: unknown[];
+		} | null;
+		/** Plan México: gastos de innovación, con la misma regla que training. */
+		innovation?: {
+			/** Lo gastado en el año. */
+			year_amount: number;
+			/** Lo gastado en cada uno de los tres ejercicios anteriores, del más antiguo al más reciente (0 si no hubo gasto: también se promedia). */
+			prior_years: unknown[];
+		} | null;
+		/** Solo 2026: costo de los libros, periódicos y revistas adquiridos; se deduce 8% adicional (LIF 2026 art. 20, apartado A, fr. VIII). */
+		books_cost?: number;
+		/** Estímulos de la LIF que se acreditan solo contra el ISR causado del ejercicio; lo que no alcance se pierde. */
+		lif?: {
+			/** Estímulo de diésel en maquinaria (LIF art. 20, apartado A, fr. I y II). */
+			diesel_machinery?: number;
+			/** Estímulo de diésel en transporte (fr. IV). */
+			diesel_transport?: number;
+			/** Peajes pagados sin IVA (fr. V): se acredita el 50% (regla 9.1.8 de la RMF). */
+			tolls?: number;
+			/** Estímulo de combustibles fósiles que no se queman (fr. VI). */
+			fossil_fuels?: number;
+			/** Derecho especial sobre minería pagado (fr. VII). */
+			mining_duty?: number;
+		};
+		/** Créditos fiscales del Título VII de la LISR contra el ISR del ejercicio; lo que no alcance pasa a los diez ejercicios siguientes. */
+		credits?: {
+			/** El artículo de la LISR: 189 (cine), 190 (teatro, artes, música, obras literarias), 202 (investigación y desarrollo de tecnología), 203 (deporte de alto rendimiento) o 204 (equipos de alimentación para vehículos eléctricos). */
+			article: "189" | "190" | "202" | "203" | "204";
+			/** El ejercicio en que se determinó el crédito. */
+			year: number;
+			/** El monto autorizado, o lo que quedó por aplicar al cierre del año anterior. */
+			amount: number;
+		}[];
+		/** El ISR causado del año anterior: los créditos de los artículos 189, 190 y 203 no pasan del 10% de él. Sin él, esos créditos quedan pendientes. */
+		prior_year_income_tax?: number | null;
+	};
 }
 
 export interface CarryForwardAnnualReturnParams {
 	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+}
+
+/** Los parámetros de GET /v1/accounting/resico_annual_returns/{year}. */
+export interface GetResicoAnnualReturnParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** El último mes, de 1 a 12, para estimar el año en curso. Por omisión 12 en un año pasado y el mes actual en el año en curso. */
+	through_month?: number;
+}
+
+/** Los parámetros de GET /v1/accounting/nonprofit_annual_returns/{year}. */
+export interface GetNonprofitAnnualReturnParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** El último mes, de 1 a 12, para estimar el año en curso. Por omisión 12 en un año pasado y el mes actual en el año en curso. */
+	through_month?: number;
+}
+
+export interface SaveNonprofitAnnualReturnParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** true si es donataria autorizada (artículo 82: límite del 10% en actividades distintas y declaración de transparencia en mayo). Sin este campo se toma de Datos fiscales (número de oficio) o de la fracción, si es una que solo comprende donatarias (X, XI, XII, XVII, XIX o XX del artículo 79). */
+	authorized_donee?: boolean;
+	/** Fracción del artículo 79 de la LISR (I a XXVI) o investment_fund para fondos de inversión. Define si está sujeta al remanente ficto (artículo 79, penúltimo párrafo), si debe la informativa del 15 de febrero (artículo 86, tercer párrafo) y si aplica la regla 3.10.2.7 de la RMF 2026. */
+	art79_fraction?: "I" | "II" | "III" | "IV" | "V" | "VI" | "VII" | "VIII" | "IX" | "X" | "XI" | "XII" | "XIII" | "XIV" | "XV" | "XVI" | "XVII" | "XVIII" | "XIX" | "XX" | "XXI" | "XXII" | "XXIII" | "XXIV" | "XXV" | "XXVI" | "investment_fund";
+	/** true para tomar ingresos y erogaciones de la contabilidad (balanza) en lugar del flujo de efectivo de CFDI y nómina (artículo 80, segundo párrafo). */
+	use_books?: boolean;
+	/** false si la organización no está comprendida en el artículo 79, penúltimo párrafo (por ejemplo sindicatos, cámaras o colegios, fracciones I a IV). Las donatarias autorizadas siempre lo están. */
+	subject_to_deemed_surplus?: boolean;
+	/** Ingresos obtenidos en el ejercicio sin CFDI (cuotas, apoyos, intereses). */
+	other_income?: number;
+	/** Erogaciones efectuadas en el ejercicio sin CFDI o no reflejadas en nómina. */
+	other_expenses?: number;
+	/** Ingresos exentos del artículo 93 o con impuesto definitivo excluidos del remanente distribuible (artículo 80, primer párrafo). */
+	exempt_income_art93?: number;
+	/** Remanente distribuible entregado en efectivo o en bienes a los integrantes (artículo 80, tercer párrafo; prohibido para donatarias, artículo 82, fracción IV). */
+	distributed_surplus?: number;
+	/** Omisiones de ingresos para el remanente distribuible ficto (artículo 79, penúltimo párrafo). */
+	omitted_income?: number;
+	/** Compras no realizadas e indebidamente registradas (artículo 79, penúltimo párrafo). */
+	unmade_purchases?: number;
+	/** Erogaciones no deducibles conforme al Título IV (artículo 79, penúltimo párrafo). Sin este campo se usan las detectadas en los CFDI pagados. */
+	non_deductible_expenses?: number;
+	/** Préstamos a socios o integrantes, cónyuges, ascendientes o descendientes en línea recta (artículo 79, penúltimo párrafo, salvo SOCAP fracción XIII). */
+	member_loans?: number;
+	/** Ingresos por actividades distintas al objeto autorizado (donatarias, límite 10%) o ventas/servicios a terceros (demás no lucrativas, límite 5%; artículo 80, sexto y séptimo párrafos). */
+	unrelated_income?: number;
+	/** Deducciones estrictamente indispensables atribuibles a esas actividades conforme al Título II y artículo 137 del Reglamento de la LISR. */
+	unrelated_deductions?: number;
+	/** Pagos provisionales o retenciones acreditables contra el ISR del Título II del artículo 80. */
+	title_ii_provisional_payments?: number;
+}
+
+/** Los parámetros de GET /v1/accounting/individual_annual_returns/{year}. */
+export interface GetIndividualAnnualReturnParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+export interface SaveIndividualAnnualReturnParams {
+	/** Sueldos y salarios (capítulo I). */
+	salaries?: {
+		/** Ingresos gravados. */
+		taxable?: number;
+		/** Ingresos exentos. */
+		exempt?: number;
+		/** ISR retenido. */
+		withheld?: number;
+		/** Número de patrones. */
+		employers?: number;
+		/** Dos o más patrones a la vez. */
+		simultaneous_employers?: boolean;
+		/** Dejó de trabajar antes del 31 de diciembre. */
+		stopped_working?: boolean;
+		/** Recibió indemnización o pago por separación. */
+		severance?: boolean;
+		/** Del pago por separación o retiro gravado, lo que pasa del último sueldo mensual ordinario: no se acumula y paga a la tasa del año (artículo 95). */
+		severance_non_accumulable?: number;
+		/** Subsidio para el empleo causado que dicen sus recibos de nómina: no es ingreso y se acredita contra el ISR del ejercicio sin pasar de él (decreto del subsidio para el empleo, artículo Tercero). */
+		employment_subsidy?: number;
+		/** Le pagó alguien que no retiene. */
+		unwithheld_income?: boolean;
+		/** Le avisó a su patrón que presentaría su anual. */
+		told_employer?: boolean;
+	};
+	/** Actividad empresarial y profesional (capítulo II, sección I). */
+	business_activity?: {
+		/** Ingresos cobrados. */
+		income?: number;
+		/** Deducciones pagadas e inversiones. */
+		deductions?: number;
+		/** PTU pagada en el año. */
+		profit_sharing_paid?: number;
+		/** Pérdidas de ejercicios anteriores por amortizar. */
+		prior_losses?: number;
+		/** Pagos provisionales hechos. */
+		provisional_payments?: number;
+		/** ISR que le retuvieron. */
+		withheld?: number;
+		/** Parte no deducible de las prestaciones exentas (artículo 28, fracción XXX). */
+		nondeductible_exempt_benefits?: number;
+		/** Porcentaje de los ingresos en la región fronteriza. */
+		border_region_percent?: number;
+		/** Región fronteriza norte o sur; sin ella se toma del código postal fiscal. */
+		border_region?: "norte" | "sur";
+		/** Gastos sin documentación con requisitos fiscales (excluyendo combustibles) para dedicados exclusivamente al autotransporte terrestre: deducible hasta 8% de los ingresos propios, tope $1,000,000 y sin generar pérdida (RFA 2026 reglas 2.2, 3.3 y 4.2). */
+		transport_unreceipted_expenses?: number;
+		/** Pagos provisionales efectuados a la tasa del 16% por la facilidad de autotransporte (RFA 2026 reglas 2.2, 3.3 y 4.2, fr. IV). */
+		transport_provisional_16?: number;
+	};
+	/** Arrendamiento (capítulo III). */
+	rental?: {
+		/** Rentas cobradas. */
+		income?: number;
+		/** flat_35 (35% de los ingresos) o actual (gastos con CFDI); la anual puede cambiarla (RLISR artículo 196). */
+		deduction_method?: "flat_35" | "actual";
+		/** Gastos con CFDI pagados. */
+		actual_expenses?: number;
+		/** Impuesto predial pagado. */
+		property_tax?: number;
+		/** Pagos provisionales hechos. */
+		provisional_payments?: number;
+		/** ISR que le retuvieron. */
+		withheld?: number;
+		/** Desglose por inmueble (artículos 114 a 116; Reglamento artículos 196 y 199). Si se envía, reemplaza los totales del capítulo. */
+		properties?: {
+			/** Nombre o dirección del inmueble. */
+			description: string;
+			/** Número de cuenta predial (artículo 199 del Reglamento). */
+			property_tax_account?: string;
+			/** Rentas cobradas del inmueble completo en el año: con co_ownership_percent se aplica su porcentaje. */
+			income: number;
+			/** Si se omite usa la opción del capítulo; mezclar flat_35 y actual entre inmuebles genera error (artículo 196 del Reglamento). */
+			deduction_method?: "flat_35" | "actual";
+			/** Gastos reales con CFDI del inmueble completo (artículo 115, fr. I a VI, sin predial), o renta pagada al arrendador si es subarrendamiento; con co_ownership_percent se aplica su porcentaje. */
+			actual_expenses?: number;
+			/** Impuesto predial pagado del inmueble completo (no aplica en subarrendamiento); con co_ownership_percent se aplica su porcentaje. */
+			property_tax?: number;
+			/** Subarrendamiento: solo se deduce la renta que paga al arrendador (artículo 115, tercer párrafo). */
+			sublease?: boolean;
+			/** Porcentaje de copropiedad que le corresponde (0 a 100; por omisión 100). */
+			co_ownership_percent?: number;
+			/** Sus propios pagos provisionales por este inmueble (artículo 116): no se les aplica co_ownership_percent. */
+			provisional_payments?: number;
+			/** ISR retenido (10%) por personas morales sobre las rentas del inmueble completo, como lo muestra el CFDI del representante común (artículo 92); con co_ownership_percent se aplica su porcentaje. */
+			withheld?: number;
+		}[];
+		/** Arrendamiento a través de fideicomiso y FIBRAs (artículos 117, 187 y 188; constancia clave 17). */
+		trust?: {
+			/** Rendimientos de arrendamiento en fideicomiso de la constancia fiduciaria (artículo 117). */
+			income?: number;
+			/** Deducciones correspondientes que reporta la constancia fiduciaria (se usan con deducción real). */
+			deductions?: number;
+			/** Pagos provisionales cuatrimestrales del 10% efectuados por la fiduciaria en mayo, septiembre y enero (artículo 117, segundo párrafo). */
+			provisional_payments?: number;
+			/** ISR retenido por la fiduciaria (incluido el 30% de FIBRAs). */
+			withheld?: number;
+			/** Resultado fiscal distribuido por FIBRAs (artículos 187 y 188; ya viene neto, sin deducción del 35%). */
+			fibra_distributions?: number;
+		};
+	};
+	/** Plataformas tecnológicas (capítulo II, sección III). */
+	platforms?: {
+		/** Ingresos sin IVA. */
+		income?: number;
+		/** ISR que retuvo la plataforma. */
+		withheld?: number;
+		/** Optó por pagos definitivos (artículo 113-B). */
+		final_withholding?: boolean;
+		/** Deducciones, si acumula los ingresos. */
+		deductions?: number;
+	};
+	/** Intereses (capítulo VI). */
+	interest?: {
+		/** Intereses nominales. */
+		nominal?: number;
+		/** Intereses reales. */
+		real?: number;
+		/** Intereses exentos por cuentas bancarias de ahorro/nómina o inversiones en SOFIPO/cooperativas con saldo promedio diario de hasta 5 UMA anuales (artículo 93, fracción XX; artículo 96 del Reglamento). */
+		exempt?: number;
+		/** Pérdida por intereses del año. */
+		loss?: number;
+		/** ISR retenido. */
+		withheld?: number;
+		/** Pérdidas por intereses de los 5 años anteriores. */
+		prior_losses?: number;
+	};
+	/** Dividendos (capítulo VIII). */
+	dividends?: {
+		/** Dividendos de sociedades residentes en México, antes del 10% adicional que le retuvieron (artículo 140, segundo párrafo). */
+		amount?: number;
+		/** ISR que pagó la sociedad, que se acumula y se acredita (artículo 140). */
+		corporate_tax_credit?: number;
+		/** Tiene la constancia y el CFDI de los dividendos; sin ellos no se acredita el ISR de la sociedad (artículo 140). Si no se envía, se toma como que no. */
+		has_certificate?: boolean;
+		/** Dividendos de sociedades del extranjero, antes del impuesto retenido allá (artículo 142, fracción V). El impuesto extranjero se acredita en foreign_income. */
+		foreign_dividends?: number;
+	};
+	/** Pérdidas por venta de inmuebles o acciones de los tres años anteriores por aplicar (art. 122). */
+	prior_asset_sale_losses?: {
+		/** Partes (pérdida ÷ años) aún no restadas, actualizadas salvo las de inmuebles. */
+		pending_parts?: number;
+		/** Crédito (resto × tasa de ese año) aún no acreditado. */
+		pending_credit?: number;
+		/** Pérdidas por venta desglosadas por año de origen (artículo 122): se aplican de la más antigua a la más reciente y vencen exactamente al tercer año. */
+		by_year?: {
+			/** Año calendario en que ocurrió la pérdida (vigente solo en los tres años siguientes, artículo 122). */
+			year: number;
+			/** real_estate (inmueble; no se actualiza) o shares (acciones; sí se actualiza, artículo 121 último párrafo). */
+			asset_type?: "real_estate" | "shares";
+			/** Partes (pérdida ÷ años) de ese año aún no restadas. */
+			pending_parts: number;
+			/** Crédito en pesos (resto × tasa de ese año) aún no acreditado. */
+			pending_credit: number;
+		}[];
+	};
+	/** Acciones vendidas en bolsa o mercado reconocido (art. 129): 10% definitivo que se declara con la anual. */
+	stock_exchange?: {
+		/** La ganancia del año que dicen las constancias del intermediario. */
+		gain?: number;
+		/** La pérdida del año que dicen esas constancias. */
+		loss?: number;
+		/** Pérdidas en bolsa de los diez años anteriores, actualizadas, que aún no ha restado: solo se restan de estas ganancias. */
+		prior_losses?: number;
+	};
+	/** Régimen simplificado de confianza (capítulo II, sección IV). */
+	resico?: {
+		/** Ingresos cobrados. */
+		income?: number;
+		/** Pagos mensuales. */
+		monthly_payments?: number;
+		/** ISR retenido. */
+		withheld?: number;
+		/** Actividades agrícolas, ganaderas, silvícolas o pesqueras. */
+		primary_sector?: boolean;
+		/** Mes (2 a 12) a partir del cual dejó RESICO y pasó a actividad empresarial o arrendamiento (artículo 113-E, tercer párrafo; artículo 113-I; regla 3.13.5 de la RMF). */
+		exit_month?: number;
+		/** Al salir de RESICO a mitad de año: true deja definitivos los pagos de los meses en RESICO y la anual cubre desde exit_month (regla 3.13.5, fr. I, solo si el ejercicio anterior tributó en RESICO); false recalcula todo el año desde enero acreditando lo pagado en RESICO (fr. II). Por omisión: hasta 2026, true solo si Impuestos › ISR del año anterior dice RESICO; desde 2027, true (artículo 113-E, tercer párrafo). */
+		prior_months_final?: boolean;
+	};
+	/** Deducciones personales (artículo 151). */
+	personal_deductions?: {
+		/** Honorarios médicos, dentales y hospitalarios. */
+		medical?: number;
+		/** Gastos por incapacidad o discapacidad: fuera del tope solo con disability_certified. */
+		disability_medical?: number;
+		/** Tiene el certificado público (50% o más) y cada CFDI relaciona el gasto (art. 151 fr. I). */
+		disability_certified?: boolean;
+		/** Lentes ópticos graduados. */
+		eyeglasses?: number;
+		/** Personas con lentes (2,500 por cada una). */
+		eyeglasses_people?: number;
+		/** Gastos funerales. */
+		funeral?: number;
+		/** Donativos. */
+		donations?: number;
+		/** De ellos, a gobierno. */
+		government_donations?: number;
+		/** Intereses reales del crédito hipotecario. */
+		mortgage_interest?: number;
+		/** Aportaciones complementarias de retiro. */
+		retirement_contributions?: number;
+		/** Primas de seguros de gastos médicos. */
+		health_insurance?: number;
+		/** Transporte escolar obligatorio. */
+		school_transport?: number;
+		/** Impuesto local sobre sueldos y salarios, si su tasa no pasa de 5% (artículo 151, fracción VIII). */
+		local_payroll_tax?: number;
+		/** Depósitos en cuentas personales de ahorro (artículo 185). */
+		savings_185?: number;
+		/** Colegiaturas por nivel escolar, con su tope por alumno. */
+		tuition?: {
+			/** Nivel educativo (nivelEducativo). */
+			level: "preschool" | "primary" | "secondary" | "technical" | "high_school";
+			/** Importe. */
+			amount: number;
+			/** Nombre del alumno. Si un alumno cursó dos niveles en el año, use el mismo nombre en ambos: aplica el tope mayor. */
+			student?: string;
+		}[];
+	};
+	/** Adquisición de bienes (capítulo V, artículos 130 a 132): donaciones no exentas, tesoros, prescripción, diferencia de avalúo mayor al 10% o mejoras a beneficio del propietario. */
+	asset_acquisition?: {
+		/** Ingreso gravado por adquisición de bienes (artículo 130). En donaciones, solo la parte no exenta del artículo 93 fracción XXIII: el excedente sobre 3 UMA anuales de las que no vienen del cónyuge ni de ascendientes o descendientes en línea recta, o las de descendientes cuyos bienes se vendieron o donaron a otro descendiente. */
+		income?: number;
+		/** Deducciones anuales del artículo 131 (contribuciones salvo ISR, gastos notariales, gastos de juicio, avalúo y comisiones). */
+		deductions?: number;
+		/** Pago provisional del 20% enterado directamente dentro de los 15 días (artículo 132, primer párrafo). */
+		provisional_payments?: number;
+		/** ISR del 20% retenido y enterado por notario o fedatario público (artículo 132, segundo párrafo). */
+		withheld?: number;
+		/** Tipo de adquisición conforme al artículo 130 (opcional, para avisos específicos). */
+		kind?: "donation" | "treasure" | "prescription" | "appraisal_difference" | "lease_improvements";
+	};
+	/** Demás ingresos (capítulo IX, artículos 141 a 146). */
+	other_income?: {
+		/** Ingresos. */
+		income?: number;
+		/** ISR retenido. */
+		withheld?: number;
+		/** Pagos provisionales. */
+		provisional_payments?: number;
+		/** Retiro de un plan personal de retiro antes de los 65 años o sin invalidez: aportaciones deducidas, actualizadas, más intereses reales, actualizados (artículo 142, fracción XVIII). */
+		retirement_plan_withdrawal?: number;
+		/** Años desde que abrió el plan hasta el retiro: el retiro se divide entre ellos (máximo cinco) y esa parte se acumula; con más de cinco, todo paga a la tasa promedio. */
+		retirement_plan_years?: number;
+		/** Con más de cinco años: la tasa promedio de los cinco ejercicios anteriores, en decimal (0.2135 = 21.35%). */
+		retirement_plan_average_rate?: number;
+		/** Retiros de cuentas personales especiales para el ahorro, seguros o fondos de inversión del artículo 185: se acumulan en el año (fracción II). */
+		savings_account_withdrawal?: number;
+		/** La tasa del año de los depósitos, en decimal: el ISR del retiro no puede ser mayor (artículo 185, fracción II). */
+		savings_account_deposit_rate?: number;
+		/** Ingresos netos (después de la retención a la tasa máxima del artículo 152) como condómino o fideicomisario de inmueble destinado a hospedaje administrado por un tercero, si opta por acumularlos: se multiplican por 1.4286 y se acredita esa tasa máxima sobre la base acumulada (artículo 142, fracción XIII; artículo 145, noveno y décimo párrafos). */
+		lodging_trust_net?: number;
+	};
+	/** Ventas de bienes: inmuebles, acciones fuera de bolsa (capítulo IV). */
+	asset_sales?: {
+		/** Descripción. */
+		description: string;
+		/** real_estate (inmueble), shares (acciones, partes sociales o certificados de aportación patrimonial) u other. Una pérdida solo se resta si es real_estate o shares (artículo 122); sin asset_type no se toma. */
+		asset_type?: "real_estate" | "shares" | "other";
+		/** El ingreso por la venta. */
+		sale_price: number;
+		/** Precio menos las deducciones del artículo 121 (costo actualizado, mejoras, gastos notariales, impuestos y derechos, avalúo y comisiones); negativo si fue pérdida (artículo 122, solo inmuebles o acciones). */
+		gain: number;
+		/** Años completos que tuvo el bien, para el artículo 120. */
+		years_held: number;
+		/** El pago provisional que hizo el notario (artículo 126), con el 5% que enteró a la entidad federativa (artículo 127): ese 5% se acredita contra él. */
+		provisional_payment: number;
+		/** Tasa promedio de los últimos cinco ejercicios, incluido el de la venta, en decimal (0.2135 = 21.35%) (artículo 120, fracción III, inciso b). */
+		average_rate?: number;
+		/** Enajenación en parcialidades (artículo 120, último párrafo; artículo 203 del Reglamento). El ISR de la parte no acumulable solo se difiere con term_months mayor a 18 y tax_interest_guaranteed. */
+		installment_sale?: boolean;
+		/** Monto efectivamente cobrado en este año de la venta a plazos (proporciona el ISR no acumulable a enterar en el año). */
+		collected_in_year?: number;
+		/** Año en que ocurrió la venta a plazos; si es anterior a este ejercicio, solo se entera la parte proporcional del ISR no acumulable diferido. */
+		sale_year?: number;
+		/** Para parcialidades cobradas de una venta de años anteriores: el ISR no acumulable total determinado en el año de la venta. */
+		total_non_accumulable_tax?: number;
+		/** Garantizó el interés fiscal y renovó la garantía anual conforme al artículo 203, fracción IV, del Reglamento. */
+		tax_interest_guaranteed?: boolean;
+		/** Plazo pactado para cobrar el precio, en meses. El ISR de la parte no acumulable solo se difiere a los años de cobro si el plazo es mayor a 18 meses y se garantizó el interés fiscal; si no, se paga completo en el año de la venta (artículo 120, último párrafo). */
+		term_months?: number;
+	}[];
+	/** Ingresos del extranjero por país: el ISR pagado allá se acredita hasta el impuesto mexicano sobre ese ingreso (artículo 5). */
+	foreign_income?: {
+		/** País o territorio. */
+		country: string;
+		/** Ingreso de fuente extranjera de ese país, con el impuesto extranjero incluido y sus deducciones restadas; súmelo también en su capítulo. */
+		income: number;
+		/** Impuesto sobre la renta pagado en ese país. */
+		tax: number;
+	}[];
+	/** Ingresos acumulables del año anterior, antes de deducciones personales, para el tope de donativos (7%; 4% a gobierno; artículo 151, fracción III). Sin él se toma el borrador del año anterior y, si no tiene ingresos, los donativos no se deducen. */
+	prior_year_taxable_income?: number;
+	/** Obsoleto: ISR pagado en el extranjero sin su ingreso; no se acredita. Use foreign_income. */
+	foreign_tax_paid?: number;
+	/** ISR extranjero de los diez años anteriores, dentro de su límite, aún sin acreditar, actualizado (art. 5). */
+	prior_foreign_tax_pending?: number;
+	/** Préstamos, donativos y premios recibidos en el año; si pasan de $600,000 se informan en la anual (artículo 90). */
+	loans_gifts_prizes?: number;
+	/** Otros ingresos exentos (cuentan en el tope de 15%). */
+	other_exempt_income?: number;
+	/** Ingresos con pago definitivo. */
+	other_final_tax_income?: number;
+	/** Pagar el ISR a cargo en parcialidades (regla 3.17.3 de la RMF), de 2 a 6. */
+	installments?: number;
+	/** El emisor; por omisión, el de la llave. */
 	issuer?: string;
 }
 
@@ -29857,7 +31244,7 @@ export class InvoicesResource {
 	/**
 	 * Duplicar una factura en un borrador
 	 *
-	 * Como «Duplicar» en la app: un borrador nuevo (status draft) con el mismo cliente, conceptos y condiciones de pago que una factura de ingreso timbrada; nunca se timbra solo. Cámbielo con POST /v1/invoices/{id} y timbrelo con POST /v1/invoices/{id}/stamp. Con substitute: true es «Corregir (sustituir)»: al timbrarlo se cancela la original.
+	 * Como «Duplicar» en la app: un borrador nuevo (status draft) con el mismo cliente, conceptos y condiciones de pago que una factura de ingreso timbrada; nunca se timbra solo. Cámbielo con POST /v1/invoices/{id} y timbrelo con POST /v1/invoices/{id}/stamp. Con substitute: true es «Corregir (sustituir)»: al timbrarlo se cancela la original. Una factura timbrada fuera de Fiscalisto se copia de su XML: su cliente sale de Clientes y, si no está ahí, el borrador queda sin cliente (customer null) hasta que se lo pone. Agrega el cliente a Clientes solo si quien creó la llave puede editar Clientes.
 	 *
 	 * POST /v1/invoices/{id}/duplicate
 	 * @see https://fiscalisto.com/docs/api/referencia/facturas/duplicate-invoice
@@ -35301,7 +36688,7 @@ export class PortalSuppliersResource {
 	/**
 	 * Aprobar lo que subió un proveedor
 	 *
-	 * Aprueba lo que subió para ese requisito (srq_…). Pide que quien creó la llave pueda revisar proveedores (proveedores:revisar). Contesta sus requisitos.
+	 * Aprueba lo que subió para ese requisito (srq_…). Con revision (el de lo que revisó) solo se aprueba ese archivo: si el proveedor subió otro después, contesta 409 supplier_requirement_changed. Pide que quien creó la llave pueda revisar proveedores (proveedores:revisar). Contesta sus requisitos.
 	 *
 	 * POST /v1/portal_suppliers/{id}/requirements/{requirement}/approve
 	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/approve-portal-supplier-requirement
@@ -35313,7 +36700,7 @@ export class PortalSuppliersResource {
 	/**
 	 * Rechazar lo que subió un proveedor
 	 *
-	 * Lo rechaza con su motivo (note): al proveedor le llega por correo para subirlo de nuevo. En pruebas el correo solo va a la gente de su Cuenta API. Contesta sus requisitos.
+	 * Lo rechaza con su motivo (note): al proveedor le llega por correo para subirlo de nuevo. Con revision solo se rechaza el archivo que revisó (si cambió, 409 supplier_requirement_changed). En pruebas el correo solo va a la gente de su Cuenta API. Contesta sus requisitos.
 	 *
 	 * POST /v1/portal_suppliers/{id}/requirements/{requirement}/reject
 	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/reject-portal-supplier-requirement
@@ -35361,7 +36748,7 @@ export class PortalSuppliersResource {
 	/**
 	 * Aprobar, rechazar o suspender un proveedor
 	 *
-	 * Su alta, como en la app: approve la aprueba si ya tiene todos sus documentos (un alta incompleta solo la aprueba en la app quien configura el portal); reject y suspend piden el motivo, que el proveedor ve; reactivate lo vuelve a activar. Llega portal_supplier.approved al aprobarlo.
+	 * Su alta, como en la app: approve la aprueba si ya tiene todos sus documentos (un alta incompleta solo la aprueba en la app quien configura el portal) y aprueba los que esperan revisión; con revision (su documents.revision, de lo que revisó) solo si el proveedor no subió otro archivo después: si lo hizo, contesta 409 supplier_requirement_changed. reject y suspend piden el motivo, que el proveedor ve; reactivate lo vuelve a activar. Llega portal_supplier.approved al aprobarlo.
 	 *
 	 * POST /v1/portal_suppliers/{id}/decision
 	 * @see https://fiscalisto.com/docs/api/referencia/portal-de-proveedores/decide-portal-supplier
@@ -38331,6 +39718,90 @@ export class AnnualReturnsResource {
 	}
 }
 
+/** Contabilidad: fiscalisto.resicoAnnualReturns. */
+export class ResicoAnnualReturnsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Calcular la declaración anual de una persona moral del RESICO
+	 *
+	 * El borrador de la declaración anual de una persona moral del RESICO (artículos 206 a 215 de la Ley del ISR), con flujo de efectivo y de las mismas cifras que sus pagos provisionales en Impuestos › ISR: ingresos cobrados menos deducciones autorizadas pagadas menos la PTU pagada da la utilidad fiscal; las pérdidas de años anteriores se restan y el resultado paga 30%, menos los pagos provisionales del año y el ISR retenido (balance: positivo a cargo, negativo a favor). Una pérdida solo sale cuando las deducciones pasan los ingresos (artículo 212). Trae la renta gravable para la PTU. Necesita el ISR del año configurado como RESICO de personas morales en Impuestos (si no, issuer_not_ready); otro emisor contesta regime_not_applicable. En el año en curso es una estimación de enero al mes actual (o through_month), con estimated en true. Es un papel de trabajo para revisar antes de presentar en el SAT. Como Estados financieros › Declaración anual en la app.
+	 *
+	 * GET /v1/accounting/resico_annual_returns/{year}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/get-resico-annual-return
+	 */
+	get(year: string, params?: GetResicoAnnualReturnParams, options?: RequestOptions): Promise<ResicoAnnualReturn> {
+		return this.#client.request({ method: "GET", path: `/v1/accounting/resico_annual_returns/${encodeURIComponent(year)}`, query: params }, options);
+	}
+}
+
+/** Contabilidad: fiscalisto.nonprofitAnnualReturns. */
+export class NonprofitAnnualReturnsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Calcular la declaración anual de una persona moral con fines no lucrativos
+	 *
+	 * El papel de trabajo de la declaración anual de una persona moral con fines no lucrativos (régimen 603, LISR Título III, artículos 79 a 89): la declaración anual informativa de ingresos obtenidos y erogaciones efectuadas (plazo 15 de febrero, artículo 86, fracción III y tercer párrafo) y el remanente distribuible ordinario (artículo 80); el remanente distribuible ficto (omisiones de ingresos, compras no realizadas, erogaciones no deducibles del Título IV y préstamos a socios) gravado con ISR definitivo al 35% (tasa máxima del artículo 152, artículo 79, penúltimo y último párrafos); las actividades distintas al objeto autorizado o con terceros (límite del 10% y alerta de revocación >50% en donatarias autorizadas, límite del 5% en las demás, ISR del Título II al 30%, artículo 80, sexto a octavo párrafos y RLISR artículo 137); y el resumen de retenciones a terceros (artículo 86, fracción V) y avisos de PTU y transparencia. Otro emisor contesta regime_not_applicable. Como Estados financieros › Declaración anual en la app.
+	 *
+	 * GET /v1/accounting/nonprofit_annual_returns/{year}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/get-nonprofit-annual-return
+	 */
+	get(year: string, params?: GetNonprofitAnnualReturnParams, options?: RequestOptions): Promise<NonprofitAnnualReturn> {
+		return this.#client.request({ method: "GET", path: `/v1/accounting/nonprofit_annual_returns/${encodeURIComponent(year)}`, query: params }, options);
+	}
+
+	/**
+	 * Capturar datos de la declaración anual de una persona moral no lucrativa
+	 *
+	 * Reemplaza lo capturado para la declaración anual del año de una persona moral con fines no lucrativos (régimen 603): si es donataria autorizada, si usa cifras de contabilidad en lugar de CFDI y nómina, otros ingresos y erogaciones sin CFDI, ingresos exentos del artículo 93, remanente distribuible entregado, conceptos de remanente distribuible ficto del artículo 79 (omisiones de ingresos, compras no realizadas, erogaciones no deducibles, préstamos a socios) e ingresos y deducciones por actividades distintas al objeto social del artículo 80. Contesta el papel de trabajo recalculado.
+	 *
+	 * POST /v1/accounting/nonprofit_annual_returns/{year}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/save-nonprofit-annual-return
+	 */
+	save(year: string, params?: SaveNonprofitAnnualReturnParams, options?: RequestOptions): Promise<NonprofitAnnualReturn> {
+		return this.#client.request({ method: "POST", path: `/v1/accounting/nonprofit_annual_returns/${encodeURIComponent(year)}`, body: params, idempotent: true }, options);
+	}
+}
+
+/** Contabilidad: fiscalisto.individualAnnualReturns. */
+export class IndividualAnnualReturnsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Calcular la declaración anual de una persona física
+	 *
+	 * El borrador de la declaración anual de una persona física (artículos 150 a 152 de la Ley del ISR) con lo que Fiscalisto tiene del año: la nómina que recibió (capítulo I), sus ingresos y deducciones de actividad empresarial y profesional o de arrendamiento con sus pagos provisionales (de Impuestos › ISR), las constancias de retenciones de intereses, dividendos, plataformas e intereses hipotecarios, y las facturas de deducciones personales (usos D01 a D10, artículo 151, con su tope global). Cada capítulo trae sus renglones con el artículo y el campo del formulario del SAT, y sources dice de dónde sale cada cifra. Calcula la base, el ISR con la tarifa del artículo 152, la enajenación de bienes (artículo 120), el crédito fronterizo, los acreditamientos, el saldo a cargo o a favor (solo se devuelve el ISR pagado o retenido) y las parcialidades (regla 3.17.3 de la RMF). Dice si está obligado a presentarla (artículo 98, fracción III, y artículo 150) o relevado (regla 3.17.11). El RESICO de personas físicas tiene su propio cálculo del artículo 113-F en resico, relevado de la anual por la regla 3.13.7. computed es lo calculado y captured lo capturado con POST, que reemplaza campo por campo. sat_prefill compara con la precarga del SAT. Un emisor persona moral contesta regime_not_applicable. Es un borrador para revisar antes de presentar en el SAT. Como Impuestos › Anual en la app; no necesita el complemento de Contabilidad.
+	 *
+	 * GET /v1/accounting/individual_annual_returns/{year}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/get-individual-annual-return
+	 */
+	get(year: string, params?: GetIndividualAnnualReturnParams, options?: RequestOptions): Promise<IndividualAnnualReturn> {
+		return this.#client.request({ method: "GET", path: `/v1/accounting/individual_annual_returns/${encodeURIComponent(year)}`, query: params }, options);
+	}
+
+	/**
+	 * Capturar o corregir datos de la declaración anual de una persona física
+	 *
+	 * Reemplaza lo capturado para la declaración anual del año: cada campo que mande sustituye la cifra que calculó Fiscalisto (que sigue en computed), y lo que no mande usa la calculada. Mande todo lo capturado: lo que no mande se quita. Sirve para lo que los CFDI no dicen: colegiaturas por nivel escolar, lentes, ventas de bienes, la parte de cada capítulo cuando tiene arrendamiento y actividad empresarial, ingresos del año anterior para el tope de donativos o las parcialidades. Contesta la declaración recalculada.
+	 *
+	 * POST /v1/accounting/individual_annual_returns/{year}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/save-individual-annual-return
+	 */
+	save(year: string, params?: SaveIndividualAnnualReturnParams, options?: RequestOptions): Promise<IndividualAnnualReturn> {
+		return this.#client.request({ method: "POST", path: `/v1/accounting/individual_annual_returns/${encodeURIComponent(year)}`, body: params, idempotent: true }, options);
+	}
+}
+
 /** Contabilidad: fiscalisto.depreciationReconciliations. */
 export class DepreciationReconciliationsResource {
 	readonly #client: Client;
@@ -39784,6 +41255,9 @@ export class FiscalistoApi extends Core {
 	readonly inflationAdjustments = new InflationAdjustmentsResource(this);
 	readonly inflationAccounts = new InflationAccountsResource(this);
 	readonly annualReturns = new AnnualReturnsResource(this);
+	readonly resicoAnnualReturns = new ResicoAnnualReturnsResource(this);
+	readonly nonprofitAnnualReturns = new NonprofitAnnualReturnsResource(this);
+	readonly individualAnnualReturns = new IndividualAnnualReturnsResource(this);
 	readonly depreciationReconciliations = new DepreciationReconciliationsResource(this);
 	readonly bookDepreciationRates = new BookDepreciationRatesResource(this);
 	readonly chartTemplates = new ChartTemplatesResource(this);
