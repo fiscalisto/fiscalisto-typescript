@@ -1,27 +1,35 @@
 {
 	"name": "fiscalisto",
-	"version": "0.1.237",
+	"version": "0.1.238",
 	"description": "SDK y CLI de la API de facturación electrónica (CFDI 4.0) de Fiscalisto, para TypeScript y JavaScript.",
 	"keywords": [
 		"cfdi",
+		"cfdi-4",
+		"e-invoicing",
 		"factura",
 		"facturacion",
-		"sat",
-		"mexico",
-		"timbrado",
 		"fiscalisto",
 		"invoicing",
-		"e-invoicing",
-		"cfdi-4",
+		"mcp",
+		"mexico",
 		"mexico-invoicing",
-		"mcp"
+		"sat",
+		"timbrado"
 	],
 	"homepage": "https://fiscalisto.com/docs/api/sdk",
+	"license": "MIT",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/fiscalisto/fiscalisto-typescript.git"
 	},
-	"license": "MIT",
+	"bin": {
+		"fiscalisto": "dist/cli.js"
+	},
+	"files": [
+		"dist",
+		"README.md",
+		"LICENSE"
+	],
 	"type": "module",
 	"sideEffects": false,
 	"main": "./dist/index.js",
@@ -36,23 +44,15 @@
 			"default": "./dist/mock.js"
 		}
 	},
-	"files": [
-		"dist",
-		"README.md",
-		"LICENSE"
-	],
-	"engines": {
-		"node": ">=20"
-	},
 	"scripts": {
 		"build": "rm -rf dist && tsc -p tsconfig.json",
 		"prepublishOnly": "npm run build"
 	},
-	"bin": {
-		"fiscalisto": "dist/cli.js"
-	},
 	"devDependencies": {
 		"@types/node": "20.19.37",
 		"typescript": "6.0.3"
+	},
+	"engines": {
+		"node": ">=20"
 	}
 }

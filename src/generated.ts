@@ -672,6 +672,21 @@ export interface Account {
 		/** El entorno de prueba (sbx_…) de la llave: solo ve sus emisores, webhooks y eventos. null si es de la cuenta. */
 		sandbox: string | null;
 	};
+	/** Los límites que tiene la cuenta ahora, en el modo de la llave. Ver Límites de solicitudes. */
+	limits: {
+		/** La ventana de los límites por segundo: 10 segundos. */
+		window_seconds: number;
+		/** Solicitudes que acepta la cuenta en este modo cada window_seconds (RateLimit-Limit): 100, o más si Fiscalisto se lo subió a su cuenta (solo producción). */
+		requests: number;
+		/** Comprobantes individuales que timbra o cancela cada emisor cada window_seconds en este modo (stamp_rate_limit al pasarlos): 20 en producción, o más si Fiscalisto se lo subió a su cuenta; 5 en pruebas. Los lotes de constancias de retenciones usan retention_batch_stamps_per_issuer. */
+		stamps_per_issuer: number;
+		/** Ritmo de timbrado de lotes de constancias de retenciones (POST /v1/retention_batches) por emisor cada window_seconds en este modo: 20 por omisión, o más si Fiscalisto lo subió para su cuenta (hasta 500 en producción y 1,000 en pruebas). */
+		retention_batch_stamps_per_issuer: number;
+		/** Constancias por lote en POST /v1/retention_batches: 1,000, o más si Fiscalisto se lo subió a su cuenta. */
+		retention_batch_items: number;
+		/** Comprobantes que la cuenta timbra en pruebas por día de la Ciudad de México: 1,000, o más si Fiscalisto se lo subió. */
+		test_stamps_per_day: number;
+	};
 }
 
 /** Una llave secreta de la API, con permisos por recurso. */
@@ -2470,7 +2485,7 @@ export interface Retention {
 	created_at: string | null;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata: Record<string, string>;
-	/** Avisos que no impidieron timbrar (por ejemplo, el XML se guardará después). */
+	/** Avisos sobre el ISR en premios (arts. 138 y 169 LISR) cuando aplican. Al timbrar también puede incluir avisos del PAC. */
 	warnings?: string[];
 	/** Por qué no se pudo mandar el correo; el comprobante sí se timbró. */
 	email_error?: string;
@@ -2514,7 +2529,7 @@ export interface Customer {
 		/** Número de registro de identidad fiscal en su país (NumRegIdTrib). */
 		tax_id: string | null;
 	} | null;
-	/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
+	/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol, tabacos y nicotina (tasas 0.5, 2, 0.32 y 1), que va en el precio siempre (LIEPS art. 19 fr. II). */
 	ieps_taxpayer: boolean;
 	/** Días de crédito que se le dan, de 0 a 365, o null para no cambiar los del cliente. */
 	credit_days: number | null;
@@ -2716,7 +2731,7 @@ export interface PayrollReceiptPreview {
 	confirmation_token: string;
 	/** Lo que el recibo no incluye o pronto no se podrá calcular; no impide timbrar. */
 	warnings: {
-		/** finiquito_not_included: el empleado se fue en el periodo y el recibo no trae su finiquito; absences_over_monthly_limit: con este recibo pasa de 7 faltas en el mes y las de más cotizan como días trabajados (para dejar de cotizar, presente su aviso de baja); payroll_rates_pending: aún no se cargan los valores (ISR, subsidio, salario mínimo, UMA) de una fecha próxima; net_changed_vs_previous: el neto cambia 10% o más (y al menos $100) contra el recibo ordinario anterior del empleado; salary_changed_vs_previous: cambió su salario diario integrado desde ese recibo (presente la modificación al IMSS); low_net: las deducciones le dejan menos del 30% de sus percepciones. */
+		/** finiquito_not_included: el empleado se fue en el periodo y el recibo no trae su finiquito; absences_over_monthly_limit: con este recibo pasa de 7 faltas en el mes y las de más cotizan como días trabajados (para dejar de cotizar, presente su aviso de baja); payroll_rates_pending: el recibo se paga después del último día de algún valor cargado (ISR, subsidio, salario mínimo, UMA); net_changed_vs_previous: el neto cambia 10% o más (y al menos $100) contra el recibo ordinario anterior del empleado; salary_changed_vs_previous: cambió su salario diario integrado desde ese recibo (presente la modificación al IMSS); low_net: las deducciones le dejan menos del 30% de sus percepciones. */
 		code: string;
 		/** Qué pasó y cómo corregirlo, para una persona. */
 		message: string;
@@ -3432,6 +3447,60 @@ export interface PayrollBatch {
 		/** Por qué no se timbró este recibo: su código y su mensaje. */
 		error: {
 			/** payroll_invalid, payroll_approval_required, payroll_period_overlap, payroll_receipt_exists, invoice_rejected, invoice_invalid, insufficient_balance… */
+			code: string;
+			/** Qué pasó y cómo corregirlo, para una persona. */
+			message: string;
+		} | null;
+	}[];
+}
+
+/** Constancias de retenciones (hasta 1,000, o las que permitan los límites de su cuenta) timbradas en segundo plano. */
+export interface RetentionBatch {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "retention_batch";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Nombre del lote, para usted. */
+	name: string;
+	/** processing: timbrando. completed: ya no queda ninguna constancia por timbrar. */
+	status: "processing" | "completed";
+	/** Cuántas constancias tiene el lote. */
+	total: number;
+	/** Cuántas constancias se timbraron. */
+	stamped: number;
+	/** Cuántas no se timbraron (cada una con su error). */
+	failed: number;
+	/** Cuántas faltan por timbrar o por confirmar con el PAC (se perdió su respuesta). Se cuentan igual en la lista que en el detalle: una que se confirma después de terminar el lote pasa a stamped o failed en ambos. */
+	processing: number;
+	/** Cuándo se creó, ISO 8601 con la hora de la Ciudad de México (-06:00). */
+	created_at: string | null;
+	/** Cuándo terminó. */
+	completed_at: string | null;
+	/** Cada constancia, en el orden en que las mandó (no viene en listas). */
+	retentions?: {
+		/** Su posición en retentions, desde 0. */
+		index: number;
+		/** Su identificador de esta factura (su número de pedido), hasta 100 caracteres. */
+		reference: string | null;
+		/** El RFC del receptor (null si es extranjero). */
+		tax_id: string | null;
+		/** Estado del objeto. */
+		status: "processing" | "valid" | "failed";
+		/** La constancia (ret_…), como la contesta GET /v1/retentions/{id}; también la que el SAT rechazó. */
+		retention: string | null;
+		/** Folio fiscal que asigna el SAT (UUID del Timbre Fiscal Digital), en mayúsculas. */
+		uuid: string | null;
+		/** Se timbró, pero su correo (send_email) no se pudo mandar, o el lote no alcanzó a mandarlo (mándelo con POST /v1/retentions/{id}/send): por qué. */
+		email_error: string | null;
+		/** Avisos de ISR sobre el valor completo del premio (code 20): tasas, juegos con apuestas y retención a personas morales nacionales (arts. 138 y 169 LISR). Se timbra con los importes que mandó. Vacío si no hay avisos. */
+		warnings: string[];
+		/** Por qué no se timbró esta constancia: su código y su mensaje. */
+		error: {
+			/** retention_invalid, retention_rejected, insufficient_balance, access_denied, stamp_failed… */
 			code: string;
 			/** Qué pasó y cómo corregirlo, para una persona. */
 			message: string;
@@ -5773,7 +5842,7 @@ export interface SatCatalogEntry {
 	description: string;
 }
 
-/** Si un RFC aparece en las listas del SAT (69-B, 69-B Bis y art. 69). */
+/** Si un RFC aparece en las listas del SAT (69-B, 69-B Bis, art. 69 y art. 49 Bis). */
 export interface SatListCheck {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "sat_list_check";
@@ -5790,7 +5859,7 @@ export interface SatListCheck {
 	/** Cada lista en que aparece; vacía si no aparece en ninguna. */
 	lists: {
 		/** 69b: art. 69-B (operaciones simuladas). 69b_bis: art. 69-B Bis (pérdidas fiscales). 69: art. 69 (no localizados, adeudos, cancelados). */
-		list: "69" | "69b" | "69b_bis";
+		list: "69" | "69b" | "69b_bis" | "49bis";
 		/** El archivo del SAT de donde viene (clave). */
 		source: string;
 		/** El nombre del archivo del SAT, para mostrarlo. */
@@ -10722,6 +10791,8 @@ export interface AnnualReturn {
 	profit_ratio: number | null;
 	/** La deducción inmediata del Plan México de bienes nuevos de activo fijo del ejercicio, actualizada (disposiciones transitorias de la Ley del ISR, DOF 13-11-2026, Artículo Tercero A fr. I inciso b): ya está en deductions. 0 sin ella. */
 	immediate_deduction: number;
+	/** Anticipos y rendimientos distribuidos a socios o miembros de S.C., A.C. o cooperativas (artículo 94, fracción II) sumados para calcular el coeficiente de utilidad (artículo 14, fracción I). 0 si no aplica. */
+	member_advances: number;
 	/** La base de la PTU. */
 	ptu: {
 		/** La renta gravable (artículo 9, cuarto párrafo). */
@@ -10858,6 +10929,12 @@ export interface AnnualReturn {
 			account: "cufin" | "cufin_2013";
 			/** true si es a una persona física o del extranjero. */
 			individual: boolean;
+			/** capital_reduction: las acciones reembolsadas capturadas. */
+			shares: number | null;
+			/** capital_reduction: el total de acciones capturado a la fecha del movimiento. */
+			total_shares: number | null;
+			/** capital_reduction: el capital contable actualizado capturado (artículo 78, fracción II). */
+			equity: number | null;
 			/** El factor con que se actualizó la cuenta al mes del movimiento (artículos 77 y 78). */
 			factor: number;
 			/** true si algún INPC aún no se publica. */
@@ -10874,6 +10951,10 @@ export interface AnnualReturn {
 			dividend_tax: number;
 			/** El día 17 del mes siguiente, cuando se entera (artículo 10). */
 			dividend_tax_due: string | null;
+			/** Fecha en que efectivamente se pagó el ISR del artículo 10, si se capturó distinta a date. */
+			dividend_tax_paid_on: string | null;
+			/** Ejercicio en que se pagó el ISR del artículo 10 y a partir del cual es acreditable (artículo 10, fracción I). */
+			dividend_tax_payment_year: number | null;
 			/** El 10% a retener a una persona física (artículo 140), sobre lo de 2014 en adelante. */
 			withholding: number;
 			/** capital_reduction: la CUCA por acción a esa fecha. */
@@ -10900,6 +10981,8 @@ export interface AnnualReturn {
 		}[];
 		/** El ISR del artículo 10 de los movimientos del año. */
 		dividend_tax: number;
+		/** El ISR del artículo 10 pagado en este ejercicio y acreditable contra el ISR del año (artículo 10, fracción I). */
+		dividend_tax_paid_in_year: number;
 		/** Los saldos al 31 de diciembre, actualizados y con la utilidad fiscal neta del año. */
 		year_end: {
 			/** La CUFIN de 2014 en adelante. */
@@ -11000,6 +11083,52 @@ export interface AnnualReturn {
 		exception_78e: boolean;
 		/** Mes inicial (MesIni), 1 a 12. */
 		from_month: number;
+		/** Anticipos y rendimientos a socios capturados para el coeficiente de utilidad (artículo 14, fracción I). */
+		member_advances: number;
+		/** La captura guardada de cuentas fiscales (CUFIN, CUCA, movimientos e ISR del artículo 10 pendiente). */
+		tax_accounts: {
+			/** Los saldos iniciales de CUFIN y CUCA capturados; null si aún no se capturan. */
+			opening: {
+				/** La CUFIN de 2014 en adelante. */
+				cufin: number;
+				/** La CUFIN hasta 2013. */
+				cufin_2013: number;
+				/** La cuenta de capital de aportación. */
+				cuca: number;
+				/** AAAA-MM de la última actualización de la CUFIN. */
+				cufin_updated_to: string;
+				/** AAAA-MM de la última actualización de la CUCA. */
+				cuca_updated_to: string;
+			} | null;
+			/** Los movimientos de CUFIN y CUCA capturados para el ejercicio. */
+			movements: {
+				/** Fecha de emisión (Fecha), hora de la Ciudad de México. */
+				date: string;
+				/** Tipo de comprobante (TipoDeComprobante): I ingreso, E egreso, P pago, T traslado, N nómina. */
+				type: "dividend_paid" | "dividend_received" | "capital_contribution" | "capital_reduction";
+				/** Importe. */
+				amount: number;
+				/** De qué CUFIN sale primero. */
+				account: "cufin" | "cufin_2013";
+				/** true si es a una persona física o del extranjero. */
+				individual: boolean;
+				/** capital_reduction: las acciones reembolsadas capturadas. */
+				shares: number | null;
+				/** capital_reduction: el total de acciones capturado a la fecha del movimiento. */
+				total_shares: number | null;
+				/** capital_reduction: el capital contable actualizado capturado (artículo 78, fracción II). */
+				equity: number | null;
+				/** Fecha en que efectivamente se pagó el ISR del artículo 10, si se capturó distinta a date. */
+				tax_paid_on: string | null;
+			}[];
+			/** El ISR del artículo 10 pendiente de acreditar capturado. */
+			pending_dividend_tax: {
+				/** Año (Ejercicio). */
+				year: number;
+				/** Importe. */
+				amount: number;
+			}[];
+		};
 		/** Los estímulos fiscales capturados para el ejercicio. */
 		tax_incentives: {
 			/** Salarios base de retención (art. 96) pagados a trabajadores con discapacidad del 80% o más o invidentes (LISR art. 186). */
@@ -11347,18 +11476,22 @@ export interface ResicoAnnualReturn {
 	tax_result: number;
 	/** El ISR del ejercicio: 30% del resultado fiscal (artículos 9 y 212). */
 	income_tax: number;
+	/** ISR acreditado por dividendos distribuidos fuera de CUFIN (artículo 10, vía artículo 212, fracción II), topado al ISR causado. */
+	dividend_tax_credit: number;
+	/** ISR acreditado pagado en el extranjero (artículo 5, vía artículo 212, fracción II), topado al ISR causado remanente. */
+	foreign_tax_credit: number;
 	/** Los pagos provisionales del año efectivamente pagados (artículo 212, fracción I). */
 	provisional_payments: number;
 	/** El ISR que le retuvieron por intereses (artículos 54 y 211). */
 	withholdings: number;
-	/** El ISR del ejercicio menos pagos provisionales y retenciones: positivo a cargo, negativo a favor. */
+	/** El ISR del ejercicio menos acreditamientos (artículo 212, fracción II), pagos provisionales y retenciones: positivo a cargo, negativo a favor. */
 	balance: number;
 	/** La renta gravable para la PTU: ingresos menos deducciones, sin restar la PTU pagada ni las pérdidas, y menos la nómina exenta no deducible por la fracción XXX del artículo 28 (artículos 9 y 212). */
 	profit_sharing_base: number;
 	/** El cálculo renglón por renglón. */
 	lines: {
 		/** El archivo .key en base64 (puede traer el prefijo data:). */
-		key: "income" | "deductions" | "profit_sharing" | "tax_profit" | "prior_losses_applied" | "tax_result" | "income_tax" | "provisional_payments" | "withholdings";
+		key: "income" | "deductions" | "profit_sharing" | "tax_profit" | "prior_losses_applied" | "tax_result" | "income_tax" | "dividend_tax_credit" | "foreign_tax_credit" | "provisional_payments" | "withholdings";
 		/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
 		concept: string;
 		/** Lo que se resta va negativo. */
@@ -11368,6 +11501,13 @@ export interface ResicoAnnualReturn {
 	}[];
 	/** Avisos: pérdidas que quedan, la pérdida del año, la base de la PTU. */
 	warnings: string[];
+	/** Lo capturado con POST /v1/accounting/resico_annual_returns/{year}. */
+	captured: {
+		/** ISR acreditable por dividendos capturado (artículo 10). */
+		dividend_tax_credit: number;
+		/** ISR acreditable pagado en el extranjero capturado (artículo 5). */
+		foreign_tax_credit: number;
+	};
 }
 
 /** El papel de trabajo de la declaración anual de una persona moral con fines no lucrativos (régimen 603, LISR Título III, artículos 79 a 89). */
@@ -11615,6 +11755,8 @@ export interface IndividualAnnualReturnCapture {
 		employment_subsidy?: number;
 		/** Le pagó alguien que no retiene. */
 		unwithheld_income?: boolean;
+		/** Su patrón no timbró CFDI de nómina por la totalidad de sus ingresos (regla 3.17.11, fracción III): no aplica la facilidad de no presentar la anual. */
+		missing_payroll_cfdi?: boolean;
 		/** Le avisó a su patrón que presentaría su anual. */
 		told_employer?: boolean;
 	};
@@ -11785,6 +11927,8 @@ export interface IndividualAnnualReturnCapture {
 		eyeglasses?: number;
 		/** Personas con lentes (2,500 por cada una). */
 		eyeglasses_people?: number;
+		/** Lentes ópticos graduados por cada persona (artículo 264 del Reglamento): cada monto se topa en $2,500 por separado. Cuando se envía, sustituye a eyeglasses y eyeglasses_people. */
+		eyeglasses_per_person?: number[];
 		/** Gastos funerales. */
 		funeral?: number;
 		/** Donativos. */
@@ -15165,7 +15309,7 @@ export interface CfdiVerification {
 }
 
 /** Lo que puede pasar: el tipo de cada evento. */
-export type EventType = "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "idse_lote.processed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched";
+export type EventType = "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched";
 
 /** Algo que pasó en su cuenta: el objeto completo como quedó. Se manda a sus webhooks firmado (Standard Webhooks). */
 export interface EventBase<T extends EventType = EventType, O = unknown> {
@@ -15173,7 +15317,7 @@ export interface EventBase<T extends EventType = EventType, O = unknown> {
 	id: string;
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "event";
-	/** Qué pasó: invoice.stamped, invoice.failed, invoice.canceled, invoice.cancellation_pending, invoice.cancellation_rejected, invoice.cancellation_failed, invoice.paid, invoice.partially_paid, retention.stamped, retention.failed, retention.canceled, invoice_batch.completed, payroll_batch.completed, customer.created, customer.updated, customer.deleted, product.created, product.updated, product.deleted, customer_data_request.completed, sat_download.completed, sat_download.failed, sat_declaration.created, sat_declaration.updated, sat_refresh.completed, sat_refresh.failed, idse_lote.processed, idse_emision.ready, idse_connection.failed, ticket.invoiced, ticket.included_in_global, pos.shift_closed, recurring_invoice.failed, quote.viewed, quote.accepted, quote.changes_requested, quote.rejected, quote.withdrawn, sales_order.confirmed, sales_order.customer_confirmed, sales_order.delivered, sales_order.paid, sales_order.canceled, purchase_order.created, purchase_order.approved, purchase_order.rejected, purchase_order.sent, purchase_order.partially_received, purchase_order.received, purchase_order.paid, purchase_order.closed, purchase_order.canceled, supplier_invoice.received, supplier_invoice.approved, supplier_invoice.rejected, supplier_invoice.scheduled, supplier_invoice.paid, portal_supplier.approved, payout.approved, payout.paid, payout.partially_paid, payout.failed, payout.canceled, payout_transfer.succeeded, payout_transfer.failed, payout_transfer.returned, issuer.ready, balance.low, usage.high, test_clock.ready o rule.matched. */
+	/** Qué pasó: invoice.stamped, invoice.failed, invoice.canceled, invoice.cancellation_pending, invoice.cancellation_rejected, invoice.cancellation_failed, invoice.paid, invoice.partially_paid, retention.stamped, retention.failed, retention.canceled, invoice_batch.completed, payroll_batch.completed, retention_batch.completed, customer.created, customer.updated, customer.deleted, product.created, product.updated, product.deleted, customer_data_request.completed, sat_download.completed, sat_download.failed, sat_declaration.created, sat_declaration.updated, sat_refresh.completed, sat_refresh.failed, idse_lote.processed, idse_emision.ready, idse_connection.failed, ticket.invoiced, ticket.included_in_global, pos.shift_closed, recurring_invoice.failed, quote.viewed, quote.accepted, quote.changes_requested, quote.rejected, quote.withdrawn, sales_order.confirmed, sales_order.customer_confirmed, sales_order.delivered, sales_order.paid, sales_order.canceled, purchase_order.created, purchase_order.approved, purchase_order.rejected, purchase_order.sent, purchase_order.partially_received, purchase_order.received, purchase_order.paid, purchase_order.closed, purchase_order.canceled, supplier_invoice.received, supplier_invoice.approved, supplier_invoice.rejected, supplier_invoice.scheduled, supplier_invoice.paid, portal_supplier.approved, payout.approved, payout.paid, payout.partially_paid, payout.failed, payout.canceled, payout_transfer.succeeded, payout_transfer.failed, payout_transfer.returned, issuer.ready, balance.low, usage.high, test_clock.ready o rule.matched. */
 	type: T;
 	/** Versión de la API con que se armó el objeto. */
 	api_version: string;
@@ -15205,6 +15349,7 @@ export type Event =
 	| EventBase<"retention.canceled", Retention>
 	| EventBase<"invoice_batch.completed", InvoiceBatch>
 	| EventBase<"payroll_batch.completed", PayrollBatch>
+	| EventBase<"retention_batch.completed", RetentionBatch>
 	| EventBase<"idse_lote.processed", IdseLote>
 	| EventBase<"idse_emision.ready", IdseEmision>
 	| EventBase<"idse_connection.failed", IdseConnection>
@@ -15840,6 +15985,17 @@ export interface AdvanceList {
 	object: "list";
 	/** Los objetos de esta página. */
 	data: Advance[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface RetentionBatchList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: RetentionBatch[];
 	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
 	has_more: boolean;
 	/** La ruta de esta lista. */
@@ -17206,7 +17362,7 @@ export interface InvoiceCreate {
 			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). En facturas sin Comercio Exterior puede omitirse. */
 			tax_id?: string;
 		};
-		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
+		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol, tabacos y nicotina (tasas 0.5, 2, 0.32 y 1), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
 	};
 	/** Conceptos (Conceptos), al menos uno. */
@@ -18226,6 +18382,12 @@ export interface ExternalPayrollReceiptCreate {
 	};
 	/** NumDiasPagados: de 0.001 a 36160, hasta 3 decimales. */
 	days: number;
+	/** Días trabajados del periodo. Solo se imprime en el PDF, debajo de los días pagados; no va en el XML (el complemento de nómina solo tiene NumDiasPagados). */
+	days_worked?: number;
+	/** Faltas del periodo. Solo se imprimen en el PDF; no van en el XML. Si las descontó con la deducción 020, también se ve esa deducción. */
+	absences?: number;
+	/** Días de incapacidad del periodo, aunque los pague el IMSS. Solo se imprimen en el PDF; no van en el XML (el nodo Incapacidades es solo con la percepción 014 o la deducción 006: use disabilities). */
+	disability_days?: number;
 	/** El patrón (Emisor del complemento): registro patronal y CURP si es persona física. */
 	employer?: {
 		/** Registro patronal. Sin el campo: el del emisor cuando el contrato es 01–08. null: sin registro patronal. */
@@ -18324,6 +18486,8 @@ export interface ExternalPayrollReceiptCreate {
 			/** Precio al otorgarse (PrecioAlOtorgarse). */
 			grant_price: number;
 		};
+		/** Lo que pagó esta percepción: los días del sueldo, los domingos de la prima dominical, los días de descanso o festivos trabajados, los días de vacaciones de la prima vacacional, las horas extra. Solo se imprime en la columna «Días» del PDF; no va en el XML (el complemento de nómina no tiene dónde). */
+		quantity?: number;
 	}[];
 	/** SeparacionIndemnizacion: con las percepciones 022, 023 o 025. */
 	separation?: {
@@ -18747,7 +18911,7 @@ export interface UpdateInvoiceParams {
 			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). En facturas sin Comercio Exterior puede omitirse. */
 			tax_id?: string;
 		};
-		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
+		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol, tabacos y nicotina (tasas 0.5, 2, 0.32 y 1), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
 	};
 	/** Conceptos (Conceptos), al menos uno. */
@@ -20308,7 +20472,7 @@ export interface CreateAdvanceParams {
 			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). En facturas sin Comercio Exterior puede omitirse. */
 			tax_id?: string;
 		};
-		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
+		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol, tabacos y nicotina (tasas 0.5, 2, 0.32 y 1), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
 	};
 	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 con régimen 616. */
@@ -20389,20 +20553,20 @@ export interface CreateRetentionParams {
 	};
 	/** Totales (Totales). */
 	totals?: {
-		/** Monto total de la operación (MontoTotOperacion). */
+		/** El límite es de 1,000,000,000,000 MXN por importe y también aplica al total retenido de la constancia. */
 		operation: number;
-		/** Monto gravado (MontoTotGrav). Por omisión, operation menos exempt. */
+		/** El límite es de 1,000,000,000,000 MXN por importe y también aplica al total retenido de la constancia. */
 		taxed?: number;
-		/** Monto exento (MontoTotExent). Por omisión 0. */
+		/** El límite es de 1,000,000,000,000 MXN por importe y también aplica al total retenido de la constancia. */
 		exempt?: number;
 	};
 	/** Impuestos del comprobante, por tipo. */
 	taxes?: {
 		/** Impuesto: isr, iva o ieps (ImpuestoRet 001, 002, 003). */
 		tax: string;
-		/** Base del impuesto retenido (BaseRet). */
+		/** El límite es de 1,000,000,000,000 MXN por importe y también aplica al total retenido de la constancia. */
 		base: number;
-		/** Monto retenido (MontoRet). */
+		/** El límite es de 1,000,000,000,000 MXN por importe y también aplica al total retenido de la constancia. */
 		amount: number;
 		/** Tipo de pago de la retención (TipoPagoRet): 01 definitivo IVA, 02 definitivo IEPS, 03 definitivo ISR, 04 provisional ISR. Por omisión el usual de cada impuesto. */
 		payment_type?: string;
@@ -20656,6 +20820,305 @@ export interface ListRetentionsParams {
 	"created[lt]"?: string;
 	/** Solo los que tienen este valor en esta llave de su metadata: metadata[pedido]=A-1042. Hasta 10 llaves, todas deben coincidir. */
 	metadata?: Record<string, string>;
+}
+
+export interface CreateRetentionBatchParams {
+	/** Emisor (iss_…). Si la llave tiene un solo emisor o la cuenta tiene uno solo, puede omitirse. */
+	issuer?: string;
+	/** Nombre del lote, para usted (Premios de diciembre). */
+	name?: string;
+	/** Las constancias: cada una como el cuerpo de POST /v1/retentions, sin issuer ni replaces. Hasta 1,000, o las de limits.retention_batch_items de su cuenta. */
+	retentions: {
+		/** Clave de la retención (CveRetenc), c_CveRetenc: 01 servicios profesionales, 05 arrendamiento, 14 dividendos, 16 intereses, 18 pagos al extranjero… Las claves 06, 14 a 24 llevan su complemento, como lo pide el catálogo del SAT (share_sale con 06 y 19, dividends con 14, distributable_remainder con 15, interest, trust_lease, foreign_payment, prize, trust, retirement_plan, mortgage_interest, financial_derivatives); 01, 02, 04 y 05 llevan foreign_payment cuando el receptor es extranjero; la 26 (plataformas tecnológicas) lleva platform, y sus totals y taxes se calculan de las operaciones. 27 y 28 no se pueden emitir aquí. */
+		code: string;
+		/** Descripción de la retención (DescRetenc); obligatoria con la clave 25 (otro tipo). */
+		description?: string | null;
+		/** Receptor de la constancia (Receptor): nacional con RFC y código postal, o extranjero. */
+		recipient: {
+			/** true si el receptor es extranjero (sin RFC). */
+			foreign?: boolean;
+			/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+			tax_id?: string | null;
+			/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
+			legal_name: string;
+			/** Código postal del domicilio fiscal, 5 dígitos, como en la constancia de situación fiscal. El de un emisor es el lugar de expedición (LugarExpedicion) de sus comprobantes. */
+			zip?: string;
+			/** CURP, 18 caracteres. */
+			curp?: string | null;
+		};
+		/** Periodo (Periodo): mes inicial, mes final y año. */
+		period: {
+			/** Año (Ejercicio). */
+			year: number;
+			/** Un solo mes, del 1 al 12 (MesIni y MesFin iguales). */
+			month?: number;
+			/** Mes inicial (MesIni), 1 a 12. */
+			from_month?: number;
+			/** Mes final (MesFin), 1 a 12, del mismo año. */
+			to_month?: number;
+		};
+		/** Totales (Totales). */
+		totals?: {
+			/** El límite es de 1,000,000,000,000 MXN por importe y también aplica al total retenido de la constancia. */
+			operation: number;
+			/** El límite es de 1,000,000,000,000 MXN por importe y también aplica al total retenido de la constancia. */
+			taxed?: number;
+			/** El límite es de 1,000,000,000,000 MXN por importe y también aplica al total retenido de la constancia. */
+			exempt?: number;
+		};
+		/** Impuestos del comprobante, por tipo. */
+		taxes?: {
+			/** Impuesto: isr, iva o ieps (ImpuestoRet 001, 002, 003). */
+			tax: string;
+			/** El límite es de 1,000,000,000,000 MXN por importe y también aplica al total retenido de la constancia. */
+			base: number;
+			/** El límite es de 1,000,000,000,000 MXN por importe y también aplica al total retenido de la constancia. */
+			amount: number;
+			/** Tipo de pago de la retención (TipoPagoRet): 01 definitivo IVA, 02 definitivo IEPS, 03 definitivo ISR, 04 provisional ISR. Por omisión el usual de cada impuesto. */
+			payment_type?: string;
+		}[];
+		/** Complemento de servicios de plataformas tecnológicas (ServiciosPlataformasTecnologicas 1.0), obligatorio con code 26: una constancia por mes, receptor y tipo de servicio. totals y taxes se calculan de services con las tasas del SAT (ISR de LISR 113-A y LIF 2026 art. 25; IVA 50% o 100%; IEPS en apuestas); si los manda, deben coincidir. */
+		platform?: {
+			/** Tipo de servicio (TipoDeServ), c_TipoDeServ: 01 transporte de pasajeros, 02 entrega de alimentos, 03 entrega de bienes, 04 hospedaje, 05 comercio de bienes, 06 otros servicios, 07 a 09 servicios digitales de extranjeros, 11 apuestas y sorteos (desde 2026). */
+			type: string;
+			/** Cada cuánto paga la plataforma (Periodicidad): 01 semanal, 02 mensual (por omisión), 03 diaria, 04 quincenal, 05 otra. */
+			periodicity?: string;
+			/** true si la persona física optó por que el ISR retenido sea pago definitivo (LISR 113-B): TipoPagoRet 03 en lugar de 04. */
+			isr_definitive?: boolean;
+			/** true si se le deposita en una cuenta en el extranjero: se retiene el 100% del IVA (LIF 2026 art. 25-IX-c). */
+			foreign_account?: boolean;
+			/** Cada operación (DetallesDelServicio), hasta 5,000. Lo pagado en efectivo (payment_form 01) va en la constancia pero no en las bases. */
+			services: {
+				/** Fecha en que el cliente pagó (FechaServ), AAAA-MM-DD, dentro del mes del periodo. */
+				date: string;
+				/** Forma de pago de la operación (FormaPagoServ), c_FormaPagoServ: 01 efectivo, 02 transferencia, 03 tarjeta de crédito, 04 monedero, 05 dinero electrónico, 06 débito, 07 tarjeta de servicios, 08 intermediario de pagos, 09 premios o bonificaciones. */
+				payment_form: string;
+				/** Precio sin IVA (PrecioServSinIVA). */
+				price: number;
+				/** Tasa del impuesto trasladado (TasaCuota): 0.16 (por omisión), 0.08 o 0 de IVA; 0.5 de IEPS solo con type 11, donde cada jugada va dos veces: una operación con su IVA y otra con su IEPS (el SAT pide un impuesto por operación). Sin tasa en premios (09), que desde 2026 no suman en totals. */
+				rate?: number | string | null;
+				/** Subtipo (SubTipServ), c_SubTipoServ: con type 01, 01 personal (por omisión), 02 compartido, 03 plus o 04 cancelación; con type 11, 08 apuestas (por omisión) o 09 sorteos. */
+				subtype?: string | null;
+				/** RFC (persona física) del tercero autorizado que prestó el servicio (RFCTerceroAutorizado). */
+				authorized_tax_id?: string | null;
+				/** Comisión de la plataforma por la operación (ComisionDelServicio): amount mayor que cero y percent opcional (0.001 a 1). Obligatoria en cada operación con IVA; no va en premios ni en las de IEPS. */
+				commission?: {
+					/** Importe. */
+					amount: number;
+					/** El porcentaje de la comisión sobre el precio, de 0.001 a 1 (0.25 es 25%). Opcional. */
+					percent?: number | null;
+				} | null;
+				/** Contribución gubernamental pagada, como el impuesto sobre hospedaje (ContribucionGubernamental): amount de al menos 1.00 y state (01 a 32). */
+				contribution?: {
+					/** Importe. */
+					amount: number;
+					/** Entidad federativa donde trabaja (ClaveEntFed): JAL, CMX, NLE… */
+					state: string;
+				} | null;
+			}[];
+		};
+		/** Complemento de dividendos. */
+		dividends?: {
+			/** Tipo de dividendo o utilidad distribuida (CveTipDivOUtil), c_TipoDividendoOUtilidadDistribuida. */
+			type: "01" | "02" | "03" | "04" | "05" | "06";
+			/** ISR acreditable en México (MontISRAcredRetMexico). */
+			isr_mexico: number;
+			/** ISR acreditable en el extranjero (MontISRAcredRetExtranjero). */
+			isr_foreign: number;
+			/** Retención en el extranjero sobre dividendos (MontRetExtDivExt). */
+			foreign_retention?: number | null;
+			/** Tipo de sociedad que distribuye (TipoSocDistrDiv): nacional o extranjera. */
+			company: "nacional" | "extranjera";
+			/** ISR acreditable nacional (MontISRAcredNal). */
+			national_credit?: number | null;
+			/** Dividendo acumulable nacional (MontDivAcumNal). */
+			accumulated_national?: number | null;
+			/** Dividendo acumulable extranjero (MontDivAcumExt). */
+			accumulated_foreign?: number | null;
+		};
+		/** Complemento de intereses. */
+		interest?: {
+			/** true si los intereses vienen del sistema financiero (SistFinanciero). */
+			financial_system: boolean;
+			/** true si se retiraron los intereses en el periodo (RetiroAORESRetInt). */
+			retirement: boolean;
+			/** true si son operaciones financieras derivadas (OperFinancDerivad). */
+			derivatives: boolean;
+			/** Interés nominal (MontIntNominal). */
+			nominal: number;
+			/** Interés real (MontIntReal). */
+			real: number;
+			/** Pérdida (Perdida). */
+			loss: number;
+		};
+		/** Complemento de pagos a extranjeros: obligatorio con code 18, y con 01, 02, 04 y 05 cuando el receptor es extranjero. */
+		foreign_payment?: {
+			/** true si quien recibe es el beneficiario efectivo (EsBenefEfectDelCobro). */
+			beneficiary: boolean;
+			/** País de residencia del extranjero (PaisDeResidParaEfecFisc), 2 letras. */
+			country?: string | null;
+			/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
+			concept: "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
+			/** Descripción del concepto (DescripcionConcepto). */
+			description: string;
+			/** RFC del beneficiario, si no es quien recibe (RFC). */
+			beneficiary_tax_id?: string | null;
+			/** CURP del beneficiario (CURP). */
+			beneficiary_curp?: string | null;
+			/** Nombre o razón social del beneficiario (NomDenRazSocB). */
+			beneficiary_name?: string | null;
+		};
+		/** Complemento de dividendos con su nodo Remanente (remanente distribuible), obligatorio con code 15. Si no lo manda, va sin proporción. */
+		distributable_remainder?: {
+			/** Porcentaje de participación del integrante o socio en el remanente (ProporcionRem), opcional. */
+			proportion?: number | null;
+		};
+		/** Complemento de arrendamiento en fideicomiso (Arrendamientoenfideicomiso 1.0), obligatorio con code 17. */
+		trust_lease?: {
+			/** Pago provisional que el fiduciario efectuó al arrendador en el periodo (PagProvEfecPorFiduc). */
+			trustee_payment: number;
+			/** Rendimientos del periodo por el arrendamiento de los bienes (RendimFideicom). */
+			income: number;
+			/** Deducciones del arrendamiento en el periodo (DeduccCorresp). */
+			deductions: number;
+			/** Monto total retenido del arrendamiento en el periodo (MontTotRet). */
+			withheld_total?: number | null;
+			/** Resultado fiscal distribuido por FIBRAS (MontResFiscDistFibras). */
+			fibra_result?: number | null;
+			/** Monto de otros conceptos distribuidos (MontOtrosConceptDistr). */
+			other_amount?: number | null;
+			/** Qué son los otros conceptos distribuidos (DescrMontOtrosConceptDistr); obligatoria con other_amount. */
+			other_description?: string | null;
+		};
+		/** Complemento de enajenación de acciones u operaciones de valores (EnajenaciondeAcciones 1.0), obligatorio con code 06 y 19. */
+		share_sale?: {
+			/** Descripción del contrato de intermediación (ContratoIntermediacion). */
+			contract: string;
+			/** Ganancia obtenida (Ganancia). */
+			gain: number;
+			/** Pérdida (Perdida). */
+			loss: number;
+		};
+		/** Complemento de premios (Premios 1.0), obligatorio con code 20. Sus montos son los de totals. */
+		prize?: {
+			/** Entidad federativa donde se paga el premio (EntidadFederativa), c_EntidadesFederativas de catRetenciones: 01 Aguascalientes … 09 Ciudad de México … 32 Zacatecas. */
+			state: string;
+		};
+		/** Complemento de fideicomisos que no realizan actividades empresariales (Fideicomisonoempresarial 1.0), obligatorio con code 21. */
+		trust?: {
+			/** Ingresos o entradas del fideicomiso en el periodo (IngresosOEntradas) y la parte del receptor. */
+			income: {
+				/** Concepto de los ingresos (IntegracIngresos/Concepto), hasta 100 caracteres. */
+				concept: string;
+				/** Ingresos totales del fideicomiso en el periodo (MontTotEntradasPeriodo). */
+				total: number;
+				/** Parte proporcional de los ingresos acumulables del receptor (PartPropAcumDelFideicom). */
+				share: number;
+				/** Proporción de participación del receptor según el contrato (PropDelMontTot). */
+				proportion: number;
+			};
+			/** Deducciones o salidas del fideicomiso en el periodo (DeduccOSalidas) y la parte del receptor. */
+			deductions: {
+				/** Concepto de los egresos (IntegracEgresos/ConceptoS), hasta 100 caracteres. */
+				concept: string;
+				/** Egresos totales del fideicomiso en el periodo (MontTotEgresPeriodo). */
+				total: number;
+				/** Parte proporcional de las deducciones autorizadas del receptor (PartPropDelFideicom). */
+				share: number;
+				/** Proporción de participación del receptor según el contrato (PropDelMontTot). */
+				proportion: number;
+			};
+			/** Retención efectuada al fideicomiso (RetEfectFideicomiso). */
+			withholding: {
+				/** Monto de la retención (MontRetRelPagFideic). */
+				amount: number;
+				/** Descripción de la retención (DescRetRelPagFideic), hasta 100 caracteres. */
+				description: string;
+			};
+		};
+		/** Complemento de planes personales de retiro (Planesderetiro 1.1), obligatorio con code 22: lo del año anterior. */
+		retirement_plan?: {
+			/** true si el plan es del sistema financiero (SistemaFinanc). */
+			financial_system: boolean;
+			/** Aportaciones actualizadas del año anterior (MontTotAportAnioInmAnterior). */
+			contributions_last_year?: number | null;
+			/** Intereses reales devengados o percibidos el año anterior (MontIntRealesDevengAniooInmAnt). */
+			real_interest: number;
+			/** true si hubo retiros antes de cumplir los requisitos de permanencia (HuboRetirosAnioInmAntPer). */
+			early_withdrawals: boolean;
+			/** Monto retirado antes de cumplir la permanencia (MontTotRetiradoAnioInmAntPer); obligatorio con early_withdrawals. */
+			early_withdrawn?: number | null;
+			/** Monto exento de lo retirado el año anterior (MontTotExentRetiradoAnioInmAnt). */
+			exempt_withdrawn?: number | null;
+			/** Excedente del monto exento de lo retirado el año anterior (MontTotExedenteAnioInmAnt). */
+			excess_withdrawn?: number | null;
+			/** true si hubo retiros el año anterior (HuboRetirosAnioInmAnt). */
+			withdrawals: boolean;
+			/** Monto retirado el año anterior (MontTotRetiradoAnioInmAnt); obligatorio con withdrawals. */
+			withdrawn?: number | null;
+			/** Número de referencia, contrato o cuenta del cliente (NumReferencia). */
+			reference?: string | null;
+			/** Aportaciones o depósitos (AportacionesODepositos), uno por tipo y hasta tres. */
+			contributions?: {
+				/** Tipo de aportación (TipoAportacionODeposito): a (art. 151 fracc. V LISR), b (art. 185 LISR) o c (art. 258 RLISR, con trustee_rfc). */
+				type: "a" | "b" | "c";
+				/** Monto de la aportación o depósito (MontAportODep). */
+				amount: number;
+				/** RFC de la fiduciaria que administra el plan (RFCFiduciaria); obligatorio con el tipo c. */
+				trustee_rfc?: string | null;
+			}[];
+		};
+		/** Complemento de intereses reales deducibles por créditos hipotecarios (Intereseshipotecarios 1.0), obligatorio con code 23. */
+		mortgage_interest?: {
+			/** true si el crédito lo otorgó una institución financiera (CreditoDeInstFinanc). */
+			financial_institution: boolean;
+			/** Saldo insoluto al 31 de diciembre del año anterior, o a la fecha del contrato si es de este año (SaldoInsoluto). */
+			outstanding_balance: number;
+			/** Proporción deducible del crédito sobre los intereses reales devengados y pagados (PropDeducDelCredit). */
+			deductible_proportion?: number | null;
+			/** Intereses nominales devengados (MontTotIntNominalesDev). */
+			nominal_accrued?: number | null;
+			/** Intereses nominales devengados y pagados (MontTotIntNominalesDevYPag). */
+			nominal_accrued_paid?: number | null;
+			/** Intereses reales pagados deducibles (MontTotIntRealPagDeduc). */
+			real_deductible?: number | null;
+			/** Número de contrato del crédito hipotecario (NumContrato). */
+			contract?: string | null;
+		};
+		/** Complemento de operaciones financieras derivadas de capital (Operacionesconderivados 1.0), obligatorio con code 24. */
+		financial_derivatives?: {
+			/** Ganancia acumulable (MontGanAcum). */
+			gain: number;
+			/** Pérdida deducible (MontPerdDed). */
+			loss: number;
+		};
+		/** true para mandar el PDF y el XML por correo al timbrar, con el diseño de Fiscalisto. Por omisión no se envía. A un cliente con «Enviar al timbrar: Nunca» no se le envía aunque sea true: warnings lo dice y POST /v1/invoices/{id}/send sí se la manda. */
+		send_email?: boolean;
+		/** Correo a donde se envía (varios separados por comas). Solo se usa si se pide enviarlo. */
+		email?: string;
+		/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
+		metadata?: Record<string, string>;
+		/** Su referencia de esta constancia (hasta 100 caracteres, única en el lote): vuelve en `retentions[].reference`. */
+		reference?: string;
+	}[];
+}
+
+/** Los parámetros de GET /v1/retention_batches. */
+export interface ListRetentionBatchesParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
 }
 
 /** Los parámetros de GET /v1/retentions/{id}. */
@@ -22929,7 +23392,7 @@ export interface CreateRuleParams {
 		match?: "all" | "any";
 		/** Las condiciones sueltas. */
 		conditions?: {
-			/** Qué se revisa. Facturas: supplier, customer, supplierGroup (recibidas: el grupo del proveedor, sgr_…), customerGroup (emitidas: el grupo del cliente, cgr_…), partyName, ownRfc, direction (received/issued, en invoice.paid e invoice.canceled), category (categoría de gasto), tags (tag_…), total, subtotal, iva, saldo, saldoPct (el saldo en % del total), orderDiff (recibidas: cuánto pasa de sus órdenes, en %), orderTotal (recibidas: el total de sus órdenes, en pesos), lastTotal (el total de la factura anterior de ese proveedor o cliente), avgTotal (el promedio de sus facturas en los últimos 6 meses), age (días desde su fecha), weekday (el día de su fecha: lun, mar, mie, jue, vie, sab, dom), newParty (la primera factura de ese proveedor o cliente), monthTotal (lo facturado ese mes por ese proveedor o cliente, en pesos), dayCount (sus facturas ese día), opinion (recibidas: la opinión 32-D del proveedor en el portal: positive, negative, expired o none), satList (está en una lista del SAT: 69-B o 69), hasOrder (recibidas: ligada a una orden de compra), payoutAmount, newAccount y accountCheck (en payout.*: lo que se le paga al proveedor en el pago, si es el primer pago a esa cuenta y cómo se verificó: bank, hand o none), tipo, metodo, forma, uso, moneda, serie, concept, clave, costCenter, ivaRetenido, isrRetenido, hasFindings. Órdenes de compra: supplier, supplierGroup (sgr_…), ownRfc, total, category, warehouse, stage, createdBy, moneda, note, project (el id del proyecto), paymentDays, deliveryDays (días para la entrega), advance (lleva anticipo), newSupplier (la primera orden a ese proveedor), monthTotal (lo ordenado ese mes a ese proveedor, en pesos), lastTotal (el total de la orden anterior a ese proveedor), avgTotal (el promedio de sus órdenes en los últimos 6 meses). Movimientos del banco: flow (out: retiro; in: depósito), description (el texto del banco), reference, amount, bankAccount (los últimos 4 dígitos de la cuenta), ownRfc, classification (de un depósito: prestamo, traspaso, devolucion o intereses), monthDay (el día del mes), weekday. Avisos del SAT (sat.*): party (supplier/customer/own), supplier, customer, supplierGroup, customerGroup, ownRfc, list (69b, 69b_bis, 69_no_localizados, 69_exigibles, 69_firmes, 69_sentencias, 69_cancelados, 69_csd_sin_efectos), situation (presunto, definitivo, desvirtuado, sentencia_favorable, listado), billed12m (lo facturado con ese RFC en 12 meses, en pesos), balance (su saldo pendiente) en sat.listed; sentido y previous (positivo, negativo, sin_obligaciones, suspendido; previous también ninguno) y pending (obligaciones pendientes) en sat.opinion; kind (comunicado, notificacion, sin_medios), urgency (urgente, atender, informativo) y text (el asunto) en sat.buzon; certificate (csd, efirma) y daysLeft (días para vencer; negativo si ya venció) en sat.certificate. */
+			/** Qué se revisa. Facturas: supplier, customer, supplierGroup (recibidas: el grupo del proveedor, sgr_…), customerGroup (emitidas: el grupo del cliente, cgr_…), partyName, ownRfc, direction (received/issued, en invoice.paid e invoice.canceled), category (categoría de gasto), tags (tag_…), total, subtotal, iva, saldo, saldoPct (el saldo en % del total), orderDiff (recibidas: cuánto pasa de sus órdenes, en %), orderTotal (recibidas: el total de sus órdenes, en pesos), lastTotal (el total de la factura anterior de ese proveedor o cliente), avgTotal (el promedio de sus facturas en los últimos 6 meses), age (días desde su fecha), weekday (el día de su fecha: lun, mar, mie, jue, vie, sab, dom), newParty (la primera factura de ese proveedor o cliente), monthTotal (lo facturado ese mes por ese proveedor o cliente, en pesos), dayCount (sus facturas ese día), opinion (recibidas: la opinión 32-D del proveedor en el portal: positive, negative, expired o none), satList (está en una lista del SAT: 69-B, 69 o publicado por el art. 49 Bis), hasOrder (recibidas: ligada a una orden de compra), payoutAmount, newAccount y accountCheck (en payout.*: lo que se le paga al proveedor en el pago, si es el primer pago a esa cuenta y cómo se verificó: bank, hand o none), tipo, metodo, forma, uso, moneda, serie, concept, clave, costCenter, ivaRetenido, isrRetenido, hasFindings. Órdenes de compra: supplier, supplierGroup (sgr_…), ownRfc, total, category, warehouse, stage, createdBy, moneda, note, project (el id del proyecto), paymentDays, deliveryDays (días para la entrega), advance (lleva anticipo), newSupplier (la primera orden a ese proveedor), monthTotal (lo ordenado ese mes a ese proveedor, en pesos), lastTotal (el total de la orden anterior a ese proveedor), avgTotal (el promedio de sus órdenes en los últimos 6 meses). Movimientos del banco: flow (out: retiro; in: depósito), description (el texto del banco), reference, amount, bankAccount (los últimos 4 dígitos de la cuenta), ownRfc, classification (de un depósito: prestamo, traspaso, devolucion o intereses), monthDay (el día del mes), weekday. Avisos del SAT (sat.*): party (supplier/customer/own), supplier, customer, supplierGroup, customerGroup, ownRfc, list (69b, 69b_bis, 49bis, 69_no_localizados, 69_exigibles, 69_firmes, 69_sentencias, 69_cancelados, 69_csd_sin_efectos), situation (presunto, definitivo, desvirtuado, sentencia_favorable, listado), billed12m (lo facturado con ese RFC en 12 meses, en pesos), balance (su saldo pendiente) en sat.listed; sentido y previous (positivo, negativo, sin_obligaciones, suspendido; previous también ninguno) y pending (obligaciones pendientes) en sat.opinion; kind (comunicado, notificacion, sin_medios), urgency (urgente, atender, informativo) y text (el asunto) en sat.buzon; certificate (csd, efirma) y daysLeft (días para vencer; negativo si ya venció) en sat.certificate. */
 			field: string;
 			/** Listas: is (alguno de values), not (ninguno), set, unset. Montos (MXN): gte, lte, between (value y to; o contra otro campo con compare_to). Texto: contains, not_contains, starts (text; sin importar acentos ni mayúsculas), set, unset. Sí/no: yes, no. */
 			operator: "is" | "not" | "gte" | "lte" | "between" | "contains" | "not_contains" | "starts" | "yes" | "no" | "set" | "unset";
@@ -22950,7 +23413,7 @@ export interface CreateRuleParams {
 			match: "all" | "any";
 			/** Las condiciones del grupo. */
 			conditions: {
-				/** Qué se revisa. Facturas: supplier, customer, supplierGroup (recibidas: el grupo del proveedor, sgr_…), customerGroup (emitidas: el grupo del cliente, cgr_…), partyName, ownRfc, direction (received/issued, en invoice.paid e invoice.canceled), category (categoría de gasto), tags (tag_…), total, subtotal, iva, saldo, saldoPct (el saldo en % del total), orderDiff (recibidas: cuánto pasa de sus órdenes, en %), orderTotal (recibidas: el total de sus órdenes, en pesos), lastTotal (el total de la factura anterior de ese proveedor o cliente), avgTotal (el promedio de sus facturas en los últimos 6 meses), age (días desde su fecha), weekday (el día de su fecha: lun, mar, mie, jue, vie, sab, dom), newParty (la primera factura de ese proveedor o cliente), monthTotal (lo facturado ese mes por ese proveedor o cliente, en pesos), dayCount (sus facturas ese día), opinion (recibidas: la opinión 32-D del proveedor en el portal: positive, negative, expired o none), satList (está en una lista del SAT: 69-B o 69), hasOrder (recibidas: ligada a una orden de compra), payoutAmount, newAccount y accountCheck (en payout.*: lo que se le paga al proveedor en el pago, si es el primer pago a esa cuenta y cómo se verificó: bank, hand o none), tipo, metodo, forma, uso, moneda, serie, concept, clave, costCenter, ivaRetenido, isrRetenido, hasFindings. Órdenes de compra: supplier, supplierGroup (sgr_…), ownRfc, total, category, warehouse, stage, createdBy, moneda, note, project (el id del proyecto), paymentDays, deliveryDays (días para la entrega), advance (lleva anticipo), newSupplier (la primera orden a ese proveedor), monthTotal (lo ordenado ese mes a ese proveedor, en pesos), lastTotal (el total de la orden anterior a ese proveedor), avgTotal (el promedio de sus órdenes en los últimos 6 meses). Movimientos del banco: flow (out: retiro; in: depósito), description (el texto del banco), reference, amount, bankAccount (los últimos 4 dígitos de la cuenta), ownRfc, classification (de un depósito: prestamo, traspaso, devolucion o intereses), monthDay (el día del mes), weekday. Avisos del SAT (sat.*): party (supplier/customer/own), supplier, customer, supplierGroup, customerGroup, ownRfc, list (69b, 69b_bis, 69_no_localizados, 69_exigibles, 69_firmes, 69_sentencias, 69_cancelados, 69_csd_sin_efectos), situation (presunto, definitivo, desvirtuado, sentencia_favorable, listado), billed12m (lo facturado con ese RFC en 12 meses, en pesos), balance (su saldo pendiente) en sat.listed; sentido y previous (positivo, negativo, sin_obligaciones, suspendido; previous también ninguno) y pending (obligaciones pendientes) en sat.opinion; kind (comunicado, notificacion, sin_medios), urgency (urgente, atender, informativo) y text (el asunto) en sat.buzon; certificate (csd, efirma) y daysLeft (días para vencer; negativo si ya venció) en sat.certificate. */
+				/** Qué se revisa. Facturas: supplier, customer, supplierGroup (recibidas: el grupo del proveedor, sgr_…), customerGroup (emitidas: el grupo del cliente, cgr_…), partyName, ownRfc, direction (received/issued, en invoice.paid e invoice.canceled), category (categoría de gasto), tags (tag_…), total, subtotal, iva, saldo, saldoPct (el saldo en % del total), orderDiff (recibidas: cuánto pasa de sus órdenes, en %), orderTotal (recibidas: el total de sus órdenes, en pesos), lastTotal (el total de la factura anterior de ese proveedor o cliente), avgTotal (el promedio de sus facturas en los últimos 6 meses), age (días desde su fecha), weekday (el día de su fecha: lun, mar, mie, jue, vie, sab, dom), newParty (la primera factura de ese proveedor o cliente), monthTotal (lo facturado ese mes por ese proveedor o cliente, en pesos), dayCount (sus facturas ese día), opinion (recibidas: la opinión 32-D del proveedor en el portal: positive, negative, expired o none), satList (está en una lista del SAT: 69-B, 69 o publicado por el art. 49 Bis), hasOrder (recibidas: ligada a una orden de compra), payoutAmount, newAccount y accountCheck (en payout.*: lo que se le paga al proveedor en el pago, si es el primer pago a esa cuenta y cómo se verificó: bank, hand o none), tipo, metodo, forma, uso, moneda, serie, concept, clave, costCenter, ivaRetenido, isrRetenido, hasFindings. Órdenes de compra: supplier, supplierGroup (sgr_…), ownRfc, total, category, warehouse, stage, createdBy, moneda, note, project (el id del proyecto), paymentDays, deliveryDays (días para la entrega), advance (lleva anticipo), newSupplier (la primera orden a ese proveedor), monthTotal (lo ordenado ese mes a ese proveedor, en pesos), lastTotal (el total de la orden anterior a ese proveedor), avgTotal (el promedio de sus órdenes en los últimos 6 meses). Movimientos del banco: flow (out: retiro; in: depósito), description (el texto del banco), reference, amount, bankAccount (los últimos 4 dígitos de la cuenta), ownRfc, classification (de un depósito: prestamo, traspaso, devolucion o intereses), monthDay (el día del mes), weekday. Avisos del SAT (sat.*): party (supplier/customer/own), supplier, customer, supplierGroup, customerGroup, ownRfc, list (69b, 69b_bis, 49bis, 69_no_localizados, 69_exigibles, 69_firmes, 69_sentencias, 69_cancelados, 69_csd_sin_efectos), situation (presunto, definitivo, desvirtuado, sentencia_favorable, listado), billed12m (lo facturado con ese RFC en 12 meses, en pesos), balance (su saldo pendiente) en sat.listed; sentido y previous (positivo, negativo, sin_obligaciones, suspendido; previous también ninguno) y pending (obligaciones pendientes) en sat.opinion; kind (comunicado, notificacion, sin_medios), urgency (urgente, atender, informativo) y text (el asunto) en sat.buzon; certificate (csd, efirma) y daysLeft (días para vencer; negativo si ya venció) en sat.certificate. */
 				field: string;
 				/** Listas: is (alguno de values), not (ninguno), set, unset. Montos (MXN): gte, lte, between (value y to; o contra otro campo con compare_to). Texto: contains, not_contains, starts (text; sin importar acentos ni mayúsculas), set, unset. Sí/no: yes, no. */
 				operator: "is" | "not" | "gte" | "lte" | "between" | "contains" | "not_contains" | "starts" | "yes" | "no" | "set" | "unset";
@@ -23022,7 +23485,7 @@ export interface CreateRuleParams {
 		severity?: "critical" | "warning" | "info";
 		/** flag: qué revisar, como sale en Hallazgos. */
 		detail?: string | null;
-		/** review_findings: los hallazgos que da por revisados (sus códigos, `code` en GET /v1/sat_findings). No los que cambian impuestos o la lista negra: cancelado, efos_definitivo, efos_presunto, lista_69b_bis, lista_69. */
+		/** review_findings: los hallazgos que da por revisados (sus códigos, `code` en GET /v1/sat_findings). No los que cambian impuestos o la lista negra: cancelado, efos_definitivo, efos_presunto, lista_69b_bis, lista_49bis, lista_69. */
 		findings?: string[];
 	}[];
 	/** Si no: de 0 a 8 acciones, las mismas de actions, que hace cuando sus condiciones no se cumplen. Solo con condiciones; [] las quita. */
@@ -23080,7 +23543,7 @@ export interface CreateRuleParams {
 		severity?: "critical" | "warning" | "info";
 		/** flag: qué revisar, como sale en Hallazgos. */
 		detail?: string | null;
-		/** review_findings: los hallazgos que da por revisados (sus códigos, `code` en GET /v1/sat_findings). No los que cambian impuestos o la lista negra: cancelado, efos_definitivo, efos_presunto, lista_69b_bis, lista_69. */
+		/** review_findings: los hallazgos que da por revisados (sus códigos, `code` en GET /v1/sat_findings). No los que cambian impuestos o la lista negra: cancelado, efos_definitivo, efos_presunto, lista_69b_bis, lista_49bis, lista_69. */
 		findings?: string[];
 	}[];
 	/** true: corre una sola vez por factura, orden o movimiento. Por omisión true, salvo purchase_order.saved. */
@@ -23146,7 +23609,7 @@ export interface CreateRuleParams {
 			severity?: "critical" | "warning" | "info";
 			/** flag: qué revisar, como sale en Hallazgos. */
 			detail?: string | null;
-			/** review_findings: los hallazgos que da por revisados (sus códigos, `code` en GET /v1/sat_findings). No los que cambian impuestos o la lista negra: cancelado, efos_definitivo, efos_presunto, lista_69b_bis, lista_69. */
+			/** review_findings: los hallazgos que da por revisados (sus códigos, `code` en GET /v1/sat_findings). No los que cambian impuestos o la lista negra: cancelado, efos_definitivo, efos_presunto, lista_69b_bis, lista_49bis, lista_69. */
 			findings?: string[];
 		}[];
 	}[];
@@ -23194,7 +23657,7 @@ export interface UpdateRuleParams {
 		match?: "all" | "any";
 		/** Las condiciones sueltas. */
 		conditions?: {
-			/** Qué se revisa. Facturas: supplier, customer, supplierGroup (recibidas: el grupo del proveedor, sgr_…), customerGroup (emitidas: el grupo del cliente, cgr_…), partyName, ownRfc, direction (received/issued, en invoice.paid e invoice.canceled), category (categoría de gasto), tags (tag_…), total, subtotal, iva, saldo, saldoPct (el saldo en % del total), orderDiff (recibidas: cuánto pasa de sus órdenes, en %), orderTotal (recibidas: el total de sus órdenes, en pesos), lastTotal (el total de la factura anterior de ese proveedor o cliente), avgTotal (el promedio de sus facturas en los últimos 6 meses), age (días desde su fecha), weekday (el día de su fecha: lun, mar, mie, jue, vie, sab, dom), newParty (la primera factura de ese proveedor o cliente), monthTotal (lo facturado ese mes por ese proveedor o cliente, en pesos), dayCount (sus facturas ese día), opinion (recibidas: la opinión 32-D del proveedor en el portal: positive, negative, expired o none), satList (está en una lista del SAT: 69-B o 69), hasOrder (recibidas: ligada a una orden de compra), payoutAmount, newAccount y accountCheck (en payout.*: lo que se le paga al proveedor en el pago, si es el primer pago a esa cuenta y cómo se verificó: bank, hand o none), tipo, metodo, forma, uso, moneda, serie, concept, clave, costCenter, ivaRetenido, isrRetenido, hasFindings. Órdenes de compra: supplier, supplierGroup (sgr_…), ownRfc, total, category, warehouse, stage, createdBy, moneda, note, project (el id del proyecto), paymentDays, deliveryDays (días para la entrega), advance (lleva anticipo), newSupplier (la primera orden a ese proveedor), monthTotal (lo ordenado ese mes a ese proveedor, en pesos), lastTotal (el total de la orden anterior a ese proveedor), avgTotal (el promedio de sus órdenes en los últimos 6 meses). Movimientos del banco: flow (out: retiro; in: depósito), description (el texto del banco), reference, amount, bankAccount (los últimos 4 dígitos de la cuenta), ownRfc, classification (de un depósito: prestamo, traspaso, devolucion o intereses), monthDay (el día del mes), weekday. Avisos del SAT (sat.*): party (supplier/customer/own), supplier, customer, supplierGroup, customerGroup, ownRfc, list (69b, 69b_bis, 69_no_localizados, 69_exigibles, 69_firmes, 69_sentencias, 69_cancelados, 69_csd_sin_efectos), situation (presunto, definitivo, desvirtuado, sentencia_favorable, listado), billed12m (lo facturado con ese RFC en 12 meses, en pesos), balance (su saldo pendiente) en sat.listed; sentido y previous (positivo, negativo, sin_obligaciones, suspendido; previous también ninguno) y pending (obligaciones pendientes) en sat.opinion; kind (comunicado, notificacion, sin_medios), urgency (urgente, atender, informativo) y text (el asunto) en sat.buzon; certificate (csd, efirma) y daysLeft (días para vencer; negativo si ya venció) en sat.certificate. */
+			/** Qué se revisa. Facturas: supplier, customer, supplierGroup (recibidas: el grupo del proveedor, sgr_…), customerGroup (emitidas: el grupo del cliente, cgr_…), partyName, ownRfc, direction (received/issued, en invoice.paid e invoice.canceled), category (categoría de gasto), tags (tag_…), total, subtotal, iva, saldo, saldoPct (el saldo en % del total), orderDiff (recibidas: cuánto pasa de sus órdenes, en %), orderTotal (recibidas: el total de sus órdenes, en pesos), lastTotal (el total de la factura anterior de ese proveedor o cliente), avgTotal (el promedio de sus facturas en los últimos 6 meses), age (días desde su fecha), weekday (el día de su fecha: lun, mar, mie, jue, vie, sab, dom), newParty (la primera factura de ese proveedor o cliente), monthTotal (lo facturado ese mes por ese proveedor o cliente, en pesos), dayCount (sus facturas ese día), opinion (recibidas: la opinión 32-D del proveedor en el portal: positive, negative, expired o none), satList (está en una lista del SAT: 69-B, 69 o publicado por el art. 49 Bis), hasOrder (recibidas: ligada a una orden de compra), payoutAmount, newAccount y accountCheck (en payout.*: lo que se le paga al proveedor en el pago, si es el primer pago a esa cuenta y cómo se verificó: bank, hand o none), tipo, metodo, forma, uso, moneda, serie, concept, clave, costCenter, ivaRetenido, isrRetenido, hasFindings. Órdenes de compra: supplier, supplierGroup (sgr_…), ownRfc, total, category, warehouse, stage, createdBy, moneda, note, project (el id del proyecto), paymentDays, deliveryDays (días para la entrega), advance (lleva anticipo), newSupplier (la primera orden a ese proveedor), monthTotal (lo ordenado ese mes a ese proveedor, en pesos), lastTotal (el total de la orden anterior a ese proveedor), avgTotal (el promedio de sus órdenes en los últimos 6 meses). Movimientos del banco: flow (out: retiro; in: depósito), description (el texto del banco), reference, amount, bankAccount (los últimos 4 dígitos de la cuenta), ownRfc, classification (de un depósito: prestamo, traspaso, devolucion o intereses), monthDay (el día del mes), weekday. Avisos del SAT (sat.*): party (supplier/customer/own), supplier, customer, supplierGroup, customerGroup, ownRfc, list (69b, 69b_bis, 49bis, 69_no_localizados, 69_exigibles, 69_firmes, 69_sentencias, 69_cancelados, 69_csd_sin_efectos), situation (presunto, definitivo, desvirtuado, sentencia_favorable, listado), billed12m (lo facturado con ese RFC en 12 meses, en pesos), balance (su saldo pendiente) en sat.listed; sentido y previous (positivo, negativo, sin_obligaciones, suspendido; previous también ninguno) y pending (obligaciones pendientes) en sat.opinion; kind (comunicado, notificacion, sin_medios), urgency (urgente, atender, informativo) y text (el asunto) en sat.buzon; certificate (csd, efirma) y daysLeft (días para vencer; negativo si ya venció) en sat.certificate. */
 			field: string;
 			/** Listas: is (alguno de values), not (ninguno), set, unset. Montos (MXN): gte, lte, between (value y to; o contra otro campo con compare_to). Texto: contains, not_contains, starts (text; sin importar acentos ni mayúsculas), set, unset. Sí/no: yes, no. */
 			operator: "is" | "not" | "gte" | "lte" | "between" | "contains" | "not_contains" | "starts" | "yes" | "no" | "set" | "unset";
@@ -23215,7 +23678,7 @@ export interface UpdateRuleParams {
 			match: "all" | "any";
 			/** Las condiciones del grupo. */
 			conditions: {
-				/** Qué se revisa. Facturas: supplier, customer, supplierGroup (recibidas: el grupo del proveedor, sgr_…), customerGroup (emitidas: el grupo del cliente, cgr_…), partyName, ownRfc, direction (received/issued, en invoice.paid e invoice.canceled), category (categoría de gasto), tags (tag_…), total, subtotal, iva, saldo, saldoPct (el saldo en % del total), orderDiff (recibidas: cuánto pasa de sus órdenes, en %), orderTotal (recibidas: el total de sus órdenes, en pesos), lastTotal (el total de la factura anterior de ese proveedor o cliente), avgTotal (el promedio de sus facturas en los últimos 6 meses), age (días desde su fecha), weekday (el día de su fecha: lun, mar, mie, jue, vie, sab, dom), newParty (la primera factura de ese proveedor o cliente), monthTotal (lo facturado ese mes por ese proveedor o cliente, en pesos), dayCount (sus facturas ese día), opinion (recibidas: la opinión 32-D del proveedor en el portal: positive, negative, expired o none), satList (está en una lista del SAT: 69-B o 69), hasOrder (recibidas: ligada a una orden de compra), payoutAmount, newAccount y accountCheck (en payout.*: lo que se le paga al proveedor en el pago, si es el primer pago a esa cuenta y cómo se verificó: bank, hand o none), tipo, metodo, forma, uso, moneda, serie, concept, clave, costCenter, ivaRetenido, isrRetenido, hasFindings. Órdenes de compra: supplier, supplierGroup (sgr_…), ownRfc, total, category, warehouse, stage, createdBy, moneda, note, project (el id del proyecto), paymentDays, deliveryDays (días para la entrega), advance (lleva anticipo), newSupplier (la primera orden a ese proveedor), monthTotal (lo ordenado ese mes a ese proveedor, en pesos), lastTotal (el total de la orden anterior a ese proveedor), avgTotal (el promedio de sus órdenes en los últimos 6 meses). Movimientos del banco: flow (out: retiro; in: depósito), description (el texto del banco), reference, amount, bankAccount (los últimos 4 dígitos de la cuenta), ownRfc, classification (de un depósito: prestamo, traspaso, devolucion o intereses), monthDay (el día del mes), weekday. Avisos del SAT (sat.*): party (supplier/customer/own), supplier, customer, supplierGroup, customerGroup, ownRfc, list (69b, 69b_bis, 69_no_localizados, 69_exigibles, 69_firmes, 69_sentencias, 69_cancelados, 69_csd_sin_efectos), situation (presunto, definitivo, desvirtuado, sentencia_favorable, listado), billed12m (lo facturado con ese RFC en 12 meses, en pesos), balance (su saldo pendiente) en sat.listed; sentido y previous (positivo, negativo, sin_obligaciones, suspendido; previous también ninguno) y pending (obligaciones pendientes) en sat.opinion; kind (comunicado, notificacion, sin_medios), urgency (urgente, atender, informativo) y text (el asunto) en sat.buzon; certificate (csd, efirma) y daysLeft (días para vencer; negativo si ya venció) en sat.certificate. */
+				/** Qué se revisa. Facturas: supplier, customer, supplierGroup (recibidas: el grupo del proveedor, sgr_…), customerGroup (emitidas: el grupo del cliente, cgr_…), partyName, ownRfc, direction (received/issued, en invoice.paid e invoice.canceled), category (categoría de gasto), tags (tag_…), total, subtotal, iva, saldo, saldoPct (el saldo en % del total), orderDiff (recibidas: cuánto pasa de sus órdenes, en %), orderTotal (recibidas: el total de sus órdenes, en pesos), lastTotal (el total de la factura anterior de ese proveedor o cliente), avgTotal (el promedio de sus facturas en los últimos 6 meses), age (días desde su fecha), weekday (el día de su fecha: lun, mar, mie, jue, vie, sab, dom), newParty (la primera factura de ese proveedor o cliente), monthTotal (lo facturado ese mes por ese proveedor o cliente, en pesos), dayCount (sus facturas ese día), opinion (recibidas: la opinión 32-D del proveedor en el portal: positive, negative, expired o none), satList (está en una lista del SAT: 69-B, 69 o publicado por el art. 49 Bis), hasOrder (recibidas: ligada a una orden de compra), payoutAmount, newAccount y accountCheck (en payout.*: lo que se le paga al proveedor en el pago, si es el primer pago a esa cuenta y cómo se verificó: bank, hand o none), tipo, metodo, forma, uso, moneda, serie, concept, clave, costCenter, ivaRetenido, isrRetenido, hasFindings. Órdenes de compra: supplier, supplierGroup (sgr_…), ownRfc, total, category, warehouse, stage, createdBy, moneda, note, project (el id del proyecto), paymentDays, deliveryDays (días para la entrega), advance (lleva anticipo), newSupplier (la primera orden a ese proveedor), monthTotal (lo ordenado ese mes a ese proveedor, en pesos), lastTotal (el total de la orden anterior a ese proveedor), avgTotal (el promedio de sus órdenes en los últimos 6 meses). Movimientos del banco: flow (out: retiro; in: depósito), description (el texto del banco), reference, amount, bankAccount (los últimos 4 dígitos de la cuenta), ownRfc, classification (de un depósito: prestamo, traspaso, devolucion o intereses), monthDay (el día del mes), weekday. Avisos del SAT (sat.*): party (supplier/customer/own), supplier, customer, supplierGroup, customerGroup, ownRfc, list (69b, 69b_bis, 49bis, 69_no_localizados, 69_exigibles, 69_firmes, 69_sentencias, 69_cancelados, 69_csd_sin_efectos), situation (presunto, definitivo, desvirtuado, sentencia_favorable, listado), billed12m (lo facturado con ese RFC en 12 meses, en pesos), balance (su saldo pendiente) en sat.listed; sentido y previous (positivo, negativo, sin_obligaciones, suspendido; previous también ninguno) y pending (obligaciones pendientes) en sat.opinion; kind (comunicado, notificacion, sin_medios), urgency (urgente, atender, informativo) y text (el asunto) en sat.buzon; certificate (csd, efirma) y daysLeft (días para vencer; negativo si ya venció) en sat.certificate. */
 				field: string;
 				/** Listas: is (alguno de values), not (ninguno), set, unset. Montos (MXN): gte, lte, between (value y to; o contra otro campo con compare_to). Texto: contains, not_contains, starts (text; sin importar acentos ni mayúsculas), set, unset. Sí/no: yes, no. */
 				operator: "is" | "not" | "gte" | "lte" | "between" | "contains" | "not_contains" | "starts" | "yes" | "no" | "set" | "unset";
@@ -23287,7 +23750,7 @@ export interface UpdateRuleParams {
 		severity?: "critical" | "warning" | "info";
 		/** flag: qué revisar, como sale en Hallazgos. */
 		detail?: string | null;
-		/** review_findings: los hallazgos que da por revisados (sus códigos, `code` en GET /v1/sat_findings). No los que cambian impuestos o la lista negra: cancelado, efos_definitivo, efos_presunto, lista_69b_bis, lista_69. */
+		/** review_findings: los hallazgos que da por revisados (sus códigos, `code` en GET /v1/sat_findings). No los que cambian impuestos o la lista negra: cancelado, efos_definitivo, efos_presunto, lista_69b_bis, lista_49bis, lista_69. */
 		findings?: string[];
 	}[];
 	/** Si no: de 0 a 8 acciones, las mismas de actions, que hace cuando sus condiciones no se cumplen. Solo con condiciones; [] las quita. */
@@ -23345,7 +23808,7 @@ export interface UpdateRuleParams {
 		severity?: "critical" | "warning" | "info";
 		/** flag: qué revisar, como sale en Hallazgos. */
 		detail?: string | null;
-		/** review_findings: los hallazgos que da por revisados (sus códigos, `code` en GET /v1/sat_findings). No los que cambian impuestos o la lista negra: cancelado, efos_definitivo, efos_presunto, lista_69b_bis, lista_69. */
+		/** review_findings: los hallazgos que da por revisados (sus códigos, `code` en GET /v1/sat_findings). No los que cambian impuestos o la lista negra: cancelado, efos_definitivo, efos_presunto, lista_69b_bis, lista_49bis, lista_69. */
 		findings?: string[];
 	}[];
 	/** true: corre una sola vez por factura, orden o movimiento. Por omisión true, salvo purchase_order.saved. */
@@ -23411,7 +23874,7 @@ export interface UpdateRuleParams {
 			severity?: "critical" | "warning" | "info";
 			/** flag: qué revisar, como sale en Hallazgos. */
 			detail?: string | null;
-			/** review_findings: los hallazgos que da por revisados (sus códigos, `code` en GET /v1/sat_findings). No los que cambian impuestos o la lista negra: cancelado, efos_definitivo, efos_presunto, lista_69b_bis, lista_69. */
+			/** review_findings: los hallazgos que da por revisados (sus códigos, `code` en GET /v1/sat_findings). No los que cambian impuestos o la lista negra: cancelado, efos_definitivo, efos_presunto, lista_69b_bis, lista_49bis, lista_69. */
 			findings?: string[];
 		}[];
 	}[];
@@ -24526,7 +24989,7 @@ export interface CreateCustomerParams {
 	price_list?: string | null;
 	/** Su propio descuento en cada concepto, en %; null: el de su grupo. */
 	discount_percent?: number | null;
-	/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
+	/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol, tabacos y nicotina (tasas 0.5, 2, 0.32 y 1), que va en el precio siempre (LIEPS art. 19 fr. II). */
 	ieps_taxpayer?: boolean;
 	/** Sus días de crédito: sus facturas vencen estos días después de su fecha (due_date, cobranza); null: los de su grupo o los de la empresa. */
 	credit_days?: number | null;
@@ -24608,7 +25071,7 @@ export interface UpdateCustomerParams {
 	price_list?: string | null;
 	/** Su propio descuento en cada concepto, en %; null: el de su grupo. */
 	discount_percent?: number | null;
-	/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
+	/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol, tabacos y nicotina (tasas 0.5, 2, 0.32 y 1), que va en el precio siempre (LIEPS art. 19 fr. II). */
 	ieps_taxpayer?: boolean;
 	/** Sus días de crédito: sus facturas vencen estos días después de su fecha (due_date, cobranza); null: los de su grupo o los de la empresa. */
 	credit_days?: number | null;
@@ -28484,6 +28947,8 @@ export interface SaveAnnualReturnParams {
 	exception_78e?: boolean;
 	/** El primer mes del ejercicio: 1, o el mes en que empezó si fue en el año. */
 	from_month?: number;
+	/** Anticipos y rendimientos distribuidos a socios o miembros de sociedades civiles, asociaciones civiles o cooperativas de producción (artículo 94, fracción II): se suman a la utilidad o disminuyen la pérdida para el coeficiente de utilidad (artículo 14, fracción I), sin alterar el ISR del ejercicio. */
+	member_advances?: number;
 	/** La CUFIN y la CUCA (artículos 77 y 78): saldos iniciales y movimientos del año. Sin este campo se quedan los guardados. */
 	tax_accounts?: {
 		/** Los saldos al cierre del año anterior; null si no se conocen. carry_forward los pone en el año siguiente. */
@@ -28517,8 +28982,10 @@ export interface SaveAnnualReturnParams {
 			total_shares?: number;
 			/** capital_reduction: el capital contable del estado de posición financiera aprobado, actualizado (artículo 78, fracción II). */
 			equity?: number;
+			/** Fecha en que efectivamente se pagó el ISR del artículo 10 (AAAA-MM-DD), si difiere de date (por ejemplo, dividendo de diciembre cuyo ISR se paga en enero del año siguiente). Por omisión se toma date. */
+			tax_paid_on?: string;
 		}[];
-		/** El ISR del artículo 10 pagado en los dos años anteriores que falta acreditar. */
+		/** El ISR del artículo 10 pendiente por acreditar (de los dos años anteriores, o de este año si proviene de un dividendo de diciembre pasado pagado en este ejercicio). */
 		pending_dividend_tax?: {
 			/** Año (Ejercicio). */
 			year: number;
@@ -28586,6 +29053,15 @@ export interface GetResicoAnnualReturnParams {
 	issuer?: string;
 	/** El último mes, de 1 a 12, para estimar el año en curso. Por omisión 12 en un año pasado y el mes actual en el año en curso. */
 	through_month?: number;
+}
+
+export interface SaveResicoAnnualReturnParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** ISR acreditable pagado por dividendos distribuidos fuera de CUFIN (artículo 10, acreditable vía artículo 212, fracción II). Se acredita hasta el ISR causado sin generar saldo a favor. */
+	dividend_tax_credit?: number;
+	/** ISR acreditable pagado en el extranjero (artículo 5, acreditable vía artículo 212, fracción II). Se acredita hasta el ISR causado remanente sin generar saldo a favor. */
+	foreign_tax_credit?: number;
 }
 
 /** Los parámetros de GET /v1/accounting/nonprofit_annual_returns/{year}. */
@@ -28660,6 +29136,8 @@ export interface SaveIndividualAnnualReturnParams {
 		employment_subsidy?: number;
 		/** Le pagó alguien que no retiene. */
 		unwithheld_income?: boolean;
+		/** Su patrón no timbró CFDI de nómina por la totalidad de sus ingresos (regla 3.17.11, fracción III): no aplica la facilidad de no presentar la anual. */
+		missing_payroll_cfdi?: boolean;
 		/** Le avisó a su patrón que presentaría su anual. */
 		told_employer?: boolean;
 	};
@@ -28830,6 +29308,8 @@ export interface SaveIndividualAnnualReturnParams {
 		eyeglasses?: number;
 		/** Personas con lentes (2,500 por cada una). */
 		eyeglasses_people?: number;
+		/** Lentes ópticos graduados por cada persona (artículo 264 del Reglamento): cada monto se topa en $2,500 por separado. Cuando se envía, sustituye a eyeglasses y eyeglasses_people. */
+		eyeglasses_per_person?: number[];
 		/** Gastos funerales. */
 		funeral?: number;
 		/** Donativos. */
@@ -29566,7 +30046,7 @@ export interface CreateQuoteParams {
 			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). En facturas sin Comercio Exterior puede omitirse. */
 			tax_id?: string;
 		};
-		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
+		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol, tabacos y nicotina (tasas 0.5, 2, 0.32 y 1), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
 	} | {
 		/** A quién va dirigida. */
@@ -29746,7 +30226,7 @@ export interface UpdateQuoteParams {
 			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). En facturas sin Comercio Exterior puede omitirse. */
 			tax_id?: string;
 		};
-		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
+		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol, tabacos y nicotina (tasas 0.5, 2, 0.32 y 1), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
 	} | {
 		/** A quién va dirigida. */
@@ -29929,7 +30409,7 @@ export interface CreateSalesOrderParams {
 			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). En facturas sin Comercio Exterior puede omitirse. */
 			tax_id?: string;
 		};
-		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
+		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol, tabacos y nicotina (tasas 0.5, 2, 0.32 y 1), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
 	};
 	/** Los conceptos, como en POST /v1/invoices (hasta 200). Obligatorios salvo con quote. */
@@ -30118,7 +30598,7 @@ export interface UpdateSalesOrderParams {
 			/** Número de registro de identidad fiscal en su país (NumRegIdTrib). En facturas sin Comercio Exterior puede omitirse. */
 			tax_id?: string;
 		};
-		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol y los tabacos (tasas 0.5, 1.6 y 0.304), que va en el precio siempre (LIEPS art. 19 fr. II). */
+		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol, tabacos y nicotina (tasas 0.5, 2, 0.32 y 1), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
 	};
 	/** Los conceptos, como en POST /v1/invoices (hasta 200). */
@@ -30419,7 +30899,7 @@ export interface RollWebhookSecretParams {
 
 export interface TestWebhookEndpointParams {
 	/** El evento a mandar. Por omisión invoice.stamped. */
-	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "idse_lote.processed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched";
+	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched";
 }
 
 /** Los parámetros de GET /v1/webhook_endpoints/{id}/deliveries. */
@@ -30454,7 +30934,7 @@ export interface ListEventsParams {
 	/** Un evento (evt_…): contesta los limit que llegaron justo después de él, los más recientes primero; has_more dice si hay más nuevos. Para la página siguiente hacia adelante use el primero de data. No va con starting_after. */
 	ending_before?: string;
 	/** Solo de este tipo (invoice.stamped), o todos los de un recurso con un comodín (invoice.*). */
-	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "idse_lote.processed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched" | "invoice.*" | "invoice_batch.*" | "payroll_batch.*" | "idse_lote.*" | "idse_emision.*" | "idse_connection.*" | "recurring_invoice.*" | "quote.*" | "sales_order.*" | "purchase_order.*" | "supplier_invoice.*" | "portal_supplier.*" | "payout.*" | "payout_transfer.*" | "pos.*" | "ticket.*" | "retention.*" | "customer.*" | "product.*" | "customer_data_request.*" | "sat_download.*" | "sat_declaration.*" | "sat_refresh.*" | "issuer.*" | "balance.*" | "usage.*" | "test_clock.*" | "rule.*";
+	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched" | "invoice.*" | "invoice_batch.*" | "payroll_batch.*" | "retention_batch.*" | "idse_lote.*" | "idse_emision.*" | "idse_connection.*" | "recurring_invoice.*" | "quote.*" | "sales_order.*" | "purchase_order.*" | "supplier_invoice.*" | "portal_supplier.*" | "payout.*" | "payout_transfer.*" | "pos.*" | "ticket.*" | "retention.*" | "customer.*" | "product.*" | "customer_data_request.*" | "sat_download.*" | "sat_declaration.*" | "sat_refresh.*" | "issuer.*" | "balance.*" | "usage.*" | "test_clock.*" | "rule.*";
 	/** Solo los de este objeto (inv_…, ret_…, bat_…). */
 	object?: string;
 	/** false: los que algún webhook no recibió (su último intento falló). true: los que recibieron todos los webhooks a los que se mandaron. */
@@ -31880,7 +32360,7 @@ export class RetentionsResource {
 	/**
 	 * Timbrar una constancia de retenciones
 	 *
-	 * Timbra una constancia de retenciones e información de pagos (Retenciones 2.0) con los folios RET1, RET2… del emisor. Una vez por Idempotency-Key; con send_email y email la manda al receptor al timbrarla.
+	 * Timbra una constancia de retenciones e información de pagos (Retenciones 2.0) con los folios RET1, RET2… del emisor. Una vez por Idempotency-Key; con send_email y email la manda al receptor al timbrarla. En pruebas (fk_test_), cuenta una vez por intento contra el tope diario (repetir con la misma Idempotency-Key tras un fallo previo o mientras sigue pendiente no vuelve a contar; tras un rechazo del PAC o SAT inicia un intento nuevo). Si se satura el ritmo de timbrado del emisor, responde 429 stamp_rate_limit con Retry-After.
 	 *
 	 * POST /v1/retentions
 	 * @see https://fiscalisto.com/docs/api/referencia/retenciones/create-retention
@@ -31959,6 +32439,50 @@ export class RetentionsResource {
 	 */
 	cancel(id: string, params?: CancelRetentionParams, options?: RequestOptions): Promise<Retention> {
 		return this.#client.request({ method: "POST", path: `/v1/retentions/${encodeURIComponent(id)}/cancel`, body: params, idempotent: true }, options);
+	}
+}
+
+/** Retenciones: fiscalisto.retentionBatches. */
+export class RetentionBatchesResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Timbrar muchas constancias (lote)
+	 *
+	 * Muchas constancias de un emisor en una solicitud: hasta 1,000 (o las de los límites de su cuenta, GET /v1/account limits.retention_batch_items), timbradas en segundo plano al ritmo de lotes de retenciones por emisor de su cuenta (GET /v1/account limits.retention_batch_stamps_per_issuer), sin el límite de una sola solicitud. Cada una es el cuerpo de POST /v1/retentions sin issuer ni replaces, con su reference opcional; con send_email y email se manda al receptor como con POST /v1/retentions. Todo lo que se puede revisar antes se revisa antes: si algo falla, no se timbra ninguna y el error dice cuál (param retentions.3.recipient.tax_id). Lo que solo se sabe al timbrar (el SAT que rechaza un RFC) queda en esa constancia, con su error. Responde 202; cada constancia manda retention.stamped o retention.failed, y el lote retention_batch.completed.
+	 *
+	 * POST /v1/retention_batches
+	 * @see https://fiscalisto.com/docs/api/referencia/retenciones/create-retention-batch
+	 */
+	create(params: CreateRetentionBatchParams, options?: RequestOptions): Promise<RetentionBatch> {
+		return this.#client.request({ method: "POST", path: "/v1/retention_batches", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar lotes de constancias
+	 *
+	 * Los lotes de constancias del emisor, los más recientes primero, con cuántas se timbraron y cuántas no.
+	 *
+	 * GET /v1/retention_batches
+	 * @see https://fiscalisto.com/docs/api/referencia/retenciones/list-retention-batches
+	 */
+	list(params?: ListRetentionBatchesParams, options?: RequestOptions): List<RetentionBatch> {
+		return this.#client.list({ path: "/v1/retention_batches", query: params }, options);
+	}
+
+	/**
+	 * Ver un lote de constancias
+	 *
+	 * Con cada constancia: timbrada (su ret_… y UUID) o por qué no (error.code y error.message).
+	 *
+	 * GET /v1/retention_batches/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/retenciones/get-retention-batch
+	 */
+	get(id: string, options?: RequestOptions): Promise<RetentionBatch> {
+		return this.#client.request({ method: "GET", path: `/v1/retention_batches/${encodeURIComponent(id)}` }, options);
 	}
 }
 
@@ -39736,6 +40260,18 @@ export class ResicoAnnualReturnsResource {
 	get(year: string, params?: GetResicoAnnualReturnParams, options?: RequestOptions): Promise<ResicoAnnualReturn> {
 		return this.#client.request({ method: "GET", path: `/v1/accounting/resico_annual_returns/${encodeURIComponent(year)}`, query: params }, options);
 	}
+
+	/**
+	 * Capturar acreditamientos de la declaración anual de una persona moral del RESICO
+	 *
+	 * Guarda los acreditamientos del artículo 212, fracción II de la Ley del ISR para una persona moral del RESICO (régimen 626): ISR acreditable pagado por dividendos fuera de CUFIN (artículo 10) e ISR acreditable pagado en el extranjero (artículo 5). Se acreditan hasta el ISR causado del ejercicio sin generar saldo a favor. Contesta el papel de trabajo recalculado.
+	 *
+	 * POST /v1/accounting/resico_annual_returns/{year}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/save-resico-annual-return
+	 */
+	save(year: string, params?: SaveResicoAnnualReturnParams, options?: RequestOptions): Promise<ResicoAnnualReturn> {
+		return this.#client.request({ method: "POST", path: `/v1/accounting/resico_annual_returns/${encodeURIComponent(year)}`, body: params, idempotent: true }, options);
+	}
 }
 
 /** Contabilidad: fiscalisto.nonprofitAnnualReturns. */
@@ -41133,6 +41669,7 @@ export class FiscalistoApi extends Core {
 	readonly creditNotes = new CreditNotesResource(this);
 	readonly advances = new AdvancesResource(this);
 	readonly retentions = new RetentionsResource(this);
+	readonly retentionBatches = new RetentionBatchesResource(this);
 	readonly employees = new EmployeesResource(this);
 	readonly employeeNoticeSettings = new EmployeeNoticeSettingsResource(this);
 	readonly vacationRequests = new VacationRequestsResource(this);

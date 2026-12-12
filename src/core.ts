@@ -6,7 +6,7 @@
 
 import type { ErrorCode } from "./error-codes.js";
 
-export const VERSION = "0.1.237";
+export const VERSION = "0.1.238";
 /**
  * La versión de la API para la que se hizo este SDK: la manda en cada solicitud
  * (Fiscalisto-Version), así actualizar la API no cambia lo que recibe hasta que actualice el SDK.
@@ -149,7 +149,7 @@ export class List<T extends { id: string }> implements PromiseLike<Page<T>>, Asy
 		return this.#first;
 	}
 
-	// biome-ignore lint/suspicious/noThenProperty: a List is awaited for its first page
+	// oxlint-disable-next-line unicorn/no-thenable -- a List is awaited for its first page
 	then<A = Page<T>, B = never>(
 		onfulfilled?: ((page: Page<T>) => A | PromiseLike<A>) | null,
 		onrejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
