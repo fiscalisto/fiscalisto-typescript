@@ -247,6 +247,10 @@ export const ErrorCode = {
 	ParameterMissing: "parameter_missing",
 	/** Mandó un campo o un parámetro de la URL que no existe (casi siempre un nombre mal escrito, como legalName en vez de legal_name, o ?statuss= en vez de ?status=). Nunca se ignora en silencio. */
 	ParameterUnknown: "parameter_unknown",
+	/** /v1/partner/* solo se consulta con una llave de socio comercial (fsp_live_…), creada en /socios/panel › API. Las llaves fk_test_… y fk_live_… de una cuenta API no la abren. */
+	PartnerKeyRequired: "partner_key_required",
+	/** La llave de socio no tiene el permiso partner:read que piden /v1/partner/*. Cree otra en /socios/panel › API. */
+	PartnerScopeMissing: "partner_scope_missing",
 	/** El pago no se puede preparar o cambiar así (una factura ya pagada o en otro pago, un proveedor sin cuenta aprobada, una regla que no deja pagar, un límite, o ya salió). El mensaje dice por qué, renglón por renglón. */
 	PayoutInvalid: "payout_invalid",
 	/** El pago se preparó en la app: se cancela ahí. */
@@ -305,6 +309,8 @@ export const ErrorCode = {
 	RequestInProgress: "request_in_progress",
 	/** No existe un objeto con ese id (o es de otro emisor o del otro modo). */
 	ResourceMissing: "resource_missing",
+	/** La constancia se archivó porque ya pasó su plazo de cancelación (art. 29-A del CFF): se consulta y se descarga igual, pero ya no se cancela ni se envía. */
+	RetentionArchived: "retention_archived",
 	/** La constancia de retenciones no cumple una regla del SAT. No se usó ningún timbre. */
 	RetentionInvalid: "retention_invalid",
 	/** Solo quien emitió la constancia puede cancelarla; esta la recibió el emisor. */

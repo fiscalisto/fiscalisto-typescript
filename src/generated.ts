@@ -678,12 +678,16 @@ export interface Account {
 		window_seconds: number;
 		/** Solicitudes que acepta la cuenta en este modo cada window_seconds (RateLimit-Limit): 100, o más si Fiscalisto se lo subió a su cuenta (solo producción). */
 		requests: number;
-		/** Comprobantes individuales que timbra o cancela cada emisor cada window_seconds en este modo (stamp_rate_limit al pasarlos): 20 en producción, o más si Fiscalisto se lo subió a su cuenta; 5 en pruebas. Los lotes de constancias de retenciones usan retention_batch_stamps_per_issuer. */
+		/** Comprobantes individuales que timbra o cancela cada emisor cada window_seconds en este modo (stamp_rate_limit al pasarlos): 20 en producción, o más si Fiscalisto se lo subió a su cuenta (hasta 500); 5 en pruebas. Los lotes de constancias de retenciones usan retention_batch_stamps_per_issuer. */
 		stamps_per_issuer: number;
-		/** Ritmo de timbrado de lotes de constancias de retenciones (POST /v1/retention_batches) por emisor cada window_seconds en este modo: 20 por omisión, o más si Fiscalisto lo subió para su cuenta (hasta 500 en producción y 1,000 en pruebas). */
+		/** Ritmo de timbrado de lotes de constancias de retenciones (POST /v1/retention_batches) por emisor cada window_seconds en este modo: 20 por omisión, o más si Fiscalisto lo subió para su cuenta: hasta 1,000 en pruebas; en producción pasan de 500 (hasta 1,000) solo las partes del lote con timbres apartados, las demás van a lo más a 500. */
 		retention_batch_stamps_per_issuer: number;
 		/** Constancias por lote en POST /v1/retention_batches: 1,000, o más si Fiscalisto se lo subió a su cuenta. */
 		retention_batch_items: number;
+		/** true cuando los lotes de retenciones solo emiten retention_batch.completed al terminar y omiten retention.stamped y retention.failed por constancia (cuentas de alto volumen). retention.canceled y POST /v1/retentions siempre emiten sus eventos. */
+		retention_batch_only_events: boolean;
+		/** Días que se conservan los eventos, entregas de webhooks y registros de solicitudes de esta cuenta: 30 por omisión, o 7 en cuentas de alto volumen. */
+		event_retention_days: number;
 		/** Comprobantes que la cuenta timbra en pruebas por día de la Ciudad de México: 1,000, o más si Fiscalisto se lo subió. */
 		test_stamps_per_day: number;
 	};
@@ -3480,7 +3484,7 @@ export interface RetentionBatch {
 	created_at: string | null;
 	/** Cuándo terminó. */
 	completed_at: string | null;
-	/** Cada constancia, en el orden en que las mandó (no viene en listas). */
+	/** Cada constancia, en el orden en que las mandó (no viene en listas ni con include_retentions=false). */
 	retentions?: {
 		/** Su posición en retentions, desde 0. */
 		index: number;
@@ -6059,6 +6063,149 @@ export interface Sandbox {
 	created_at: string | null;
 	/** Siempre true. */
 	deleted?: boolean;
+}
+
+/** El resumen de un socio comercial: sus comisiones por estado, sus clientes y sus condiciones. */
+export interface PartnerSummary {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "partner_summary";
+	/** El estado del socio en el programa: onboarding (completando sus datos), active o paused (sin clientes nuevos; lo ganado se sigue pagando). */
+	status: "onboarding" | "active" | "paused";
+	/** Sus comisiones por estado, en centavos de peso (IVA aparte). Suman total. */
+	balances: {
+		/** En garantía: comisiones de pagos recientes que se liberan al cumplir los días de garantía. */
+		held_cents: number;
+		/** Congeladas mientras el cliente tiene un contracargo abierto. */
+		dispute_frozen_cents: number;
+		/** Disponibles: entran en el próximo corte si suman el pago mínimo. */
+		payable_cents: number;
+		/** En un pago que se está preparando o enviando. */
+		in_payout_cents: number;
+		/** Ya pagadas. */
+		paid_cents: number;
+		/** Todo lo ganado, neto de reversas: la suma de los cinco estados. */
+		total_cents: number;
+	};
+	/** Cuántos clientes tiene, por estado. */
+	clients: {
+		/** Llegaron con su liga o código y aún no hacen su primer pago. */
+		pending_first_payment: number;
+		/** Ya pagaron: generan comisión durante su ventana. */
+		locked: number;
+		/** Descalificados (no generan comisión). */
+		disqualified: number;
+		/** Todos sus clientes. */
+		total: number;
+	};
+	/** El próximo corte mensual (día 1 a las 04:00, hora de la Ciudad de México), ISO 8601. */
+	next_cut_at: string;
+	/** Cuándo se libera la próxima comisión en garantía, o null si no hay. */
+	next_release_at: string | null;
+	/** Su porcentaje de comisión para clientes nuevos, en puntos base (2500 = 25 %). */
+	rate_bps: number;
+	/** Los meses que cada cliente genera comisión desde su primer pago. */
+	window_months: number;
+	/** Los días de garantía antes de que una comisión quede disponible. */
+	hold_days: number;
+	/** El pago mínimo en centavos: debajo de él, lo disponible pasa al siguiente corte. */
+	min_payout_cents: number;
+}
+
+/** Un cliente que llegó con su liga o su código: solo su alias, nunca su nombre, RFC ni correo. */
+export interface PartnerClient {
+	/** El id de la atribución (pat_…): identifica al cliente en esta API sin revelar quién es. */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "partner_client";
+	/** El alias del cliente (CLI-4821 · María L.): nunca su nombre completo, RFC ni correo. */
+	alias: string;
+	/** pending_first_payment (aún no paga), locked (pagó y genera comisión) o disqualified (descalificado). */
+	status: "pending_first_payment" | "locked" | "disqualified";
+	/** Cómo llegó: link (su liga), code_signup (su código al registrarse), code_checkout (su código al pagar) o manual_operator (lo asignó Fiscalisto). */
+	source: "link" | "code_signup" | "code_checkout" | "manual_operator";
+	/** El porcentaje de comisión de este cliente, fijado en su primer pago, en puntos base (2500 = 25 %). */
+	rate_bps: number;
+	/** Cuándo llegó con su liga o su código, ISO 8601. */
+	attributed_at: string;
+	/** Cuándo hizo su primer pago, o null si aún no paga. */
+	first_paid_at: string | null;
+	/** Hasta cuándo genera comisión, o null si aún no paga. */
+	window_ends_at: string | null;
+	/** Lo que le ha generado, neto de reversas, en centavos. */
+	commission_cents: number;
+	/** De eso, lo que ya se le pagó, en centavos. */
+	paid_commission_cents: number;
+}
+
+/** Un movimiento del estado de cuenta del socio: una comisión, su reversa o un ajuste. Sus montos nunca cambian. */
+export interface PartnerLedgerEntry {
+	/** El id del movimiento (ple_…). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "partner_ledger_entry";
+	/** commission (comisión de un pago), refund_reversal (reembolso), credit_note_reversal (nota de crédito), credit_note_reinstatement (nota de crédito cancelada), dispute_clawback (contracargo perdido), disqualification_reversal (cliente descalificado) o manual_adjustment (ajuste de Fiscalisto). */
+	type: "commission" | "refund_reversal" | "credit_note_reversal" | "credit_note_reinstatement" | "dispute_clawback" | "disqualification_reversal" | "manual_adjustment";
+	/** Qué fue, en palabras. */
+	description: string;
+	/** held (en garantía), dispute_frozen (congelado por un contracargo), payable (disponible), in_payout (en proceso de pago) o paid (pagado). */
+	state: "held" | "dispute_frozen" | "payable" | "in_payout" | "paid";
+	/** El cliente del movimiento (su id pat_… y su alias), o null en un ajuste sin cliente. */
+	client: {
+		/** El id de la atribución (pat_…), el de GET /v1/partner/clients. */
+		id: string;
+		/** El alias del cliente. */
+		alias: string;
+	} | null;
+	/** El número de la factura de Fiscalisto que pagó el cliente, o null. */
+	invoice_number: string | null;
+	/** Lo que pagó el cliente por esta línea, IVA incluido, en centavos; negativo si se devolvió. */
+	gross_paid_cents: number;
+	/** El IVA de ese pago, en centavos. */
+	iva_cents: number;
+	/** La base de la comisión: lo pagado sin IVA y sin lo que no comisiona (timbres sueltos), en centavos. */
+	eligible_base_cents: number;
+	/** El porcentaje aplicado, en puntos base (2500 = 25 %). */
+	rate_bps: number;
+	/** La comisión en centavos, sin IVA: positiva si la ganó, negativa si se revirtió. */
+	commission_cents: number;
+	/** Cuándo se movió el dinero (el pago, el reembolso o el ajuste), ISO 8601. */
+	paid_at: string;
+	/** Desde cuándo queda disponible, o null si no tiene garantía. */
+	hold_until: string | null;
+	/** Cuándo salió de garantía, o null. */
+	released_at: string | null;
+	/** Por qué, en una reversa o un ajuste; null en una comisión. */
+	reason: string | null;
+}
+
+/** Un pago mensual de comisiones al socio, por SPEI. */
+export interface PartnerPayout {
+	/** El id del pago (ppo_…). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "partner_payout";
+	/** El mes del corte, AAAA-MM. */
+	period_month: string;
+	/** draft, awaiting_cfdi (espera su CFDI), cfdi_verified, approved, sending, paid, failed o canceled. */
+	status: "draft" | "awaiting_cfdi" | "cfdi_verified" | "approved" | "sending" | "paid" | "failed" | "canceled";
+	/** Las comisiones del pago, sin IVA, en centavos. */
+	subtotal_cents: number;
+	/** El IVA trasladado de su CFDI, en centavos. */
+	iva_cents: number;
+	/** El ISR retenido, en centavos (0 si no aplica). */
+	isr_withheld_cents: number;
+	/** El IVA retenido, en centavos (0 si no aplica). */
+	iva_withheld_cents: number;
+	/** Lo que se le transfiere: subtotal + IVA − retenciones, en centavos. */
+	net_cents: number;
+	/** Cómo se envía: manual_spei o fintoc_spei. */
+	payment_rail: "manual_spei" | "fintoc_spei";
+	/** La clave de rastreo del SPEI (Banxico), o null hasta que se envía. */
+	spei_tracking_key: string | null;
+	/** Cuándo se pagó, o null. */
+	paid_at: string | null;
+	/** Cuándo se preparó, ISO 8601. */
+	created_at: string;
 }
 
 /** El reloj de prueba de un emisor de pruebas: su «hoy», que solo avanza cuando usted lo adelanta, haciendo día por día lo que toca. */
@@ -17300,6 +17447,39 @@ export interface ApiKeyList {
 	url: string;
 }
 
+export interface PartnerClientList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PartnerClient[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PartnerLedgerEntryList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PartnerLedgerEntry[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PartnerPayoutList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PartnerPayout[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
 export interface WebhookEndpointList {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "list";
@@ -21119,6 +21299,12 @@ export interface ListRetentionBatchesParams {
 	"created[lte]"?: string;
 	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
 	"created[lt]"?: string;
+}
+
+/** Los parámetros de GET /v1/retention_batches/{id}. */
+export interface GetRetentionBatchParams {
+	/** false omite el arreglo retentions y devuelve solo los totales al momento, útil para consultar el avance de lotes grandes. Por omisión true. */
+	include_retentions?: boolean;
 }
 
 /** Los parámetros de GET /v1/retentions/{id}. */
@@ -30921,7 +31107,7 @@ export interface ListWebhookDeliveriesParams {
 }
 
 export interface RecoverWebhookEndpointParams {
-	/** Desde cuándo (ISO 8601, de los últimos 30 días): por ejemplo, cuando empezó a fallar su servidor (failing_since del webhook). */
+	/** Desde cuándo (ISO 8601, de los últimos 30 días, o 7 días en cuentas de alto volumen): por ejemplo, cuando empezó a fallar su servidor (failing_since del webhook). */
 	since: string;
 }
 
@@ -32476,13 +32662,13 @@ export class RetentionBatchesResource {
 	/**
 	 * Ver un lote de constancias
 	 *
-	 * Con cada constancia: timbrada (su ret_… y UUID) o por qué no (error.code y error.message).
+	 * Con cada constancia: timbrada (su ret_… y UUID) o por qué no (error.code y error.message). Con include_retentions=false devuelve solo los totales, sin el arreglo retentions.
 	 *
 	 * GET /v1/retention_batches/{id}
 	 * @see https://fiscalisto.com/docs/api/referencia/retenciones/get-retention-batch
 	 */
-	get(id: string, options?: RequestOptions): Promise<RetentionBatch> {
-		return this.#client.request({ method: "GET", path: `/v1/retention_batches/${encodeURIComponent(id)}` }, options);
+	get(id: string, params?: GetRetentionBatchParams, options?: RequestOptions): Promise<RetentionBatch> {
+		return this.#client.request({ method: "GET", path: `/v1/retention_batches/${encodeURIComponent(id)}`, query: params }, options);
 	}
 }
 
