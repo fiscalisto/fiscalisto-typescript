@@ -108,6 +108,10 @@ export interface CollectionReminder {
 	whatsapp: string | null;
 	/** Lo que debe de las facturas que lista. */
 	amount_due: number;
+	/** Saldo pendiente separado por moneda de las facturas que lista. */
+	amounts_by_currency?: Record<string, number>;
+	/** Cuántas facturas en moneda extranjera no tienen tipo de cambio. */
+	missing_fx?: number;
 	/** El vencimiento más antiguo de las que lista. */
 	due_date: string | null;
 	/** Cuántos días va vencida la más antigua. */
@@ -133,8 +137,8 @@ export interface CollectionReminder {
 		/** Cuándo vence, AAAA-MM-DD. */
 		due_date: string;
 	}[];
-	/** Por qué no sale (o no salió): off no se le recuerda, paused en pausa, no_email sin correo, no_whatsapp sin WhatsApp (Solo WhatsApp), below_minimum debe menos del mínimo, recently se le escribió hace poco, whatsapp se le manda a mano por WhatsApp, no_mail el correo no estaba configurado, failed el envío falló. null: sale. */
-	reason: "off" | "paused" | "no_email" | "no_whatsapp" | "below_minimum" | "recently" | "whatsapp" | "no_mail" | "failed" | null;
+	/** Por qué no sale (o no salió): off no se le recuerda, paused en pausa, no_email sin correo, no_whatsapp sin WhatsApp (Solo WhatsApp), below_minimum debe menos del mínimo, missing_fx faltó tipo de cambio para validar el mínimo, recently se le escribió hace poco, whatsapp se le manda a mano por WhatsApp, no_mail el correo no estaba configurado, failed el envío falló. null: sale. */
+	reason: "off" | "paused" | "no_email" | "no_whatsapp" | "below_minimum" | "missing_fx" | "recently" | "whatsapp" | "no_mail" | "failed" | null;
 	/** En pausa hasta este día, o null. */
 	paused_until: string | null;
 }
@@ -1525,11 +1529,11 @@ export interface StockCountLine {
 	product: string;
 	/** El lote o número de serie, o null. */
 	lot: string | null;
-	/** Lo que el sistema esperaba al empezar el conteo. */
-	expected: number;
+	/** Lo que el sistema esperaba al empezar el conteo, o null en conteos ciegos. */
+	expected: number | null;
 	/** Lo que se contó, o null si falta contarlo. */
 	counted: number | null;
-	/** counted − expected, o null si falta contarlo. */
+	/** counted − expected, o null si falta contarlo o en conteos ciegos. */
 	difference: number | null;
 	/** Cuándo se contó, o null. */
 	counted_at: string | null;
@@ -6481,6 +6485,8 @@ export interface SatDeclaration {
 	type: "normal" | "complementary";
 	/** En una complementaria, su tipo como lo dice el SAT («Modificación de Obligaciones», «Obligación no presentada», «Dejar sin efecto obligación»). Se liga con la que corrige por source, year, month y period. */
 	complementary_type: string | null;
+	/** En las de dyp, la forma del servicio anterior en que el SAT la lista: provisional (provisional o definitiva de impuestos federales), other_concepts (otros conceptos), income_accumulation (opción de acumulación de ingresos de personas morales) o border_region (región fronteriza). null en monthly y annual. */
+	form: "provisional" | "other_concepts" | "income_accumulation" | "border_region" | null;
 	/** El número de operación que le dio el SAT. */
 	operation_number: string;
 	/** La línea de captura, si hubo algo a pagar. */
@@ -6495,7 +6501,7 @@ export interface SatDeclaration {
 	vat_due: number | null;
 	/** El total a pagar, según el acuse. */
 	total_due: number | null;
-	/** Las cifras de la declaración por impuesto (tax), cada una con su texto como lo imprime el SAT (label) y su valor. Vacío en las de Declaraciones y pagos (su PDF trae dos columnas que no se leen con certeza) o si el PDF aún no llega. */
+	/** Las cifras de la declaración por impuesto (tax), cada una con su texto como lo imprime el SAT (label) y su valor. Vacío si el PDF aún no llega, o en una de Declaraciones y pagos con un formato de dos columnas que todavía no se lee con certeza. */
 	sections: {
 		/** Impuesto: isr, iva o ieps (ImpuestoRet 001, 002, 003). */
 		tax: string;
@@ -7716,7 +7722,7 @@ export interface StockLevel {
 	/** on_hand menos reserved: lo que se puede vender. */
 	available: number;
 	/** Lo que valen esas existencias a su costo, en pesos sin IVA. */
-	value: number;
+	value: number | null;
 	/** value / on_hand: el costo por unidad, o null sin existencias. */
 	average_cost: number | null;
 }
@@ -7740,9 +7746,9 @@ export interface StockMovement {
 	/** Cuánto entró (positivo) o salió (negativo). */
 	quantity: number;
 	/** El costo por unidad con que entró o salió, en pesos sin IVA. */
-	unit_cost: number;
+	unit_cost: number | null;
 	/** quantity × unit_cost: lo que cambió el valor del inventario. */
-	value: number;
+	value: number | null;
 	/** El lote o número de serie, o null. */
 	lot: string | null;
 	/** Lo que lo causó: type invoice (id es el UUID del CFDI), adjustment (adj_…), production (mfo_…), receipt, transfer, count o ticket. */
@@ -7783,7 +7789,7 @@ export interface StockAdjustment {
 	/** applied (ya movió existencias), pending (espera aprobación en la app), rejected o reversed (se deshizo). */
 	status: "applied" | "pending" | "rejected" | "reversed";
 	/** Lo que vale lo que movió, en pesos sin IVA. */
-	value: number;
+	value: number | null;
 	/** Lo que entró o salió de cada producto. */
 	lines: {
 		/** Un producto de su catálogo (prd_…): toma su clave, unidad, precio e impuestos. */
@@ -13602,6 +13608,8 @@ export interface IepsCustomers {
 		}[];
 		/** El IEPS de todos, en pesos. */
 		total: number;
+		/** Facturas en moneda extranjera sin tipo de cambio que no se sumaron; revise su XML antes de presentar la relación. */
+		missing_fx: number;
 	}[];
 }
 
