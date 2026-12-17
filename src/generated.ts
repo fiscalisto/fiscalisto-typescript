@@ -1281,6 +1281,8 @@ export interface AttendancePerson {
 	rotation_start: string | null;
 	/** true si puede marcar fuera de su lugar (home office). */
 	remote_allowed: boolean;
+	/** true si está exceptuado del registro electrónico obligatorio (STPS, DOF 16-12-2026, Disposición Quinta, fr. XV). */
+	exempt: boolean;
 	/** Sus propias formas de checar, o null: las de su lugar. */
 	methods: ("kiosk_qr" | "printed_qr" | "kiosk_pin")[] | null;
 	/** Su propia foto al checar, o null: la de su lugar. */
@@ -2369,6 +2371,26 @@ export interface Invoice {
 		credit_note: string | null;
 		/** Por qué no se timbró la nota de aplicación (repita con la misma Idempotency-Key). */
 		credit_note_error?: string;
+		/** La parte del anticipo que se aplicó, en la moneda del anticipo: antes de impuestos y con IVA. */
+		applied?: {
+			/** Importe. */
+			amount: number;
+			/** Total en la moneda del comprobante (Total). */
+			total: number;
+			/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
+			currency: string;
+		};
+		/** Esa parte como se timbró, en la moneda de la factura (la nota de aplicación o el descuento del remanente). En otra moneda, se pasa a pesos con el tipo de cambio del anticipo y de pesos a la moneda de la factura con el de la factura, redondeando hacia abajo. */
+		applied_in_invoice?: {
+			/** Importe. */
+			amount: number;
+			/** Total en la moneda del comprobante (Total). */
+			total: number;
+			/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
+			currency: string;
+		};
+		/** Lo que le queda al anticipo después de esta aplicación, en su moneda; 0 si ya se aplicó completo. */
+		remaining?: number;
 	};
 }
 
@@ -3328,7 +3350,7 @@ export interface Permission {
 	sensitive: boolean;
 }
 
-/** Un anticipo timbrado que aún no se aplica. */
+/** Un anticipo timbrado al que aún le queda algo por aplicar. */
 export interface Advance {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "advance";
@@ -3351,10 +3373,14 @@ export interface Advance {
 	amount: number;
 	/** Total en la moneda del comprobante (Total). */
 	total: number;
+	/** Lo que le queda por aplicar, con IVA y en su moneda: el total menos las partes ya aplicadas en facturas vigentes. */
+	remaining: number;
 	/** Tasa de IVA trasladado: "0.16" (por omisión), "0.08" (región fronteriza), "0" o "exento". También como número (0.16, 16), con seis decimales ("0.160000") o en por ciento ("16%"); la respuesta la da como "0.16". */
 	iva: string;
 	/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
 	currency: string;
+	/** El tipo de cambio del anticipo (null en pesos): con él se pasa a pesos la parte que se aplica a una factura en otra moneda. */
+	exchange_rate: number | null;
 }
 
 /** Un lote de hasta 1,000 facturas timbradas en segundo plano. */
@@ -14779,7 +14805,7 @@ export interface SalesOrderDelivery {
 
 /** Lo que un cliente le debe a un emisor en una moneda, de sus facturas abiertas. */
 export interface Receivable {
-	/** El RFC y la moneda (RFC:MXN): para starting_after. */
+	/** Identificador por cliente y moneda. Con RFC genérico también distingue el nombre. Para paginar, pase el id completo en starting_after. */
 	id: string;
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "receivable";
@@ -15311,6 +15337,8 @@ export interface IssuerBranding {
 	pdf_color: string | null;
 	/** Si el PDF de sus facturas de ingreso lleva «Cómo se paga» (PUE o PPD explicado al cliente) junto al total; true por omisión. */
 	pdf_payment_note: boolean;
+	/** Si el PDF de las facturas de la Matriz muestra el domicilio fiscal completo debajo del lugar de expedición; false por omisión. */
+	pdf_show_address: boolean;
 	/** Dirección pública del logo; null si no tiene. */
 	logo_url: string | null;
 }
@@ -18934,6 +18962,8 @@ export interface UpdateIssuerBrandingParams {
 	pdf_color?: string | null;
 	/** Si el PDF de sus facturas de ingreso lleva «Cómo se paga» junto al total: una frase que explica al cliente si se paga en una sola exhibición (PUE) o en parcialidades (PPD). Por omisión true. El método y la forma de pago se imprimen siempre. */
 	pdf_payment_note?: boolean;
+	/** Si el PDF de las facturas emitidas desde la Matriz muestra el domicilio fiscal completo debajo del lugar de expedición (calle, número, colonia, municipio y estado capturados en Datos fiscales). Por omisión false; el XML siempre lleva solo el código postal. */
+	pdf_show_address?: boolean;
 }
 
 /** Los parámetros de GET /v1/schedule_settings. */
@@ -20147,7 +20177,7 @@ export interface ListReceivablesParams {
 	starting_after?: string;
 	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
 	issuer?: string;
-	/** Solo este cliente: su RFC o su id (cus_…). */
+	/** El RFC incluye todos los nombres que lo comparten. Para elegir uno con RFC genérico, use su id de cliente (cus_…). */
 	customer?: string;
 }
 
@@ -20699,6 +20729,10 @@ export interface ListAdvancesParams {
 export type ApplyAdvanceParams = {
 	/** egreso (la factura completa y después una nota de crédito por el anticipo, opción A) o remanente (la factura solo por lo que falta, opción B). */
 	method?: "egreso" | "remanente";
+	/** Cuánto del anticipo aplicar, con IVA y en la moneda del anticipo; el resto queda abierto para otra factura. Por omisión, lo que le queda; con egreso, si no cabe en la factura, lo que cabe. */
+	amount?: number;
+	/** Tipo de cambio opcional (pesos por unidad de moneda extranjera, hasta 6 decimales) para convertir la parte del anticipo cuando una moneda es MXN y la otra es extranjera. Por omisión se usa el tipo de cambio histórico del anticipo y el exchange_rate de la factura; los CFDI siguen llevando el exchange_rate de la factura. */
+	conversion_rate?: number;
 	/** Cómo se paga lo que falta del anticipo: ahora con su forma de pago, o después (PPD). */
 	remainder?: {
 		/** true si lo que falta se paga ahora (PUE); false si después (PPD). */
@@ -24677,7 +24711,7 @@ export interface UpdateAttendanceSettingsParams {
 	guardia_overtime?: boolean;
 	/** true: cada empleado puede pedir desde su enlace una corrección (una marca que olvidó o que hizo mal), con su motivo; se aprueba o se rechaza con /v1/attendance/requests. Por omisión true. */
 	correction_requests?: boolean;
-	/** Hasta cuántos días atrás puede pedirla (1 a 31). Por omisión 7. */
+	/** Hasta cuántos días atrás puede pedirla (1 a 31). Por omisión 15 (Disposición Sexta STPS, DOF 16-12-2026). */
 	correction_days?: number;
 }
 
@@ -24795,6 +24829,8 @@ export interface UpdateAttendancePersonParams {
 	} | null;
 	/** true: puede marcar fuera de su lugar (home office), con su ubicación. */
 	remote_allowed?: boolean;
+	/** true: exceptuado del registro electrónico obligatorio (STPS, DOF 16-12-2026, Disposición Quinta, fr. XV: confianza, dirección, gerencia, supervisión); no genera faltas si no marca. */
+	exempt?: boolean;
 	/** Sus propias formas de checar (kiosk_qr, printed_qr, kiosk_pin); null: las de su lugar. Marcar fuera sigue a remote_allowed. */
 	methods?: ("kiosk_qr" | "printed_qr" | "kiosk_pin")[] | null;
 	/** Su propia foto al checar (off, optional, required); null: la de su lugar. Pedir foto necesita el aviso de privacidad aceptado. */
@@ -27295,6 +27331,14 @@ export interface ListSatInvoicesParams {
 	tag?: string;
 	/** Solo las PUE recibidas en efectivo que la empresa pide confirmar: pending (nadie ha anotado de dónde salió el dinero) o confirmed. */
 	cash_confirmation?: "pending" | "confirmed";
+	/** Solo las PUE recibidas en efectivo que una persona confirmó (cash_confirmed_at) desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"cash_confirmed_at[gte]"?: string;
+	/** Solo las PUE recibidas en efectivo que una persona confirmó (cash_confirmed_at) después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"cash_confirmed_at[gt]"?: string;
+	/** Solo las PUE recibidas en efectivo que una persona confirmó (cash_confirmed_at) hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"cash_confirmed_at[lte]"?: string;
+	/** Solo las PUE recibidas en efectivo que una persona confirmó (cash_confirmed_at) antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"cash_confirmed_at[lt]"?: string;
 	/** Igual que date[gte]; se conserva por compatibilidad. */
 	date_gte?: string;
 	/** Igual que date[lte]; se conserva por compatibilidad. */
@@ -28160,7 +28204,7 @@ export interface ListPosSessionsParams {
 export interface OpenPosSessionParams {
 	/** El emisor (iss_…). Por omisión, su único emisor. */
 	issuer?: string;
-	/** La caja (GET /v1/pos/registers). Sin ella, la primera caja activa del emisor (se crea «Caja 1» si no tiene ninguna). */
+	/** La caja (GET /v1/pos/registers). Sin ella, la primera caja activa del emisor (o de las sucursales de quien creó la llave, si tiene restricción por sucursal; para llaves sin restricción se crea «Caja 1» si no tiene ninguna). */
 	register_id?: string;
 	/** El fondo inicial en efectivo, en pesos. */
 	opening_cash: number;
@@ -31810,7 +31854,7 @@ export class InvoicesResource {
 	/**
 	 * Descargar el XML
 	 *
-	 * El CFDI timbrado, tal como lo tiene el SAT.
+	 * El CFDI timbrado, tal como lo tiene el SAT. Puede descargarlo directamente por id o UUID (con issuer si tiene varios emisores).
 	 *
 	 * GET /v1/invoices/{id}/xml
 	 * @see https://fiscalisto.com/docs/api/referencia/facturas/get-invoice-xml
@@ -31962,7 +32006,7 @@ export class ReceivablesResource {
 	/**
 	 * Ver lo que le deben
 	 *
-	 * Lo que debe cada cliente, por moneda, de sus facturas abiertas (PPD con saldo y PUE por cobrar), ordenado por RFC. Las facturas de cada uno: GET /v1/invoices?customer=RFC&payment_status=open.
+	 * Lo que debe cada cliente por moneda de sus facturas abiertas (PPD con saldo y PUE por cobrar). Se ordena por RFC, nombre para XAXX010101000 y XEXX010101000, y moneda.
 	 *
 	 * GET /v1/receivables
 	 * @see https://fiscalisto.com/docs/api/referencia/cuentas-por-cobrar/list-receivables
@@ -41010,7 +41054,7 @@ export class StoreConnectionsResource {
 	/**
 	 * Listar tiendas
 	 *
-	 * Las más recientes primero, también las desconectadas.
+	 * Las más recientes primero, también las desconectadas. Para continuar, mande en starting_after el id de la última tienda de la página anterior.
 	 *
 	 * GET /v1/store_connections
 	 * @see https://fiscalisto.com/docs/api/referencia/tiendas-en-linea/list-store-connections
