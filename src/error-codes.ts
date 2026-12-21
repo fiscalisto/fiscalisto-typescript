@@ -239,6 +239,8 @@ export const ErrorCode = {
 	MovementAlreadySubmitted: "movement_already_submitted",
 	/** El movimiento tiene datos faltantes o inválidos que el IMSS rechazaría (NSS, CURP, salario o fecha). Corríjalo antes de enviarlo. */
 	MovementInvalid: "movement_invalid",
+	/** El movimiento tiene más de 7 días naturales y el IDSE suele no recibirlo en línea: preséntelo en la ventanilla de su subdelegación del IMSS, o mande allow_late: true para intentarlo de todas formas. No se envió ni se cobró nada. */
+	MovementLate: "movement_late",
 	/** La serie o el folio no se pueden: la serie no cumple el patrón del SAT, el folio no es mayor que el último emitido en la serie, o la serie ya es la predeterminada de otro tipo. message dice cuál. */
 	NumberingInvalid: "numbering_invalid",
 	/** Las reglas o el cobro en línea no se pudieron guardar (un monto mínimo mayor que el máximo, una factura cancelada…). El mensaje dice qué. */
