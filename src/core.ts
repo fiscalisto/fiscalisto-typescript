@@ -6,12 +6,12 @@
 
 import type { ErrorCode } from "./error-codes.js";
 
-export const VERSION = "0.1.243";
+export const VERSION = "0.1.244";
 /**
  * La versión de la API para la que se hizo este SDK: la manda en cada solicitud
  * (Fiscalisto-Version), así actualizar la API no cambia lo que recibe hasta que actualice el SDK.
  */
-export const API_VERSION = "2026-12-22";
+export const API_VERSION = "2026-12-23";
 const DEFAULT_BASE_URL = "https://api.fiscalisto.com";
 
 /** Lo que el SDK necesita de fetch. */
