@@ -452,9 +452,11 @@ export interface InvoiceNumbering {
 		series: string;
 		/** El tipo de CFDI para el que es; null: cualquiera. */
 		type: "income" | "credit_note" | "payment" | "payroll" | null;
-		/** El folio que tomará el siguiente CFDI de la serie. */
-		next_folio: number;
-		/** El folio más alto ya emitido en la serie, o null. */
+		/** true: cada CFDI toma un folio al azar de 7 dígitos, que no dice cuántos emite; false: consecutivos. */
+		random_folios: boolean;
+		/** El folio que tomará el siguiente CFDI de la serie; null con random_folios, porque se asigna al timbrar. */
+		next_folio: number | null;
+		/** El folio más alto ya emitido en la serie, sin contar los tomados al azar, o null. */
 		highest_issued: number | null;
 	}[];
 }
@@ -2249,7 +2251,7 @@ export interface Invoice {
 	global?: Record<string, unknown>;
 	/** La cancelación, si se pidió: estado, motivo, sustituto y cuándo. */
 	cancellation: {
-		/** `pending`: el SAT tiene la solicitud (la termina en minutos, o espera la respuesta del receptor). `accepted`: cancelada. `rejected`: el receptor la rechazó. `lapsed`: el SAT nunca la registró; puede pedirse otra vez. `scheduled`: el SAT aún no la acepta (no registra el CFDI que la sustituye, o rechazó la firma un momento) y Fiscalisto la vuelve a pedir sola. `failed`: Fiscalisto dejó de intentarlo; pídala de nuevo con POST /v1/invoices/{id}/cancel. */
+		/** `pending`: el SAT tiene la solicitud (la termina en minutos, o espera la respuesta del receptor). `accepted`: cancelada. `rejected`: el receptor la rechazó. `lapsed`: el SAT nunca la registró; puede pedirse otra vez. `scheduled`: el SAT aún no la acepta (no registra el CFDI que la sustituye, o rechazó la firma un momento) y Fiscalisto la vuelve a pedir sola. `confirming`: Fiscalisto la mandó y el SAT aún no confirma que la tiene; Fiscalisto le pregunta solo, no la pida de nuevo. `failed`: Fiscalisto dejó de intentarlo; pídala de nuevo con POST /v1/invoices/{id}/cancel. */
 		status: string | null;
 		/** Motivo de cancelación (c_MotivoCancelacion): 01 con errores con relación (lleva substitution), 02 con errores sin relación (por omisión), 03 no se llevó a cabo, 04 solo en una factura global, cuando una venta incluida se facturó a nombre del cliente. */
 		motive: string | null;
@@ -2343,9 +2345,9 @@ export interface Invoice {
 		canceled: boolean;
 		/** Por qué no se pudo cancelar la sustituida (cancélela con POST /v1/invoices/{id}/cancel). */
 		cancel_error?: string;
-		/** La cancelación de la anterior, igual que su `cancellation` en GET /v1/invoices/{id}: `accepted` si ya quedó cancelada, `pending` si el SAT la está terminando (o espera al receptor), `scheduled` si Fiscalisto la vuelve a pedir sola, `failed` si hay que pedirla de nuevo. El webhook de la anterior dice cuando cambia. */
+		/** La cancelación de la anterior, igual que su `cancellation` en GET /v1/invoices/{id}: `accepted` si ya quedó cancelada, `pending` si el SAT la está terminando (o espera al receptor), `scheduled` si Fiscalisto la vuelve a pedir sola, `confirming` si se mandó y el SAT aún no confirma que la tiene, `failed` si hay que pedirla de nuevo. El webhook de la anterior dice cuando cambia. */
 		cancellation: {
-			/** `pending`: el SAT tiene la solicitud (la termina en minutos, o espera la respuesta del receptor). `accepted`: cancelada. `rejected`: el receptor la rechazó. `lapsed`: el SAT nunca la registró; puede pedirse otra vez. `scheduled`: el SAT aún no la acepta (no registra el CFDI que la sustituye, o rechazó la firma un momento) y Fiscalisto la vuelve a pedir sola. `failed`: Fiscalisto dejó de intentarlo; pídala de nuevo con POST /v1/invoices/{id}/cancel. */
+			/** `pending`: el SAT tiene la solicitud (la termina en minutos, o espera la respuesta del receptor). `accepted`: cancelada. `rejected`: el receptor la rechazó. `lapsed`: el SAT nunca la registró; puede pedirse otra vez. `scheduled`: el SAT aún no la acepta (no registra el CFDI que la sustituye, o rechazó la firma un momento) y Fiscalisto la vuelve a pedir sola. `confirming`: Fiscalisto la mandó y el SAT aún no confirma que la tiene; Fiscalisto le pregunta solo, no la pida de nuevo. `failed`: Fiscalisto dejó de intentarlo; pídala de nuevo con POST /v1/invoices/{id}/cancel. */
 			status: string | null;
 			/** Motivo de cancelación (c_MotivoCancelacion): 01 con errores con relación (lleva substitution), 02 con errores sin relación (por omisión), 03 no se llevó a cabo, 04 solo en una factura global, cuando una venta incluida se facturó a nombre del cliente. */
 			motive: string | null;
@@ -2490,7 +2492,7 @@ export interface Retention {
 	platform?: Record<string, unknown>;
 	/** La cancelación, si se pidió: estado, motivo, sustituto y cuándo. */
 	cancellation: {
-		/** pending (el SAT la tiene: la termina en minutos o espera la respuesta del cliente), accepted (cancelada), rejected (el cliente la rechazó), lapsed (venció; puede pedirla otra vez), scheduled (Fiscalisto la vuelve a pedir sola) o failed (Fiscalisto dejó de intentarlo; pídala de nuevo). */
+		/** pending (el SAT la tiene: la termina en minutos o espera la respuesta del cliente), accepted (cancelada), rejected (el cliente la rechazó), lapsed (venció; puede pedirla otra vez), scheduled (Fiscalisto la vuelve a pedir sola), confirming (se mandó y el SAT aún no confirma que la tiene) o failed (Fiscalisto dejó de intentarlo; pídala de nuevo). */
 		status: string;
 		/** Motivo de cancelación (c_MotivoCancelacion): 01 con errores con relación (lleva substitution), 02 con errores sin relación (por omisión), 03 no se llevó a cabo, 04 solo en una factura global, cuando una venta incluida se facturó a nombre del cliente. */
 		motive: string | null;
@@ -27416,6 +27418,8 @@ export interface UpdateInvoiceNumberingParams {
 	series: string;
 	/** El siguiente folio de la serie: mayor que el último emitido en ella. Si la serie es nueva, empieza ahí. */
 	next_folio?: number;
+	/** true: cada CFDI de la serie toma un folio al azar de 7 dígitos (4829103), que no dice cuántos emite; no se combina con next_folio. false: consecutivos, desde donde iba la serie. Omitido, no cambia. */
+	random_folios?: boolean;
 	/** El tipo de CFDI para el que es la serie (income, credit_note, payment, payroll); null: cualquiera. Omitido, no cambia. */
 	type?: "income" | "credit_note" | "payment" | "payroll" | null;
 	/** Hacerla la serie predeterminada de ese tipo de CFDI para el emisor. */
@@ -31645,7 +31649,7 @@ export class IssuersResource {
 	/**
 	 * Cambiar una serie y su folio
 	 *
-	 * El siguiente folio de una serie (mayor que el último emitido en ella; una serie nueva empieza ahí), el tipo de CFDI para el que es y si es la predeterminada de un tipo. Un valor que no se puede contesta 400 numbering_invalid con el motivo.
+	 * El siguiente folio de una serie (mayor que el último emitido en ella; una serie nueva empieza ahí) o si toma folios al azar, el tipo de CFDI para el que es y si es la predeterminada de un tipo. Un valor que no se puede contesta 400 numbering_invalid con el motivo.
 	 *
 	 * POST /v1/issuers/{id}/numbering
 	 * @see https://fiscalisto.com/docs/api/referencia/emisores/update-invoice-numbering
@@ -37257,7 +37261,7 @@ export class PurchaseProjectsResource {
 	/**
 	 * Borrar un proyecto de compras
 	 *
-	 * Como «Borrar proyecto»: sus órdenes se quedan como están, sin él.
+	 * Como «Eliminar proyecto»: sus órdenes se quedan como están, sin él.
 	 *
 	 * DELETE /v1/purchase_projects/{id}
 	 * @see https://fiscalisto.com/docs/api/referencia/ordenes-de-compra/delete-purchase-project
@@ -39313,7 +39317,7 @@ export class PosResource {
 	/**
 	 * Abrir un turno de caja
 	 *
-	 * Abre el turno de una caja con su fondo inicial, como «Abrir turno» en la caja. La llave cobra como la persona que la creó: necesita su permiso de Punto de venta y su RFC, y si esa persona es un cajero (Configurar caja › Cajeros y PIN), solo en sus cajas; una caja con PIN de cajero obligatorio solo la abre uno de sus cajeros. Su corte muestra quién lo abrió, marcado «vía API». En una empresa, un turno nuevo sigue su plan: sin un plan de pago, o si la sucursal pasa de las que cubre su Punto de venta, responde `403` `feature_not_in_plan`. Un turno ya abierto siempre se termina.
+	 * Abre el turno de una caja con su fondo inicial, como «Abrir caja» en el punto de venta. La llave cobra como la persona que la creó: necesita su permiso de Punto de venta y su RFC, y si esa persona es un cajero (Configurar caja › Cajeros y PIN), solo en sus cajas; una caja con PIN de cajero obligatorio solo la abre uno de sus cajeros. Su corte muestra quién lo abrió, marcado «vía API». En una empresa, un turno nuevo sigue su plan: sin un plan de pago, o si la sucursal pasa de las que cubre su Punto de venta, responde `403` `feature_not_in_plan`. Un turno ya abierto siempre se termina.
 	 *
 	 * POST /v1/pos/sessions
 	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/open-pos-session
