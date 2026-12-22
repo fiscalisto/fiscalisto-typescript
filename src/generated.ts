@@ -2519,7 +2519,9 @@ export interface Retention {
 	metadata: Record<string, string>;
 	/** Avisos sobre el ISR en premios (arts. 138 y 169 LISR) cuando aplican. Al timbrar también puede incluir avisos del PAC. */
 	warnings?: string[];
-	/** Por qué no se pudo mandar el correo; el comprobante sí se timbró. */
+	/** Desde la versión 2026-12-24, con send_email: el correo sale en los segundos siguientes a la respuesta. Mientras tanto email es null; cuando el servicio de correo confirma el envío, email trae a quién y cuándo, y email_pending ya no viene. */
+	email_pending?: true;
+	/** Por qué no salió el correo de la constancia (send_email), si no salió: la constancia sigue timbrada y válida. Para mandarla use POST /v1/retentions/{id}/send. */
 	email_error?: string;
 	/** Solo al timbrar con `replaces`: la constancia que corrige y si se canceló (motivo 01). Si no, `error` dice por qué y se cancela con POST /v1/sat_retentions/{id}/cancel. */
 	replaced?: {
