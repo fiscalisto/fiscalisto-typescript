@@ -1743,6 +1743,25 @@ export interface Balance {
 		/** El día en que vuelven a estar completos (AAAA-MM-DD). */
 		resets_on: string;
 	} | null;
+	/** El espacio para guardar CFDI de sus emisores conectados o creados con la API. Los RFC de su propia empresa usan la bóveda de su plan. null si la cuenta no tiene límite. */
+	cfdi_storage: {
+		/** Los CFDI que guardan sus emisores de producción y cuentan para el límite: los que subió o descargó del SAT. Lo timbrado con Fiscalisto no cuenta. */
+		stored: number;
+		/** Cuántos puede guardar ahora: 100,000 por cada bloque, más lo que quede de los 50,000 gratis (se comparten entre las cuentas del mismo dueño). */
+		limit: number;
+		/** Los bloques de 100,000 CFDI que tiene este mes. */
+		blocks: number;
+		/** El día en que se renuevan (AAAA-MM-DD), siempre el 1 del mes. null si no se va a renovar ninguno. */
+		renews_on: string | null;
+		/** Los bloques que se van a renovar ese día. */
+		renewal_blocks: number;
+		/** Lo que se cobrará ese día, en pesos con IVA. */
+		renewal_total: number;
+		/** Si no se pudo cobrar la renovación de este mes: el último día (AAAA-MM-DD) en que sus bloques siguen contando. null si está pagada. */
+		payment_due: string | null;
+		/** Con el crecimiento automático encendido, hasta cuántos bloques al mes compra solo; 0 si está apagado. */
+		auto_grow_max_blocks: number;
+	} | null;
 	/** Los paquetes con timbres, el que vence antes primero (en ese orden se usan). */
 	packs: {
 		/** welcome: los timbres de bienvenida (no vencen): los 10 de cada empresa y, en las cuentas abiertas antes del 15 de noviembre de 2026, los 20 de regalo de la API, en paquetes aparte; purchase: un paquete comprado o una recarga automática; referral: los de una recomendación. */
@@ -2172,6 +2191,8 @@ export interface Invoice {
 	payment_terms: string | null;
 	/** Nota para el cliente: sale en el PDF, no en el XML. Se cambia después de timbrar con POST /v1/invoices/{id} (el XML no cambia; el siguiente PDF ya la lleva). */
 	notes: string | null;
+	/** La referencia de pago propia de esta factura; null: usa la de la cuenta bancaria del emisor. Se cambia después de timbrar con POST /v1/invoices/{id}. */
+	payment_reference: string | null;
 	/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
 	currency: string;
 	/** Tipo de cambio a pesos (TipoCambio). Obligatorio si la moneda no es MXN; use el del DOF del día anterior. */
@@ -2427,6 +2448,13 @@ export interface Invoice {
 			credit_note: string | null;
 			/** Por qué no se timbró la nota de aplicación (repita con la misma Idempotency-Key). */
 			credit_note_error?: string;
+		}[];
+		/** Solo con remanente y varios anticipos, y solo si hizo falta: los centavos que se movió el descuento de los conceptos de una tasa para que el total de la factura cuadre, a lo más uno por anticipo. El saldo de cada anticipo no cambia. */
+		discount_adjustments?: {
+			/** La tasa de los conceptos. */
+			iva: "0.16" | "0.08";
+			/** Cuánto más se descontó que la suma de los anticipos antes de impuestos; negativo si fue menos. */
+			amount: number;
 		}[];
 	};
 }
@@ -3301,6 +3329,13 @@ export interface InvoicePreview {
 			};
 			/** Lo que le queda al anticipo después de esta aplicación, en su moneda; 0 si ya se aplicó completo. */
 			remaining: number;
+		}[];
+		/** Solo con remanente y varios anticipos, y solo si hizo falta: los centavos que se movió el descuento de los conceptos de una tasa para que el total de la factura cuadre, a lo más uno por anticipo. El saldo de cada anticipo no cambia. */
+		discount_adjustments?: {
+			/** La tasa de los conceptos. */
+			iva: "0.16" | "0.08";
+			/** Cuánto más se descontó que la suma de los anticipos antes de impuestos; negativo si fue menos. */
+			amount: number;
 		}[];
 	};
 }
@@ -6400,6 +6435,8 @@ export interface SatDownload {
 	error: string | null;
 	/** De quién es la falla de error, para decidir sin leer el texto. sat_unavailable: el servicio del SAT no está disponible o no respondió (es del SAT; se vuelve a pedir solo). sat_refused: el SAT respondió que no, con su motivo en el mensaje. account: le toca a su cliente (e.firma vencida, sin autorización, su plan). internal: ni lo uno ni lo otro; se vuelve a intentar. null si no falló. */
 	error_cause: "sat_unavailable" | "sat_refused" | "account" | "internal" | null;
+	/** El motivo en una clave, cuando la solución es suya: cfdi_limit_reached (no cabe completa en su espacio para CFDI), issuer_storage_full (el emisor llegó a su tope técnico), too_many_cfdis (el periodo pasa de 200,000 CFDI: pida menos días) o insufficient_balance (faltan timbres para su tamaño). null en los demás casos. */
+	error_code: "cfdi_limit_reached" | "issuer_storage_full" | "too_many_cfdis" | "insufficient_balance" | null;
 	/** Cuándo se pidió. */
 	created_at: string | null;
 	/** Cuándo terminó, o null. */
@@ -6440,8 +6477,8 @@ export interface InvoiceUpload {
 		sat_status: "active" | "canceled" | "not_found" | "data_mismatch" | null;
 		/** Por qué no entró: su código y su mensaje, o null. */
 		error: {
-			/** other_tax_id (ni la emitió ni la recibió este emisor), access_denied (es de otro RFC de la empresa, o quien creó la llave no ve las facturas de ese lado), not_stamped (sin folio fiscal), not_cfdi, unreadable, unsupported_version, too_large, cfdi_limit_reached (se llenó el límite de CFDI del plan) o try_again (no se pudo revisar ese límite: vuelva a mandarla). */
-			code: "too_large" | "not_cfdi" | "not_stamped" | "unreadable" | "unsupported_version" | "other_tax_id" | "access_denied" | "cfdi_limit_reached" | "try_again";
+			/** other_tax_id (ni la emitió ni la recibió este emisor), access_denied (es de otro RFC de la empresa, o quien creó la llave no ve las facturas de ese lado), not_stamped (sin folio fiscal), not_cfdi, unreadable, unsupported_version, too_large, cfdi_limit_reached (se llenó el espacio para guardar CFDI de la cuenta o del plan), issuer_storage_full (el emisor llegó a su tope técnico) o try_again (no se pudo revisar ese límite: vuelva a mandarla). */
+			code: "too_large" | "not_cfdi" | "not_stamped" | "unreadable" | "unsupported_version" | "other_tax_id" | "access_denied" | "cfdi_limit_reached" | "issuer_storage_full" | "try_again";
 			/** Qué pasó y cómo corregirlo, para una persona. */
 			message: string;
 		} | null;
@@ -15667,6 +15704,33 @@ export interface WebhookRecovery {
 	next_since: string | null;
 }
 
+/** Dónde le pagan a un emisor por transferencia: lo que sale en el PDF y en la página de sus facturas. */
+export interface IssuerBankAccounts {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "issuer_bank_accounts";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Cómo se agrupan los dígitos para leer la CLABE en el PDF. */
+	clabe_grouping: "cuenta" | "tarjeta" | "tercias" | "partes";
+	/** Sus cuentas, en el orden en que se muestran. */
+	accounts: {
+		/** La CLABE, 18 dígitos sin espacios. */
+		clabe: string;
+		/** El banco como sale en el PDF. */
+		bank_name: string | null;
+		/** A nombre de quién va la transferencia; null: la razón social del emisor. */
+		beneficiary: string | null;
+		/** Qué escribe el cliente en la transferencia, con sus variables sin llenar ({folio}); null: la serie y folio de cada factura. */
+		reference: string | null;
+		/** Si se imprime en el PDF. */
+		on_pdf: boolean;
+		/** Si lleva el logo del banco en el PDF. */
+		show_logo: boolean;
+	}[];
+}
+
 /** Cómo se ven los documentos de un emisor: nombre comercial, estilo y color del PDF, y logo. */
 export interface IssuerBranding {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
@@ -15838,7 +15902,7 @@ export interface CfdiVerification {
 }
 
 /** Lo que puede pasar: el tipo de cada evento. */
-export type EventType = "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_submission.failed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched";
+export type EventType = "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_submission.failed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "storage.high" | "usage.high" | "test_clock.ready" | "rule.matched";
 
 /** Algo que pasó en su cuenta: el objeto completo como quedó. Se manda a sus webhooks firmado (Standard Webhooks). */
 export interface EventBase<T extends EventType = EventType, O = unknown> {
@@ -15935,6 +15999,7 @@ export type Event =
 	| EventBase<"payout_transfer.returned", PayoutTransfer>
 	| EventBase<"issuer.ready", Issuer>
 	| EventBase<"balance.low", Balance>
+	| EventBase<"storage.high", Balance>
 	| EventBase<"usage.high", Usage>
 	| EventBase<"test_clock.ready", TestClock>
 	| EventBase<"rule.matched", RuleMatch>;
@@ -18911,6 +18976,8 @@ export interface InvoiceCreate {
 	series?: string;
 	/** Observaciones que aparecen en el PDF (no van en el XML). */
 	notes?: string;
+	/** La referencia con la que su cliente debe pagar esta factura por transferencia, tal cual, hasta 40 caracteres (lo que cabe en el concepto de un SPEI). Sale en el PDF, en la página de la factura, en el portal y en los recordatorios, en vez de la referencia de la cuenta bancaria del emisor. No va en el XML. Solo en facturas de ingreso (type I). */
+	payment_reference?: string;
 	/** Condiciones de pago (CondicionesDePago), hasta 1,000 caracteres sin «|»: «Crédito a 30 días», «50 % anticipo». Van en el XML y en el PDF; solo en ingresos y egresos. No cambian cuándo vence (due_date). */
 	payment_terms?: string;
 	/** Idioma del PDF: es (por omisión) o en. */
@@ -19333,6 +19400,26 @@ export interface UpdateIssuerBrandingParams {
 	pdf_payment_note?: boolean;
 	/** Si el PDF de las facturas emitidas desde la Matriz muestra el domicilio fiscal completo debajo del lugar de expedición (calle, número, colonia, municipio y estado capturados en Datos fiscales). Por omisión false; el XML siempre lleva solo el código postal. */
 	pdf_show_address?: boolean;
+}
+
+export interface UpdateIssuerBankAccountsParams {
+	/** Todas las cuentas del emisor, en el orden en que se muestran (hasta 6). Reemplaza la lista: la que no mande se quita, y [] las quita todas. */
+	accounts: {
+		/** La CLABE interbancaria, 18 dígitos (con o sin espacios). Se revisa su dígito verificador. */
+		clabe: string;
+		/** El banco como sale en el PDF. Si no lo manda, el de la CLABE; null: sin nombre. */
+		bank_name?: string | null;
+		/** A nombre de quién va la transferencia. null o sin mandarlo: la razón social del emisor. */
+		beneficiary?: string | null;
+		/** Qué escribe su cliente en la transferencia. null o sin mandarla: la serie y folio de cada factura. Puede llevar {serie-folio}, {folio} y {rfc-cliente}, que se llenan con los de cada factura («Pago {folio}»). Una factura con payment_reference usa la suya. */
+		reference?: string | null;
+		/** Imprimirla en el PDF de sus facturas (hasta 3 cuentas). Sale cuando la forma de pago es 03 (transferencia) o 99 (por definir). */
+		on_pdf?: boolean;
+		/** Con el logo del banco en el PDF, si lo tenemos. */
+		show_logo?: boolean;
+	}[];
+	/** Cómo se agrupan los dígitos para leer la CLABE en el PDF: cuenta (012 180 0012 3456 7899), tarjeta (de 4 en 4), tercias (de 3 en 3) o partes (banco, plaza, cuenta y verificador). Si no la manda se queda como está; null vuelve a cuenta. */
+	clabe_grouping?: "cuenta" | "tarjeta" | "tercias" | "partes" | null;
 }
 
 /** Los parámetros de GET /v1/schedule_settings. */
@@ -20462,6 +20549,8 @@ export interface UpdateInvoiceParams {
 	series?: string;
 	/** Observaciones que aparecen en el PDF (no van en el XML). */
 	notes?: string;
+	/** La referencia con la que su cliente debe pagar esta factura por transferencia, tal cual, hasta 40 caracteres (lo que cabe en el concepto de un SPEI). Sale en el PDF, en la página de la factura, en el portal y en los recordatorios, en vez de la referencia de la cuenta bancaria del emisor. No va en el XML. Solo en facturas de ingreso (type I). */
+	payment_reference?: string;
 	/** Condiciones de pago (CondicionesDePago), hasta 1,000 caracteres sin «|»: «Crédito a 30 días», «50 % anticipo». Van en el XML y en el PDF; solo en ingresos y egresos. No cambian cuándo vence (due_date). */
 	payment_terms?: string;
 	/** Idioma del PDF: es (por omisión) o en. */
@@ -31734,7 +31823,7 @@ export interface RollWebhookSecretParams {
 
 export interface TestWebhookEndpointParams {
 	/** El evento a mandar. Por omisión invoice.stamped. */
-	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_submission.failed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched";
+	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_submission.failed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "storage.high" | "usage.high" | "test_clock.ready" | "rule.matched";
 }
 
 /** Los parámetros de GET /v1/webhook_endpoints/{id}/deliveries. */
@@ -31769,7 +31858,7 @@ export interface ListEventsParams {
 	/** Un evento (evt_…): contesta los limit que llegaron justo después de él, los más recientes primero; has_more dice si hay más nuevos. Para la página siguiente hacia adelante use el primero de data. No va con starting_after. */
 	ending_before?: string;
 	/** Solo de este tipo (invoice.stamped), o todos los de un recurso con un comodín (invoice.*). */
-	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_submission.failed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "usage.high" | "test_clock.ready" | "rule.matched" | "invoice.*" | "invoice_batch.*" | "payroll_batch.*" | "retention_batch.*" | "idse_lote.*" | "idse_submission.*" | "idse_emision.*" | "idse_connection.*" | "recurring_invoice.*" | "quote.*" | "sales_order.*" | "purchase_order.*" | "supplier_invoice.*" | "portal_supplier.*" | "payout.*" | "payout_transfer.*" | "pos.*" | "ticket.*" | "retention.*" | "customer.*" | "product.*" | "customer_data_request.*" | "sat_download.*" | "sat_declaration.*" | "sat_refresh.*" | "issuer.*" | "balance.*" | "usage.*" | "test_clock.*" | "rule.*";
+	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_submission.failed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "storage.high" | "usage.high" | "test_clock.ready" | "rule.matched" | "invoice.*" | "invoice_batch.*" | "payroll_batch.*" | "retention_batch.*" | "idse_lote.*" | "idse_submission.*" | "idse_emision.*" | "idse_connection.*" | "recurring_invoice.*" | "quote.*" | "sales_order.*" | "purchase_order.*" | "supplier_invoice.*" | "portal_supplier.*" | "payout.*" | "payout_transfer.*" | "pos.*" | "ticket.*" | "retention.*" | "customer.*" | "product.*" | "customer_data_request.*" | "sat_download.*" | "sat_declaration.*" | "sat_refresh.*" | "issuer.*" | "balance.*" | "storage.*" | "usage.*" | "test_clock.*" | "rule.*";
 	/** Solo los de este objeto (inv_…, ret_…, bat_…). */
 	object?: string;
 	/** false: los que algún webhook no recibió (su último intento falló). true: los que recibieron todos los webhooks a los que se mandaron. */
@@ -32074,6 +32163,30 @@ export class IssuersResource {
 	 */
 	updateBranding(id: string, params?: UpdateIssuerBrandingParams, options?: RequestOptions): Promise<IssuerBranding> {
 		return this.#client.request({ method: "POST", path: `/v1/issuers/${encodeURIComponent(id)}/branding`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver las cuentas bancarias
+	 *
+	 * Dónde le pagan al emisor por transferencia: el banco, la CLABE, el beneficiario y la referencia que salen en el PDF y en la página de sus facturas. Es lo mismo que Ajustes › Cuentas bancarias en la app.
+	 *
+	 * GET /v1/issuers/{id}/bank_accounts
+	 * @see https://fiscalisto.com/docs/api/referencia/emisores/get-issuer-bank-accounts
+	 */
+	getBankAccounts(id: string, options?: RequestOptions): Promise<IssuerBankAccounts> {
+		return this.#client.request({ method: "GET", path: `/v1/issuers/${encodeURIComponent(id)}/bank_accounts` }, options);
+	}
+
+	/**
+	 * Cambiar las cuentas bancarias
+	 *
+	 * Reemplaza las cuentas donde le pagan al emisor: mande la lista completa, en el orden en que se muestran. Se ven en el siguiente PDF que pida, también de lo ya timbrado. En producción avisamos por correo a los administradores de su cuenta cuando cambia la CLABE, el banco o el beneficiario, y queda en Desarrolladores › Actividad. En un RFC de su propia empresa, agregar una CLABE o cambiar su banco o beneficiario se hace en la app (403 bank_account_requires_app). En pruebas, los emisores comparten el RFC del SAT pero cada uno guarda sus cuentas.
+	 *
+	 * POST /v1/issuers/{id}/bank_accounts
+	 * @see https://fiscalisto.com/docs/api/referencia/emisores/update-issuer-bank-accounts
+	 */
+	updateBankAccounts(id: string, params: UpdateIssuerBankAccountsParams, options?: RequestOptions): Promise<IssuerBankAccounts> {
+		return this.#client.request({ method: "POST", path: `/v1/issuers/${encodeURIComponent(id)}/bank_accounts`, body: params, idempotent: true }, options);
 	}
 
 	/**
@@ -39035,7 +39148,7 @@ export class SatDownloadsResource {
 	/**
 	 * Pedirle al SAT las facturas de un emisor
 	 *
-	 * La descarga masiva del SAT: las facturas que el emisor recibió (o emitió) en un periodo de hasta un año, con su XML. Contesta 202 de inmediato; el SAT tarda de minutos a horas y al terminar llega sat_download.completed (o sat_download.failed) y las facturas quedan en GET /v1/sat_invoices. En producción necesita la e.firma guardada del emisor; en pruebas no se le pregunta al SAT: la descarga trae facturas de ejemplo al instante. En producción usa 1 timbre por cada 100 CFDI que trae (al menos 1). Si el SAT rechaza la solicitud inicial, se devuelven el timbre y la descarga del límite diario. Si la acepta, conserva el cargo aunque falle al prepararla.
+	 * La descarga masiva del SAT: las facturas que el emisor recibió (o emitió) en un periodo de hasta un año, con su XML. Contesta 202 de inmediato; el SAT tarda de minutos a horas y al terminar llega sat_download.completed (o sat_download.failed) y las facturas quedan en GET /v1/sat_invoices. En producción necesita la e.firma guardada del emisor; en pruebas no se le pregunta al SAT: la descarga trae facturas de ejemplo al instante. En producción usa 1 timbre por cada 100 CFDI que trae (al menos 1). Si el SAT rechaza la solicitud inicial, se devuelven el timbre y la descarga del límite diario. Si la acepta, conserva el cargo aunque falle al prepararla, salvo que no quepa completa en su espacio para CFDI o pase del máximo del SAT (200,000 por solicitud): entonces no se descarga nada, se devuelven los timbres y error_code dice por qué.
 	 *
 	 * POST /v1/sat_downloads
 	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/create-sat-download
