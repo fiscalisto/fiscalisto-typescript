@@ -75,7 +75,7 @@ const invoice = await fiscalisto.invoices.create(
   timbra dos veces. No use una al azar en cada intento.
 - **El cliente (Receptor) va exactamente como en su constancia de situación fiscal:** RFC
   (\`tax_id\`), nombre sin régimen de capital (sin «S.A. de C.V.»), régimen (\`tax_system\`, c_RegimenFiscal)
-  y código postal (\`zip\`). Si su app no tiene esos datos, pídalos con una liga
+  y código postal (\`zip\`). Si su app no tiene esos datos, pídalos con un enlace
   (\`POST /v1/customer_data_requests\`) o revíselos con \`POST /v1/tax_ids/validate\`; guarde clientes
   frecuentes con \`/v1/customers\` y mande su \`cus_…\`.
 - Lo que omite toma el valor usual: PUE, MXN, uso G03 (S01 con régimen 616), objeto de impuesto 02,
@@ -160,7 +160,7 @@ cliente). Si el cliente debe aceptar llega
 ## Pasar a producción
 
 Emisor real (\`POST /v1/issuers\`), su CSD (\`/certificates\`), la firma con e.firma del contrato
-con el PAC (\`/efirma\`) o, más fácil, una liga para que el dueño lo haga
+con el PAC (\`/efirma\`) o, más fácil, un enlace para que el dueño lo haga
 (\`POST /v1/issuers/{id}/onboarding_links\`); timbres en **Desarrolladores › Timbres**; y la llave
 \`fk_live_\` en el servidor. Detalle: ${DOCS}/pruebas-y-produccion.md#pasar-a-produccion.
 `;

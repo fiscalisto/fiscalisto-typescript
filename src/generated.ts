@@ -6007,7 +6007,7 @@ export interface TaxIdValidation {
 	sat_lists: SatListCheck | null;
 }
 
-/** Una liga para que un cliente dé sus datos fiscales. */
+/** Un enlace para que un cliente dé sus datos fiscales. */
 export interface CustomerDataRequest {
 	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
 	id: string;
@@ -6017,15 +6017,15 @@ export interface CustomerDataRequest {
 	object: "customer_data_request";
 	/** El emisor que le va a facturar. */
 	issuer: string;
-	/** open (la liga espera), completed (el cliente mandó sus datos), expired (venció) o canceled. */
+	/** open (el enlace espera), completed (el cliente mandó sus datos), expired (venció) o canceled. */
 	status: "open" | "completed" | "expired" | "canceled";
-	/** La liga para su cliente, en fiscalisto.com. null cuando ya no está abierta. */
+	/** El enlace para su cliente, en fiscalisto.com. null cuando ya no está abierto. */
 	url: string | null;
 	/** Su id para este cliente o pedido. */
 	reference: string | null;
 	/** Lo que el cliente ve arriba del formulario. */
 	description: string | null;
-	/** Cuándo deja de servir la liga. */
+	/** Cuándo deja de servir el enlace. */
 	expires_at: string | null;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata: Record<string, string>;
@@ -6064,7 +6064,7 @@ export interface TestDataReset {
 	livemode: false;
 	/** Cuántos emisores de pruebas se vaciaron (archivados incluidos). */
 	issuers: number;
-	/** Cuántos registros se borraron: facturas, clientes, productos, lotes, ligas, descargas… */
+	/** Cuántos registros se borraron: facturas, clientes, productos, lotes, enlaces, descargas… */
 	deleted_rows: number;
 	/** Cuántos eventos de pruebas se borraron (con sus entregas). */
 	deleted_events: number;
@@ -6124,7 +6124,7 @@ export interface PartnerSummary {
 	};
 	/** Cuántos clientes tiene, por estado. */
 	clients: {
-		/** Llegaron con su liga o código y aún no hacen su primer pago. */
+		/** Llegaron con su enlace o código y aún no hacen su primer pago. */
 		pending_first_payment: number;
 		/** Ya pagaron: generan comisión durante su ventana. */
 		locked: number;
@@ -6147,7 +6147,7 @@ export interface PartnerSummary {
 	min_payout_cents: number;
 }
 
-/** Un cliente que llegó con su liga o su código: solo su alias, nunca su nombre, RFC ni correo. */
+/** Un cliente que llegó con su enlace o su código: solo su alias, nunca su nombre, RFC ni correo. */
 export interface PartnerClient {
 	/** El id de la atribución (pat_…): identifica al cliente en esta API sin revelar quién es. */
 	id: string;
@@ -6157,11 +6157,11 @@ export interface PartnerClient {
 	alias: string;
 	/** pending_first_payment (aún no paga), locked (pagó y genera comisión) o disqualified (descalificado). */
 	status: "pending_first_payment" | "locked" | "disqualified";
-	/** Cómo llegó: link (su liga), code_signup (su código al registrarse), code_checkout (su código al pagar) o manual_operator (lo asignó Fiscalisto). */
+	/** Cómo llegó: link (su enlace), code_signup (su código al registrarse), code_checkout (su código al pagar) o manual_operator (lo asignó Fiscalisto). */
 	source: "link" | "code_signup" | "code_checkout" | "manual_operator";
 	/** El porcentaje de comisión de este cliente, fijado en su primer pago, en puntos base (2500 = 25 %). */
 	rate_bps: number;
-	/** Cuándo llegó con su liga o su código, ISO 8601. */
+	/** Cuándo llegó con su enlace o su código, ISO 8601. */
 	attributed_at: string;
 	/** Cuándo hizo su primer pago, o null si aún no paga. */
 	first_paid_at: string | null;
@@ -9510,7 +9510,7 @@ export interface Ticket {
 	code: string;
 	/** pending (se puede facturar), invoiced (su comprador lo facturó: la factura en invoice), global (entró en la factura global del periodo) o canceled. */
 	status: "pending" | "invoiced" | "global" | "canceled";
-	/** La página del portal con el código (c) y el total (t) del ticket: el portal lo encuentra solo y el comprador solo da sus datos. Quien tenga la liga puede facturar el ticket: désela solo al comprador (como el ticket impreso). Puede incrustarla con fiscalisto.js. null si ya no está pendiente. */
+	/** La página del portal con el código (c) y el total (t) del ticket: el portal lo encuentra solo y el comprador solo da sus datos. Quien tenga el enlace puede facturar el ticket: déselo solo al comprador (como el ticket impreso). Puede incrustarlo con fiscalisto.js. null si ya no está pendiente. */
 	url: string | null;
 	/** Lo que se cobró, impuestos incluidos y sin propina. */
 	total: number;
@@ -14088,7 +14088,7 @@ export interface StoreImport {
 	}[];
 }
 
-/** Una cotización: su cliente la ve en una liga, la acepta, pide cambios o la rechaza, y se factura. */
+/** Una cotización: su cliente la ve en un enlace, la acepta, pide cambios o la rechaza, y se factura. */
 export interface Quote {
 	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
 	id: string;
@@ -14102,9 +14102,9 @@ export interface Quote {
 	number: string;
 	/** Cambiar una ya enviada hace una versión nueva con el mismo número; el id contesta siempre la última. */
 	version: number;
-	/** draft, sent, viewed (el cliente abrió la liga), accepted, rejected, withdrawn (usted la retiró), expired (pasó valid_until) o invoiced. */
+	/** draft, sent, viewed (el cliente abrió el enlace), accepted, rejected, withdrawn (usted la retiró), expired (pasó valid_until) o invoiced. */
 	status: "draft" | "sent" | "viewed" | "accepted" | "rejected" | "withdrawn" | "expired" | "invoiced";
-	/** La liga donde el cliente la ve, descarga su PDF, la acepta, pide cambios o la rechaza; null mientras sea borrador. */
+	/** El enlace donde el cliente la ve, descarga su PDF, la acepta, pide cambios o la rechaza; null mientras sea borrador. */
 	url: string | null;
 	/** A quién va: tax_id null si aún no tiene sus datos fiscales; catalog_id es su cliente (cus_…) en su catálogo, o null. */
 	customer: {
@@ -14150,11 +14150,11 @@ export interface Quote {
 	customer_comment: string | null;
 	/** Cuándo se envió. */
 	sent_at: string | null;
-	/** Cuándo el cliente abrió la liga por primera vez. */
+	/** Cuándo el cliente abrió el enlace por primera vez. */
 	viewed_at: string | null;
 	/** Cuándo se aceptó, se rechazó o se retiró. */
 	decided_at: string | null;
-	/** customer (en su liga) o user (usted: POST /v1/quotes/{id}/accept, /reject o /withdraw, o desde la app). */
+	/** customer (en su enlace) o user (usted: POST /v1/quotes/{id}/accept, /reject o /withdraw, o desde la app). */
 	decided_by: "customer" | "user" | null;
 	/** La factura (inv_…) que se timbró de ella, o null. */
 	invoice: string | null;
@@ -14180,7 +14180,7 @@ export interface SalesOrder {
 	status: "draft" | "confirmed" | "partially_delivered" | "delivered" | "invoiced" | "paid" | "closed" | "canceled";
 	/** La etapa del negocio en que va («Por empacar», «En ruta»…), o null. Se elige en la app. */
 	stage: string | null;
-	/** La liga donde su cliente ve el pedido, lo confirma, firma cada entrega y abre sus facturas. null mientras sea borrador o no se haya mandado. */
+	/** El enlace donde su cliente ve el pedido, lo confirma, firma cada entrega y abre sus facturas. null mientras sea borrador o no se haya mandado. */
 	url: string | null;
 	/** El cliente: su RFC, nombre, correo y su id en su catálogo. */
 	customer: {
@@ -14261,11 +14261,11 @@ export interface SalesOrder {
 		/** Lo que falta por pagar de esa factura, o null si aún no se sabe. */
 		balance: number | null;
 	}[];
-	/** Cuándo su cliente lo confirmó en su liga, o null. */
+	/** Cuándo su cliente lo confirmó en su enlace, o null. */
 	customer_confirmed_at: string | null;
 	/** Cuándo se mandó, o null. */
 	sent_at: string | null;
-	/** Cuándo su cliente abrió la liga por primera vez, o null. */
+	/** Cuándo su cliente abrió el enlace por primera vez, o null. */
 	viewed_at: string | null;
 	/** Cuándo se confirmó, o null. */
 	confirmed_at: string | null;
@@ -14523,7 +14523,7 @@ export interface PayoutTransfer {
 	status: "queued" | "sending" | "in_transit" | "unknown" | "succeeded" | "failed" | "returning" | "returned" | "not_sent" | "removed" | "awaiting_account";
 	/** La clave de rastreo SPEI, o null antes de salir. */
 	tracking_key: string | null;
-	/** La liga al CEP de Banxico, o null mientras no llega. */
+	/** El enlace al CEP de Banxico, o null mientras no llega. */
 	cep_url: string | null;
 	/** Por qué no salió o por qué la devolvieron, o null. */
 	failure_reason: string | null;
@@ -14794,7 +14794,7 @@ export interface SalesOrderDelivery {
 	tracking: string | null;
 	/** Una nota, o null. */
 	note: string | null;
-	/** Quién recibió (lo firmó en la liga o lo anotó usted), o null. */
+	/** Quién recibió (lo firmó en el enlace o lo anotó usted), o null. */
 	received_by: string | null;
 	/** Cuándo se recibió, o null. */
 	received_at: string | null;
@@ -15167,7 +15167,7 @@ export interface PurchaseReceipt {
 	issuer: string;
 	/** pending (por pedir), requested (pedida a la tienda), invoiced (ya tiene factura) o non_deductible (no hubo factura). */
 	status: "pending" | "requested" | "invoiced" | "non_deductible";
-	/** La tienda: name, tax_id (su RFC), email, portal_url (su portal o la liga del QR) y on_fiscalisto (factura con Fiscalisto: method fiscalisto la timbra al momento). */
+	/** La tienda: name, tax_id (su RFC), email, portal_url (su portal o el enlace del QR) y on_fiscalisto (factura con Fiscalisto: method fiscalisto la timbra al momento). */
 	store: {
 		/** Nombre. */
 		name: string | null;
@@ -15175,7 +15175,7 @@ export interface PurchaseReceipt {
 		tax_id: string | null;
 		/** Correo a donde se envía (varios separados por comas). Solo se usa si se pide enviarlo. */
 		email: string | null;
-		/** Su portal de facturación o la liga del QR, o null. */
+		/** Su portal de facturación o el enlace del QR, o null. */
 		portal_url: string | null;
 		/** true si factura con Fiscalisto: method fiscalisto timbra la factura al momento. */
 		on_fiscalisto: boolean;
@@ -15226,7 +15226,7 @@ export interface PurchaseReceipt {
 	created_at: string | null;
 }
 
-/** Una liga para que el dueño de un emisor suba su CSD y firme con su e.firma (y, con keep_efirma, la guarde para consultar el SAT). */
+/** Un enlace para que el dueño de un emisor suba su CSD y firme con su e.firma (y, con keep_efirma, la guarde para consultar el SAT). */
 export interface IssuerOnboardingLink {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "issuer_onboarding_link";
@@ -15242,7 +15242,7 @@ export interface IssuerOnboardingLink {
 	keep_efirma: boolean;
 	/** La página pide solo la e.firma, sin el CSD (para consultar el SAT). */
 	efirma_only: boolean;
-	/** Cuándo deja de servir la liga. Pida otra cuando quiera. */
+	/** Cuándo deja de servir el enlace. Pida otro cuando quiera. */
 	expires_at: string | null;
 	/** Cuándo se creó. */
 	created_at: string | null;
@@ -15699,9 +15699,9 @@ export interface PosClosedShift {
 	branch_id: number | null;
 	/** Nombre de la sucursal al cerrar. */
 	branch_name: string | null;
-	/** Cajero con PIN que abrió el turno. */
+	/** Cajero con NIP que abrió el turno. */
 	opened_by_cashier_id: string | null;
-	/** Cajero con PIN que cerró el turno. */
+	/** Cajero con NIP que cerró el turno. */
 	closed_by_cashier_id: string | null;
 	/** Usuario que cerró el turno. */
 	closed_by_user_id: string | null;
@@ -15992,7 +15992,7 @@ export interface PosSale {
 	amount_tendered: number;
 	/** El cambio. */
 	change: number;
-	/** La liga para que el cliente facture el ticket en el portal de autofactura, o null si el emisor no lo tiene. */
+	/** El enlace para que el cliente facture el ticket en el portal de autofactura, o null si el emisor no lo tiene. */
 	self_invoice_url: string | null;
 	/** A quién se mandó el ticket por correo (receipt_email), o null. */
 	receipt_emailed_to: string | null;
@@ -19025,7 +19025,7 @@ export interface SignEfirmaParams {
 export interface CreateIssuerOnboardingLinkParams {
 	/** A dónde regresa el botón al terminar, por ejemplo la página de su plataforma donde su cliente sigue. Sin ella, la página solo dice que ya terminó. */
 	return_url?: string;
-	/** Horas que la liga sirve, de 1 a 168 (7 días). Por omisión 24. */
+	/** Horas que el enlace sirve, de 1 a 168 (7 días). Por omisión 24. */
 	expires_in_hours?: number;
 	/** true para que la página también guarde (cifrada) la e.firma de su cliente, con su autorización, y pueda pedir al SAT sus facturas (POST /v1/sat_downloads), sus declaraciones (/v1/sat_declarations), su opinión de cumplimiento, constancia y buzón tributario. Sin esto la e.firma solo firma el contrato con el PAC y no se guarda. */
 	keep_efirma?: boolean;
@@ -20513,7 +20513,7 @@ export interface CreatePurchaseReceiptParams {
 	file: string;
 	/** image/jpeg, image/png, image/webp o application/pdf. */
 	file_type: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
-	/** Lo que dice el código QR del ticket, si ya lo leyó (suele ser la liga del portal). */
+	/** Lo que dice el código QR del ticket, si ya lo leyó (suele ser el enlace del portal). */
 	qr_text?: string;
 	/** El nombre de la tienda. */
 	store_name?: string | null;
@@ -20534,7 +20534,7 @@ export interface CreatePurchaseReceiptParams {
 		/** Lo que dice el ticket en ese dato. */
 		value: string;
 	}[];
-	/** La dirección del portal de facturación de la tienda (o la liga de autofactura de su QR). */
+	/** La dirección del portal de facturación de la tienda (o el enlace de autofactura de su QR). */
 	portal_url?: string | null;
 	/** El correo de facturación de la tienda. */
 	store_email?: string | null;
@@ -20588,7 +20588,7 @@ export interface UpdatePurchaseReceiptParams {
 		/** Lo que dice el ticket en ese dato. */
 		value: string;
 	}[];
-	/** La dirección del portal de facturación de la tienda (o la liga de autofactura de su QR). */
+	/** La dirección del portal de facturación de la tienda (o el enlace de autofactura de su QR). */
 	portal_url?: string | null;
 	/** El correo de facturación de la tienda. */
 	store_email?: string | null;
@@ -25327,7 +25327,7 @@ export interface CreateCustomerDataRequestParams {
 	reference?: string;
 	/** Una línea que el cliente ve arriba del formulario: para qué son sus datos. */
 	description?: string;
-	/** Días que la liga sirve, de 1 a 60. Por omisión 60. */
+	/** Días que el enlace sirve, de 1 a 60. Por omisión 60. */
 	expires_in_days?: number;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string>;
@@ -28302,7 +28302,7 @@ export interface CreatePosSaleParams {
 	loyalty_account_id?: string;
 	/** Puntos a canjear como descuento. */
 	loyalty_redeem_points?: number;
-	/** Manda el ticket a este correo con su liga para facturarlo. En pruebas solo a las personas de su cuenta. */
+	/** Manda el ticket a este correo con su enlace para facturarlo. En pruebas solo a las personas de su cuenta. */
 	receipt_email?: string;
 }
 
@@ -30612,7 +30612,7 @@ export interface UpdateQuoteParams {
 }
 
 export interface SendQuoteParams {
-	/** Mandarla por correo, con su PDF y la liga (por omisión true). Con false solo se marca enviada y contesta url, para que usted la mande. */
+	/** Mandarla por correo, con su PDF y el enlace (por omisión true). Con false solo se marca enviada y contesta url, para que usted la mande. */
 	send_email?: boolean;
 	/** A quién (hasta 5 correos). Por omisión, el correo del cliente. */
 	to?: string;
@@ -31245,7 +31245,7 @@ export class TestDataResource {
 	/**
 	 * Reiniciar los datos de prueba
 	 *
-	 * Deja el modo de pruebas como nuevo: cada emisor de pruebas conserva su RFC y su CSD de pruebas pero pierde sus facturas, clientes, productos, lotes, ligas y descargas, y se borran los eventos y el registro de solicitudes de pruebas. Las llaves y los webhooks se quedan. Con seed (por omisión) deja 2 clientes y 3 productos de ejemplo. Solo con una llave fk_test_; producción nunca se toca.
+	 * Deja el modo de pruebas como nuevo: cada emisor de pruebas conserva su RFC y su CSD de pruebas pero pierde sus facturas, clientes, productos, lotes, enlaces y descargas, y se borran los eventos y el registro de solicitudes de pruebas. Las llaves y los webhooks se quedan. Con seed (por omisión) deja 2 clientes y 3 productos de ejemplo. Solo con una llave fk_test_; producción nunca se toca.
 	 *
 	 * POST /v1/test_data/reset
 	 * @see https://fiscalisto.com/docs/api/referencia/cuenta/reset-test-data
@@ -31539,9 +31539,9 @@ export class IssuersResource {
 	}
 
 	/**
-	 * Crear una liga de alta
+	 * Crear un enlace de alta
 	 *
-	 * Una página en fiscalisto.com donde el dueño del emisor sube su CSD y firma el contrato con el PAC con su e.firma, sin que esos archivos ni sus contraseñas pasen por su plataforma. Con keep_efirma: true la página también le pide autorización para guardar su e.firma cifrada, para consultar el SAT (descargas, declaraciones, opinión, constancia y buzón); con efirma_only: true pide solo la e.firma, sin el CSD. Mande a su cliente a url; al terminar vuelve a return_url y llega issuer.ready. Cada liga sirve para un emisor, hasta que vence.
+	 * Una página en fiscalisto.com donde el dueño del emisor sube su CSD y firma el contrato con el PAC con su e.firma, sin que esos archivos ni sus contraseñas pasen por su plataforma. Con keep_efirma: true la página también le pide autorización para guardar su e.firma cifrada, para consultar el SAT (descargas, declaraciones, opinión, constancia y buzón); con efirma_only: true pide solo la e.firma, sin el CSD. Mande a su cliente a url; al terminar vuelve a return_url y llega issuer.ready. Cada enlace sirve para un emisor, hasta que vence.
 	 *
 	 * POST /v1/issuers/{id}/onboarding_links
 	 * @see https://fiscalisto.com/docs/api/referencia/emisores/create-issuer-onboarding-link
@@ -32409,7 +32409,7 @@ export class PurchaseReceiptsResource {
 	/**
 	 * Guardar un ticket de compra
 	 *
-	 * La foto o el PDF de un ticket que el emisor pagó sin factura, en base64, con los datos que usted tenga: la tienda, su RFC, la fecha, el total, la forma de pago, el folio, los datos que pide su portal y la liga de facturación. Si qr_text es la liga de una tienda que factura con Fiscalisto, el folio y el total se llenan solos. El mismo archivo dos veces devuelve el ticket que ya estaba. Si llega una factura de esa tienda por el mismo total con las descargas del SAT, el ticket queda invoiced solo.
+	 * La foto o el PDF de un ticket que el emisor pagó sin factura, en base64, con los datos que usted tenga: la tienda, su RFC, la fecha, el total, la forma de pago, el folio, los datos que pide su portal y el enlace de facturación. Si qr_text es el enlace de una tienda que factura con Fiscalisto, el folio y el total se llenan solos. El mismo archivo dos veces devuelve el ticket que ya estaba. Si llega una factura de esa tienda por el mismo total con las descargas del SAT, el ticket queda invoiced solo.
 	 *
 	 * POST /v1/purchase_receipts
 	 * @see https://fiscalisto.com/docs/api/referencia/tickets-de-compra/create-purchase-receipt
@@ -36125,7 +36125,7 @@ export class CustomerDataRequestsResource {
 	/**
 	 * Pedirle sus datos fiscales a un cliente
 	 *
-	 * Una liga (url) que usted le manda a su cliente: la abre en fiscalisto.com y da su RFC, nombre, régimen, código postal y uso, escritos o leídos de su constancia, revisados antes de aceptarlos. Al mandarlos llega customer_data_request.completed. Un cliente nuevo queda en el catálogo del emisor; si ya existía con otros datos, los nuevos vienen en submission para que usted los aplique.
+	 * Un enlace (url) que usted le manda a su cliente: lo abre en fiscalisto.com y da su RFC, nombre, régimen, código postal y uso, escritos o leídos de su constancia, revisados antes de aceptarlos. Al mandarlos llega customer_data_request.completed. Un cliente nuevo queda en el catálogo del emisor; si ya existía con otros datos, los nuevos vienen en submission para que usted los aplique.
 	 *
 	 * POST /v1/customer_data_requests
 	 * @see https://fiscalisto.com/docs/api/referencia/clientes/create-customer-data-request
@@ -36137,7 +36137,7 @@ export class CustomerDataRequestsResource {
 	/**
 	 * Listar solicitudes de datos
 	 *
-	 * Las ligas para pedir datos fiscales, las más recientes primero, con su estado.
+	 * Los enlaces para pedir datos fiscales, los más recientes primero, con su estado.
 	 *
 	 * GET /v1/customer_data_requests
 	 * @see https://fiscalisto.com/docs/api/referencia/clientes/list-customer-data-requests
@@ -36149,7 +36149,7 @@ export class CustomerDataRequestsResource {
 	/**
 	 * Ver una solicitud de datos
 	 *
-	 * Una solicitud de datos: su liga y, si el cliente ya contestó, sus datos fiscales y el cliente que se guardó.
+	 * Una solicitud de datos: su enlace y, si el cliente ya contestó, sus datos fiscales y el cliente que se guardó.
 	 *
 	 * GET /v1/customer_data_requests/{id}
 	 * @see https://fiscalisto.com/docs/api/referencia/clientes/get-customer-data-request
@@ -36161,7 +36161,7 @@ export class CustomerDataRequestsResource {
 	/**
 	 * Cancelar una solicitud de datos
 	 *
-	 * La liga deja de funcionar. Una que el cliente ya contestó no se cancela.
+	 * El enlace deja de funcionar. Uno que el cliente ya contestó no se cancela.
 	 *
 	 * DELETE /v1/customer_data_requests/{id}
 	 * @see https://fiscalisto.com/docs/api/referencia/clientes/cancel-customer-data-request
@@ -39317,7 +39317,7 @@ export class PosResource {
 	/**
 	 * Abrir un turno de caja
 	 *
-	 * Abre el turno de una caja con su fondo inicial, como «Abrir caja» en el punto de venta. La llave cobra como la persona que la creó: necesita su permiso de Punto de venta y su RFC, y si esa persona es un cajero (Configurar caja › Cajeros y PIN), solo en sus cajas; una caja con PIN de cajero obligatorio solo la abre uno de sus cajeros. Su corte muestra quién lo abrió, marcado «vía API». En una empresa, un turno nuevo sigue su plan: sin un plan de pago, o si la sucursal pasa de las que cubre su Punto de venta, responde `403` `feature_not_in_plan`. Un turno ya abierto siempre se termina.
+	 * Abre el turno de una caja con su fondo inicial, como «Abrir caja» en el punto de venta. La llave cobra como la persona que la creó: necesita su permiso de Punto de venta y su RFC, y si esa persona es un cajero (Configurar caja › Corte y cajeros), solo en sus cajas; una caja con NIP de cajero obligatorio solo la abre uno de sus cajeros. Su corte muestra quién lo abrió, marcado «vía API». En una empresa, un turno nuevo sigue su plan: sin un plan de pago, o si la sucursal pasa de las que cubre su Punto de venta, responde `403` `feature_not_in_plan`. Un turno ya abierto siempre se termina.
 	 *
 	 * POST /v1/pos/sessions
 	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/open-pos-session
@@ -39341,7 +39341,7 @@ export class PosResource {
 	/**
 	 * Cobrar una venta
 	 *
-	 * Cobra una venta en un turno abierto, como en la caja: los precios, promociones, impuestos y descuentos los calcula Fiscalisto con las reglas de la caja, descuenta existencias del almacén del turno y crea su ticket, que el cliente factura en el portal de autofactura o entra en la factura global. Un descuento o precio que la caja pide autorizar con PIN de supervisor solo lo da una llave de un administrador.
+	 * Cobra una venta en un turno abierto, como en la caja: los precios, promociones, impuestos y descuentos los calcula Fiscalisto con las reglas de la caja, descuenta existencias del almacén del turno y crea su ticket, que el cliente factura en el portal de autofactura o entra en la factura global. Un descuento o precio que la caja pide autorizar con NIP de supervisor solo lo da una llave de un administrador.
 	 *
 	 * POST /v1/pos/sessions/{id}/sales
 	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/create-pos-sale
@@ -41373,7 +41373,7 @@ export class QuotesResource {
 	/**
 	 * Cambiar una cotización
 	 *
-	 * Solo lo que mande cambia. Un borrador cambia ahí mismo; una que ya se envió (también si venció, se rechazó o se retiró) se vuelve una versión nueva en borrador (mismo número, version + 1) que el cliente ve al mandarla; mientras, su liga muestra la anterior. Una aceptada o facturada ya no cambia.
+	 * Solo lo que mande cambia. Un borrador cambia ahí mismo; una que ya se envió (también si venció, se rechazó o se retiró) se vuelve una versión nueva en borrador (mismo número, version + 1) que el cliente ve al mandarla; mientras, su enlace muestra la anterior. Una aceptada o facturada ya no cambia.
 	 *
 	 * POST /v1/quotes/{id}
 	 * @see https://fiscalisto.com/docs/api/referencia/cotizaciones/update-quote
@@ -41397,7 +41397,7 @@ export class QuotesResource {
 	/**
 	 * Mandar una cotización
 	 *
-	 * La manda por correo con su PDF y la liga donde el cliente la ve, la acepta, pide cambios o la rechaza. Con send_email: false solo se marca enviada y contesta url, para que usted la mande por WhatsApp o su propio correo.
+	 * La manda por correo con su PDF y el enlace donde el cliente la ve, la acepta, pide cambios o la rechaza. Con send_email: false solo se marca enviada y contesta url, para que usted la mande por WhatsApp o su propio correo.
 	 *
 	 * POST /v1/quotes/{id}/send
 	 * @see https://fiscalisto.com/docs/api/referencia/cotizaciones/send-quote
@@ -41421,7 +41421,7 @@ export class QuotesResource {
 	/**
 	 * Retirar una cotización
 	 *
-	 * Usted ya no la ofrece: su liga dice que se retiró y el cliente ya no la puede aceptar (status withdrawn, decided_by user). Llega quote.withdrawn. Para ofrecerla de nuevo, cámbiela con POST /v1/quotes/{id} (una versión nueva) y mándela. Una que nunca se envió se borra: 400 quote_not_sent.
+	 * Usted ya no la ofrece: su enlace dice que se retiró y el cliente ya no la puede aceptar (status withdrawn, decided_by user). Llega quote.withdrawn. Para ofrecerla de nuevo, cámbiela con POST /v1/quotes/{id} (una versión nueva) y mándela. Una que nunca se envió se borra: 400 quote_not_sent.
 	 *
 	 * POST /v1/quotes/{id}/withdraw
 	 * @see https://fiscalisto.com/docs/api/referencia/cotizaciones/withdraw-quote
@@ -41585,7 +41585,7 @@ export class SalesOrdersResource {
 	/**
 	 * Mandar un pedido
 	 *
-	 * Por correo, con su PDF y la liga donde su cliente lo confirma (llega sales_order.customer_confirmed), firma cada entrega y abre sus facturas. Con send_email: false solo contesta url. En borrador, 400 sales_order_draft.
+	 * Por correo, con su PDF y el enlace donde su cliente lo confirma (llega sales_order.customer_confirmed), firma cada entrega y abre sus facturas. Con send_email: false solo contesta url. En borrador, 400 sales_order_draft.
 	 *
 	 * POST /v1/sales_orders/{id}/send
 	 * @see https://fiscalisto.com/docs/api/referencia/pedidos/send-sales-order
