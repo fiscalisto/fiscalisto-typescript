@@ -2367,14 +2367,6 @@ export interface Invoice {
 		advance: string | null;
 		/** El folio fiscal del anticipo. */
 		advance_uuid: string;
-		/** egreso (la factura completa y después una nota de crédito por el anticipo, opción A) o remanente (la factura solo por lo que falta, opción B). */
-		method: "egreso" | "remanente";
-		/** done (listo) o credit_note_pending (falta timbrar la nota de aplicación: repita la solicitud con la misma Idempotency-Key). */
-		status: "done" | "credit_note_pending";
-		/** La nota de aplicación del anticipo (inv_…), con method egreso. */
-		credit_note: string | null;
-		/** Por qué no se timbró la nota de aplicación (repita con la misma Idempotency-Key). */
-		credit_note_error?: string;
 		/** La parte del anticipo que se aplicó, en la moneda del anticipo: antes de impuestos y con IVA. */
 		applied?: {
 			/** Importe. */
@@ -2395,6 +2387,47 @@ export interface Invoice {
 		};
 		/** Lo que le queda al anticipo después de esta aplicación, en su moneda; 0 si ya se aplicó completo. */
 		remaining?: number;
+		/** done (listo) o credit_note_pending (falta timbrar la nota de aplicación: repita la solicitud con la misma Idempotency-Key). */
+		status: "done" | "credit_note_pending";
+		/** La nota de aplicación del anticipo (inv_…), con method egreso. */
+		credit_note: string | null;
+		/** Por qué no se timbró la nota de aplicación (repita con la misma Idempotency-Key). */
+		credit_note_error?: string;
+		/** egreso (la factura completa y después una nota de crédito por el anticipo, opción A) o remanente (la factura solo por lo que falta, opción B). */
+		method: "egreso" | "remanente";
+		/** Los otros anticipos de la misma factura (los de additional_advances), en el orden en que se mandaron. */
+		additional_advances?: {
+			/** El anticipo, como factura (inv_…). */
+			advance: string | null;
+			/** El folio fiscal del anticipo. */
+			advance_uuid: string;
+			/** La parte del anticipo que se aplicó, en la moneda del anticipo: antes de impuestos y con IVA. */
+			applied?: {
+				/** Importe. */
+				amount: number;
+				/** Total en la moneda del comprobante (Total). */
+				total: number;
+				/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
+				currency: string;
+			};
+			/** Esa parte como se timbró, en la moneda de la factura (la nota de aplicación o el descuento del remanente). En otra moneda, se pasa a pesos con el tipo de cambio del anticipo y de pesos a la moneda de la factura con el de la factura, redondeando hacia abajo. */
+			applied_in_invoice?: {
+				/** Importe. */
+				amount: number;
+				/** Total en la moneda del comprobante (Total). */
+				total: number;
+				/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
+				currency: string;
+			};
+			/** Lo que le queda al anticipo después de esta aplicación, en su moneda; 0 si ya se aplicó completo. */
+			remaining?: number;
+			/** Estado del objeto. */
+			status: "done" | "credit_note_pending";
+			/** La nota de aplicación del anticipo (inv_…), con method egreso. */
+			credit_note: string | null;
+			/** Por qué no se timbró la nota de aplicación (repita con la misma Idempotency-Key). */
+			credit_note_error?: string;
+		}[];
 	};
 }
 
@@ -3212,6 +3245,64 @@ export interface InvoicePreview {
 	}[];
 	/** El XML que se mandaría al PAC, sin sello ni timbre. */
 	unsigned_xml: string;
+	/** Solo en POST /v1/advances/{id}/apply/preview: cuánto se aplicaría de cada anticipo. */
+	advance_application?: {
+		/** El anticipo, como factura (inv_…). */
+		advance: string | null;
+		/** El folio fiscal del anticipo. */
+		advance_uuid: string;
+		/** La parte del anticipo que se aplicó, en la moneda del anticipo: antes de impuestos y con IVA. */
+		applied: {
+			/** Importe. */
+			amount: number;
+			/** Total en la moneda del comprobante (Total). */
+			total: number;
+			/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
+			currency: string;
+		};
+		/** Esa parte como se timbró, en la moneda de la factura (la nota de aplicación o el descuento del remanente). En otra moneda, se pasa a pesos con el tipo de cambio del anticipo y de pesos a la moneda de la factura con el de la factura, redondeando hacia abajo. */
+		applied_in_invoice: {
+			/** Importe. */
+			amount: number;
+			/** Total en la moneda del comprobante (Total). */
+			total: number;
+			/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
+			currency: string;
+		};
+		/** Lo que le queda al anticipo después de esta aplicación, en su moneda; 0 si ya se aplicó completo. */
+		remaining: number;
+		/** egreso (la factura completa y después una nota de crédito por el anticipo, opción A) o remanente (la factura solo por lo que falta, opción B). */
+		method: "egreso" | "remanente";
+		/** Lo que el cliente todavía debe de esta factura: con remanente, su total; con egreso, el total menos las notas de aplicación. */
+		amount_due: number;
+		/** Los otros anticipos de la misma factura, en el orden en que se mandaron. */
+		additional_advances?: {
+			/** El anticipo, como factura (inv_…). */
+			advance: string | null;
+			/** El folio fiscal del anticipo. */
+			advance_uuid: string;
+			/** La parte del anticipo que se aplicó, en la moneda del anticipo: antes de impuestos y con IVA. */
+			applied: {
+				/** Importe. */
+				amount: number;
+				/** Total en la moneda del comprobante (Total). */
+				total: number;
+				/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
+				currency: string;
+			};
+			/** Esa parte como se timbró, en la moneda de la factura (la nota de aplicación o el descuento del remanente). En otra moneda, se pasa a pesos con el tipo de cambio del anticipo y de pesos a la moneda de la factura con el de la factura, redondeando hacia abajo. */
+			applied_in_invoice: {
+				/** Importe. */
+				amount: number;
+				/** Total en la moneda del comprobante (Total). */
+				total: number;
+				/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
+				currency: string;
+			};
+			/** Lo que le queda al anticipo después de esta aplicación, en su moneda; 0 si ya se aplicó completo. */
+			remaining: number;
+		}[];
+	};
 }
 
 /** Las facturas de un emisor en un periodo, en un ZIP o en Excel. */
@@ -3387,6 +3478,8 @@ export interface Advance {
 	currency: string;
 	/** El tipo de cambio del anticipo (null en pesos): con él se pasa a pesos la parte que se aplica a una factura en otra moneda. */
 	exchange_rate: number | null;
+	/** Lo que dijo el SAT de él; null si aún no se verifica. Uno que timbró otro proveedor y quedó en not_found o data_mismatch no se puede aplicar. */
+	sat_status: "active" | "canceled" | "not_found" | "data_mismatch" | null;
 }
 
 /** Un lote de hasta 1,000 facturas timbradas en segundo plano. */
@@ -6311,6 +6404,48 @@ export interface SatDownload {
 	created_at: string | null;
 	/** Cuándo terminó, o null. */
 	completed_at: string | null;
+}
+
+/** El resultado de subir el XML de facturas timbradas con otro proveedor: qué pasó con cada archivo. */
+export interface InvoiceUpload {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "invoice_upload";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor de las facturas. */
+	issuer: string;
+	/** Cuántas entraron. */
+	added: number;
+	/** Cuántas ya estaban, o venían repetidas en la solicitud. */
+	already: number;
+	/** Cuántas no entraron. */
+	rejected: number;
+	/** Cada archivo, en el orden en que los mandó. */
+	files: {
+		/** El name que mandó con el archivo, o null. */
+		name: string | null;
+		/** added (quedó guardada), already (el emisor ya tenía ese folio fiscal, o vino dos veces en la solicitud: no se duplica ni cambia) o rejected (no entró; el motivo en error). */
+		status: "added" | "already" | "rejected";
+		/** Su folio fiscal, o null si no se pudo leer. */
+		uuid: string | null;
+		/** invoice (un CFDI: factura, pago, nota de crédito, nómina o traslado) o retention (una constancia de retenciones, que queda en GET /v1/sat_retentions). */
+		document: "invoice" | "retention" | null;
+		/** El tipo de comprobante: I, E, P, T o N. null en una constancia. */
+		type: "I" | "E" | "P" | "T" | "N" | null;
+		/** issued si la emitió el emisor, received si se la hicieron. null si no entró. */
+		direction: "issued" | "received" | null;
+		/** La factura guardada (sat_…), para GET /v1/sat_invoices/{id}. null en una constancia o si no entró. */
+		sat_invoice: string | null;
+		/** Lo que dijo el SAT de ella: active, canceled, not_found (no la tiene) o data_mismatch (la tiene con otros datos). null: sin verificar todavía, como entra toda factura nueva en producción. Las constancias no se verifican aquí. */
+		sat_status: "active" | "canceled" | "not_found" | "data_mismatch" | null;
+		/** Por qué no entró: su código y su mensaje, o null. */
+		error: {
+			/** other_tax_id (ni la emitió ni la recibió este emisor), access_denied (es de otro RFC de la empresa, o quien creó la llave no ve las facturas de ese lado), not_stamped (sin folio fiscal), not_cfdi, unreadable, unsupported_version, too_large, cfdi_limit_reached (se llenó el límite de CFDI del plan) o try_again (no se pudo revisar ese límite: vuelva a mandarla). */
+			code: "too_large" | "not_cfdi" | "not_stamped" | "unreadable" | "unsupported_version" | "other_tax_id" | "access_denied" | "cfdi_limit_reached" | "try_again";
+			/** Qué pasó y cómo corregirlo, para una persona. */
+			message: string;
+		} | null;
+	}[];
 }
 
 /** Una factura que el SAT tiene del emisor, emitida o recibida, traída con una descarga. */
@@ -13400,7 +13535,7 @@ export interface CrossChecks {
 		checks: {
 			/** Qué cifra: vat_charged (IVA trasladado), vat_creditable (IVA acreditable), vat_withheld (IVA que le retuvieron), isr_income (ingresos para ISR: nominales en persona moral, cobrados en los demás) y, solo en los meses en que retuvo, isr_withheld_salaries (ISR retenido por salarios y asimilados, contra sus recibos de nómina), isr_withheld_suppliers (ISR retenido por honorarios y arrendamiento, contra las facturas recibidas que pagó) o vat_withheld_suppliers (IVA retenido a proveedores). */
 			key: "vat_charged" | "vat_creditable" | "vat_withheld" | "isr_income" | "isr_withheld_salaries" | "isr_withheld_suppliers" | "vat_withheld_suppliers";
-			/** matches (hasta $2 de diferencia), differs, not_filed (no hay declaración del mes, o en una retención ninguna declaración del mes la trae) o unreadable (la declaración no trae la cifra en un renglón reconocible). */
+			/** matches (hasta $2 de diferencia), differs, not_filed (no hay declaración del mes, o en una retención ninguna declaración del mes la trae) o unreadable (la declaración no trae la cifra en un renglón reconocible, o el SAT no dejó consultar su servicio anterior, Declaraciones y pagos, donde podría estar). */
 			status: "matches" | "differs" | "not_filed" | "unreadable";
 			/** Lo declarado, en pesos; null si no hay declaración o no se pudo leer. */
 			declared: number | null;
@@ -14162,6 +14297,211 @@ export interface Quote {
 	metadata: Record<string, string>;
 	/** Cuándo se creó. */
 	created_at: string | null;
+}
+
+/** Una etapa del CRM de la empresa, en su orden. */
+export interface CrmStage {
+	/** El id de la etapa, para stage de una oportunidad: new, qualified, proposal, negotiation, won, lost o el de una etapa suya. */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "crm_stage";
+	/** Cómo se llama en su CRM. */
+	name: string;
+	/** La probabilidad de ganar que sugiere, de 0 a 100. Cada venta puede llevar otra. */
+	probability: number;
+	/** open mientras se negocia; won (ganada) y lost (perdida) son las finales. */
+	status: "open" | "won" | "lost";
+}
+
+/** Una tarea pendiente de una oportunidad. */
+export interface CrmTask {
+	/** El id de la tarea (act_…), para terminarla. */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "crm_task";
+	/** call (llamada), meeting (reunión), message (mensaje), email (correo) o task (otra tarea). */
+	type: "call" | "meeting" | "message" | "email" | "task";
+	/** Qué hay que hacer. */
+	text: string;
+	/** Para qué día (AAAA-MM-DD). */
+	due_on: string;
+	/** A qué hora (HH:MM), o null si es en cualquier momento del día. */
+	due_time: string | null;
+}
+
+/** Algo del historial de una oportunidad. */
+export interface CrmActivity {
+	/** El id en el historial (act_…). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "crm_activity";
+	/** call (llamada), meeting (reunión), message (mensaje), email (correo), task (tarea terminada), note (nota) o change (lo que cambió en la oportunidad). */
+	type: "call" | "meeting" | "message" | "email" | "task" | "note" | "change";
+	/** Qué pasó, o qué había que hacer. */
+	text: string;
+	/** Qué resultó de una tarea terminada, o null. */
+	outcome: string | null;
+	/** Para qué día era la tarea (AAAA-MM-DD), o null si no era una tarea. */
+	due_on: string | null;
+	/** A qué hora era la tarea (HH:MM), o null. */
+	due_time: string | null;
+	/** Cuándo se registró o se terminó. */
+	done_at: string | null;
+	/** Quién lo registró o la terminó, o null si no fue una persona. */
+	author: string | null;
+}
+
+/** Una venta posible: de quién es, en qué etapa va y qué sigue. */
+export interface CrmOpportunity {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "crm_opportunity";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Qué se le quiere vender. */
+	title: string;
+	/** De quién es: un prospecto o un cliente. */
+	account: {
+		/** El id de la cuenta (cra_…), para crearle otra oportunidad. */
+		id: string;
+		/** El nombre de la cuenta en el CRM. */
+		name: string;
+		/** Su cliente en el catálogo (cus_…), o null si aún no lo es o la llave no puede ver los clientes. */
+		customer: string | null;
+		/** El RFC de ese cliente, o null. */
+		tax_id: string | null;
+	};
+	/** La sucursal que la atiende: brn_… o "matriz". */
+	branch: string;
+	/** open (abierta), won (ganada) o lost (perdida). */
+	status: "open" | "won" | "lost";
+	/** Su etapa: un id de GET /v1/crm/stages. */
+	stage: string;
+	/** El nombre de su etapa. */
+	stage_name: string;
+	/** Cuánto se calcula que valdrá la venta, sin impuestos, o null. */
+	amount: number | null;
+	/** La moneda de amount. */
+	currency: string;
+	/** Qué tan probable es ganarla, de 0 a 100. */
+	probability: number;
+	/** Si está marcada como prioritaria. */
+	priority: boolean;
+	/** De dónde llegó: referral, message, web, call, email, social, repeat, event, imported u other. */
+	source: string;
+	/** Cuándo se espera cerrarla (AAAA-MM-DD), o null. */
+	expected_on: string | null;
+	/** Qué día se ganó o se perdió (AAAA-MM-DD), o null si sigue abierta. */
+	closed_on: string | null;
+	/** Por qué se perdió, o null. */
+	lost_reason: string | null;
+	/** Quién la atiende (mem_…), o null si ya no está en la empresa o la creó un emisor sin equipo. */
+	owner: string | null;
+	/** El nombre de quien la atiende, o null. */
+	owner_name: string | null;
+	/** Su tarea pendiente más próxima, o null si no tiene. */
+	next_task: CrmTask | null;
+	/** Cuándo se descartó por error o por repetida, o null. Se descarta y se restaura en la app. */
+	discarded_at: string | null;
+	/** Sube con cada cambio. Mándela al cambiar la oportunidad. */
+	revision: number;
+	/** Cuándo se creó, ISO 8601 con la hora de la Ciudad de México (-06:00). */
+	created_at: string | null;
+	/** Cuándo cambió por última vez. */
+	updated_at: string | null;
+}
+
+/** Una oportunidad con sus contactos, sus tareas, su historial y sus cotizaciones. */
+export interface CrmOpportunityDetail {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "crm_opportunity";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Qué se le quiere vender. */
+	title: string;
+	/** De quién es: un prospecto o un cliente. */
+	account: {
+		/** El id de la cuenta (cra_…), para crearle otra oportunidad. */
+		id: string;
+		/** El nombre de la cuenta en el CRM. */
+		name: string;
+		/** Su cliente en el catálogo (cus_…), o null si aún no lo es o la llave no puede ver los clientes. */
+		customer: string | null;
+		/** El RFC de ese cliente, o null. */
+		tax_id: string | null;
+	};
+	/** La sucursal que la atiende: brn_… o "matriz". */
+	branch: string;
+	/** open (abierta), won (ganada) o lost (perdida). */
+	status: "open" | "won" | "lost";
+	/** Su etapa: un id de GET /v1/crm/stages. */
+	stage: string;
+	/** El nombre de su etapa. */
+	stage_name: string;
+	/** Cuánto se calcula que valdrá la venta, sin impuestos, o null. */
+	amount: number | null;
+	/** La moneda de amount. */
+	currency: string;
+	/** Qué tan probable es ganarla, de 0 a 100. */
+	probability: number;
+	/** Si está marcada como prioritaria. */
+	priority: boolean;
+	/** De dónde llegó: referral, message, web, call, email, social, repeat, event, imported u other. */
+	source: string;
+	/** Cuándo se espera cerrarla (AAAA-MM-DD), o null. */
+	expected_on: string | null;
+	/** Qué día se ganó o se perdió (AAAA-MM-DD), o null si sigue abierta. */
+	closed_on: string | null;
+	/** Por qué se perdió, o null. */
+	lost_reason: string | null;
+	/** Quién la atiende (mem_…), o null si ya no está en la empresa o la creó un emisor sin equipo. */
+	owner: string | null;
+	/** El nombre de quien la atiende, o null. */
+	owner_name: string | null;
+	/** Su tarea pendiente más próxima, o null si no tiene. */
+	next_task: CrmTask | null;
+	/** Cuándo se descartó por error o por repetida, o null. Se descarta y se restaura en la app. */
+	discarded_at: string | null;
+	/** Sube con cada cambio. Mándela al cambiar la oportunidad. */
+	revision: number;
+	/** Cuándo se creó, ISO 8601 con la hora de la Ciudad de México (-06:00). */
+	created_at: string | null;
+	/** Cuándo cambió por última vez. */
+	updated_at: string | null;
+	/** Las personas de la cuenta. */
+	contacts: {
+		/** El id del contacto (cct_…). */
+		id: string;
+		/** Cómo se llama. */
+		name: string;
+		/** Su puesto o su papel en la compra, o null. */
+		role: string | null;
+		/** Su correo, o null. */
+		email: string | null;
+		/** Su teléfono con la clave del país (+52…), o null. */
+		phone: string | null;
+		/** true si pidió que no lo contacten: no le escriba ni le llame. */
+		do_not_contact: boolean;
+		/** true si se dio de baja de los correos de la empresa. */
+		email_opted_out: boolean;
+		/** true si se dio de baja de los mensajes de WhatsApp de la empresa. */
+		whatsapp_opted_out: boolean;
+	}[];
+	/** Todas sus tareas pendientes, de la más próxima a la más lejana. */
+	tasks: CrmTask[];
+	/** Lo último de su historial (hasta 20), de lo más reciente a lo más antiguo. */
+	activities: CrmActivity[];
+	/** true si el historial tiene más: se ve completo en la app. */
+	has_more_activities: boolean;
+	/** Sus cotizaciones (quo_…), o null si quien creó la llave no puede ver cotizaciones. */
+	quotes: string[] | null;
 }
 
 /** Un pedido de venta: lo que su cliente pidió, cómo se entrega (remisiones) y cómo se factura y se cobra. */
@@ -17468,6 +17808,28 @@ export interface QuoteList {
 	url: string;
 }
 
+export interface CrmStageList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: CrmStage[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface CrmOpportunityList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: CrmOpportunity[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
 export interface SalesOrderList {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "list";
@@ -18580,7 +18942,7 @@ export interface InvoiceCreate {
 	email_cc?: string | null;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string>;
-	/** Solo en POST /v1/invoices. true: la guarda como borrador (status draft) sin timbrar ni usar timbres, con las mismas revisiones que al timbrar (un error responde invoice_invalid; los avisos vienen en warnings). Se cambia con POST /v1/invoices/{id}, se timbra con POST /v1/invoices/{id}/stamp y se borra con DELETE /v1/invoices/{id}; también aparece en Pendientes de Fiscalisto. Idempotency-Key es opcional: con ella, repetir la solicitud devuelve el mismo borrador. En las demás rutas que reciben una factura no cambia nada. */
+	/** Solo en POST /v1/invoices. true: la guarda como borrador (status draft) sin timbrar ni usar timbres, con las mismas revisiones que al timbrar (un error responde invoice_invalid; los avisos vienen en warnings). Se cambia con POST /v1/invoices/{id}, se timbra con POST /v1/invoices/{id}/stamp y se borra con DELETE /v1/invoices/{id}; también aparece en Pendientes de Fiscalisto. Idempotency-Key es opcional: con ella, repetir la solicitud devuelve el mismo borrador. En POST /v1/advances/{id}/apply responde 400, porque esa ruta timbra; en las demás rutas que reciben una factura no cambia nada. */
 	draft?: boolean;
 	/** Solo en POST /v1/invoices. true: responde 202 en cuanto la factura queda guardada con su folio (status processing) y la timbra después de responder; invoice.stamped o invoice.failed dicen cómo terminó. En las demás rutas que reciben una factura no cambia nada. */
 	async?: boolean;
@@ -20131,7 +20493,7 @@ export interface UpdateInvoiceParams {
 	email_cc?: string | null;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string>;
-	/** Solo en POST /v1/invoices. true: la guarda como borrador (status draft) sin timbrar ni usar timbres, con las mismas revisiones que al timbrar (un error responde invoice_invalid; los avisos vienen en warnings). Se cambia con POST /v1/invoices/{id}, se timbra con POST /v1/invoices/{id}/stamp y se borra con DELETE /v1/invoices/{id}; también aparece en Pendientes de Fiscalisto. Idempotency-Key es opcional: con ella, repetir la solicitud devuelve el mismo borrador. En las demás rutas que reciben una factura no cambia nada. */
+	/** Solo en POST /v1/invoices. true: la guarda como borrador (status draft) sin timbrar ni usar timbres, con las mismas revisiones que al timbrar (un error responde invoice_invalid; los avisos vienen en warnings). Se cambia con POST /v1/invoices/{id}, se timbra con POST /v1/invoices/{id}/stamp y se borra con DELETE /v1/invoices/{id}; también aparece en Pendientes de Fiscalisto. Idempotency-Key es opcional: con ella, repetir la solicitud devuelve el mismo borrador. En POST /v1/advances/{id}/apply responde 400, porque esa ruta timbra; en las demás rutas que reciben una factura no cambia nada. */
 	draft?: boolean;
 	/** Solo en POST /v1/invoices. true: responde 202 en cuanto la factura queda guardada con su folio (status processing) y la timbra después de responder; invoice.stamped o invoice.failed dicen cómo terminó. En las demás rutas que reciben una factura no cambia nada. */
 	async?: boolean;
@@ -20714,6 +21076,10 @@ export interface CreateAdvanceParams {
 	exchange_rate?: number;
 	/** Serie (Serie), hasta 25 caracteres. Cada serie lleva sus propios folios. */
 	series?: string;
+	/** Folio (Folio). Fiscalisto asigna el siguiente de la serie; mande uno solo si debe ser ese. */
+	folio?: number | string;
+	/** Con un folio elegido: true para que los siguientes sigan desde ese número. */
+	continue_sequence?: boolean;
 	/** Observaciones que aparecen en el PDF (no van en el XML). */
 	notes?: string;
 	/** true para mandar el PDF y el XML por correo al timbrar, con el diseño de Fiscalisto. Por omisión no se envía. A un cliente con «Enviar al timbrar: Nunca» no se le envía aunque sea true: warnings lo dice y POST /v1/invoices/{id}/send sí se la manda. */
@@ -20732,7 +21098,7 @@ export interface ListAdvancesParams {
 	customer?: string;
 }
 
-/** El cuerpo de POST /v1/invoices (la factura de lo vendido) con method y remainder. */
+/** El cuerpo de POST /v1/invoices (la factura de lo vendido) con method, amount, remainder y additional_advances. related se omite: la factura se relaciona sola con los anticipos que aplica. */
 export type ApplyAdvanceParams = {
 	/** egreso (la factura completa y después una nota de crédito por el anticipo, opción A) o remanente (la factura solo por lo que falta, opción B). */
 	method?: "egreso" | "remanente";
@@ -20740,6 +21106,37 @@ export type ApplyAdvanceParams = {
 	amount?: number;
 	/** Tipo de cambio opcional (pesos por unidad de moneda extranjera, hasta 6 decimales) para convertir la parte del anticipo cuando una moneda es MXN y la otra es extranjera. Por omisión se usa el tipo de cambio histórico del anticipo y el exchange_rate de la factura; los CFDI siguen llevando el exchange_rate de la factura. */
 	conversion_rate?: number;
+	/** Otros anticipos del mismo cliente para esta misma factura, hasta 9, en la moneda de la factura y sin retenciones. Se aplican en este orden, después del de la ruta, y se timbran todos o ninguno. Con egreso, cada uno lleva su nota de aplicación. */
+	additional_advances?: {
+		/** El anticipo: su id (inv_…) o su folio fiscal (UUID). */
+		advance: string;
+		/** Cuánto de este anticipo aplicar, con IVA. Por omisión, todo lo que le queda; con egreso, hasta donde quepa en la factura. */
+		amount?: number;
+	}[];
+	/** Cómo se paga lo que falta del anticipo: ahora con su forma de pago, o después (PPD). */
+	remainder?: {
+		/** true si lo que falta se paga ahora (PUE); false si después (PPD). */
+		paid_now: boolean;
+		/** Forma de pago (FormaPago), clave de c_FormaPago: 01 efectivo, 03 transferencia, 04 tarjeta de crédito, 28 débito, 99 por definir… Obligatoria con PUE; con PPD es 99. */
+		payment_form?: string;
+	};
+} & InvoiceCreate;
+
+/** El cuerpo de POST /v1/invoices (la factura de lo vendido) con method, amount, remainder y additional_advances. related se omite: la factura se relaciona sola con los anticipos que aplica. */
+export type PreviewApplyAdvanceParams = {
+	/** egreso (la factura completa y después una nota de crédito por el anticipo, opción A) o remanente (la factura solo por lo que falta, opción B). */
+	method?: "egreso" | "remanente";
+	/** Cuánto del anticipo aplicar, con IVA y en la moneda del anticipo; el resto queda abierto para otra factura. Por omisión, lo que le queda; con egreso, si no cabe en la factura, lo que cabe. */
+	amount?: number;
+	/** Tipo de cambio opcional (pesos por unidad de moneda extranjera, hasta 6 decimales) para convertir la parte del anticipo cuando una moneda es MXN y la otra es extranjera. Por omisión se usa el tipo de cambio histórico del anticipo y el exchange_rate de la factura; los CFDI siguen llevando el exchange_rate de la factura. */
+	conversion_rate?: number;
+	/** Otros anticipos del mismo cliente para esta misma factura, hasta 9, en la moneda de la factura y sin retenciones. Se aplican en este orden, después del de la ruta, y se timbran todos o ninguno. Con egreso, cada uno lleva su nota de aplicación. */
+	additional_advances?: {
+		/** El anticipo: su id (inv_…) o su folio fiscal (UUID). */
+		advance: string;
+		/** Cuánto de este anticipo aplicar, con IVA. Por omisión, todo lo que le queda; con egreso, hasta donde quepa en la factura. */
+		amount?: number;
+	}[];
 	/** Cómo se paga lo que falta del anticipo: ahora con su forma de pago, o después (PPD). */
 	remainder?: {
 		/** true si lo que falta se paga ahora (PUE); false si después (PPD). */
@@ -27312,6 +27709,20 @@ export interface ListSatDownloadsParams {
 	"created[lt]"?: string;
 }
 
+export interface CreateInvoiceUploadParams {
+	/** El emisor (iss_…) que emitió o recibió las facturas. Por omisión, su único emisor. */
+	issuer?: string;
+	/** De 1 a 200 archivos, con hasta 4 millones de caracteres de XML entre todos. Cada uno lleva xml o content_base64. */
+	files: {
+		/** El nombre del archivo o su referencia: vuelve igual en la respuesta. */
+		name?: string;
+		/** El XML timbrado, como texto. Hasta 2 millones de caracteres. */
+		xml?: string;
+		/** El archivo XML en base64, en lugar de xml. Úselo si no quiere pasar el archivo a texto. */
+		content_base64?: string;
+	}[];
+}
+
 /** Los parámetros de GET /v1/sat_invoices. */
 export interface ListSatInvoicesParams {
 	/** Cuántos por página, de 1 a 100. Por omisión 10. */
@@ -30634,6 +31045,181 @@ export interface RejectQuoteParams {
 	note?: string;
 }
 
+/** Los parámetros de GET /v1/crm/stages. */
+export interface ListCrmStagesParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+export interface CreateCrmOpportunityParams {
+	/** Emisor (iss_…). Si la llave tiene un solo emisor o la cuenta tiene uno solo, puede omitirse. */
+	issuer?: string;
+	/** Qué le quiere vender. */
+	title: string;
+	/** Una cuenta que ya está en el CRM (cra_…). Mande account, customer o account_name. */
+	account?: string;
+	/** El nombre del prospecto, si aún no es cliente. Con customer, cómo se llamará su cuenta. */
+	account_name?: string;
+	/** Un cliente de su catálogo (cus_…). Si ya tiene una cuenta en el CRM en esa sucursal, se usa esa. */
+	customer?: string;
+	/** La sucursal que la atiende: brn_… o "matriz" (por omisión). Con account, la de esa cuenta. */
+	branch?: string;
+	/** La persona con quien se habla: se agrega a la cuenta. */
+	contact?: {
+		/** Cómo se llama. */
+		name: string;
+		/** Su puesto o su papel en la compra. */
+		role?: string;
+		/** Correo a donde se envía (varios separados por comas). Solo se usa si se pide enviarlo. */
+		email?: string;
+		/** Su teléfono: 10 dígitos en México, o con la clave de su país (+1…). */
+		phone?: string;
+		/** true si pidió que no lo contacten. */
+		do_not_contact?: boolean;
+	};
+	/** La etapa: un id de GET /v1/crm/stages. */
+	stage?: string;
+	/** Cuánto calcula que valdrá la venta, sin impuestos. */
+	amount?: number | null;
+	/** La moneda de amount. Al crear, MXN por omisión. */
+	currency?: "MXN" | "USD" | "EUR" | "CAD" | "GBP";
+	/** Qué tan probable es ganarla, de 0 a 100. Por omisión, la que sugiere su etapa. */
+	probability?: number;
+	/** Cuándo espera cerrarla (AAAA-MM-DD). */
+	expected_on?: string | null;
+	/** Quién la atiende: un miembro (mem_…) que pueda editar el CRM en ese RFC y sucursal. Al crear, por omisión quien creó la llave. */
+	owner?: string;
+	/** De dónde llegó: referral (recomendación), message (mensaje), web (sitio web), call (teléfono), email (correo), social (redes sociales), repeat (recompra), event (evento), imported (importación) u other (otro). */
+	source?: "referral" | "message" | "web" | "call" | "email" | "social" | "repeat" | "event" | "imported" | "other";
+	/** Marcarla como prioritaria. */
+	priority?: boolean;
+	/** El siguiente paso, si ya lo sabe: queda como tarea pendiente. */
+	next_task?: {
+		/** Qué se hará: call (llamada), meeting (reunión), message (mensaje), email (correo) o task (otra tarea). */
+		type: "call" | "meeting" | "message" | "email" | "task";
+		/** Qué se acordó hacer. */
+		text: string;
+		/** Para qué día (AAAA-MM-DD). */
+		due_on: string;
+		/** A qué hora (HH:MM). Sin ella, en cualquier momento del día. */
+		due_time?: string;
+	};
+}
+
+/** Los parámetros de GET /v1/crm/opportunities. */
+export interface ListCrmOpportunitiesParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** open (abiertas), won (ganadas) o lost (perdidas). */
+	status?: "open" | "won" | "lost";
+	/** Solo las de esta etapa (un id de GET /v1/crm/stages). */
+	stage?: string;
+	/** Solo las que atiende este miembro (mem_…). */
+	owner?: string;
+	/** Solo las de esta sucursal: brn_… o "matriz". */
+	branch?: string;
+	/** Palabras del título, de la cuenta o de un contacto (nombre, correo o teléfono). */
+	query?: string;
+	/** Cambiadas desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"updated[gte]"?: string;
+	/** Cambiadas después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"updated[gt]"?: string;
+	/** Cambiadas hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"updated[lte]"?: string;
+	/** Cambiadas antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"updated[lt]"?: string;
+	/** true para ver solo las descartadas. Por omisión false. */
+	discarded?: boolean;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface UpdateCrmOpportunityParams {
+	/** La revision de la oportunidad que leyó. Si alguien la cambió después, contesta 409 opportunity_changed y no cambia nada. */
+	revision: number;
+	/** Qué le quiere vender. */
+	title?: string;
+	/** La etapa: un id de GET /v1/crm/stages. */
+	stage?: string;
+	/** Cuánto calcula que valdrá la venta, sin impuestos. */
+	amount?: number | null;
+	/** La moneda de amount. Al crear, MXN por omisión. */
+	currency?: "MXN" | "USD" | "EUR" | "CAD" | "GBP";
+	/** Qué tan probable es ganarla, de 0 a 100. Por omisión, la que sugiere su etapa. */
+	probability?: number;
+	/** Cuándo espera cerrarla (AAAA-MM-DD). */
+	expected_on?: string | null;
+	/** Quién la atiende: un miembro (mem_…) que pueda editar el CRM en ese RFC y sucursal. Al crear, por omisión quien creó la llave. */
+	owner?: string;
+	/** De dónde llegó: referral (recomendación), message (mensaje), web (sitio web), call (teléfono), email (correo), social (redes sociales), repeat (recompra), event (evento), imported (importación) u other (otro). */
+	source?: "referral" | "message" | "web" | "call" | "email" | "social" | "repeat" | "event" | "imported" | "other";
+	/** Marcarla como prioritaria. */
+	priority?: boolean;
+	/** Por qué se perdió. Obligatorio al pasarla a lost. */
+	lost_reason?: string;
+	/** Qué día se ganó o se perdió (AAAA-MM-DD, no futuro), al pasarla a won o lost. Por omisión, hoy. */
+	closed_on?: string;
+	/** El siguiente paso, si ya lo sabe: queda como tarea pendiente. */
+	next_task?: {
+		/** Qué se hará: call (llamada), meeting (reunión), message (mensaje), email (correo) o task (otra tarea). */
+		type: "call" | "meeting" | "message" | "email" | "task";
+		/** Qué se acordó hacer. */
+		text: string;
+		/** Para qué día (AAAA-MM-DD). */
+		due_on: string;
+		/** A qué hora (HH:MM). Sin ella, en cualquier momento del día. */
+		due_time?: string;
+	};
+}
+
+export interface CreateCrmActivityParams {
+	/** call (llamada), meeting (reunión), message (mensaje), email (correo), note (nota; no lleva due_on) o task (otra tarea; pide due_on). */
+	type: "call" | "meeting" | "message" | "email" | "note" | "task";
+	/** Qué pasó y qué se acordó (hasta 2,000 caracteres) o, con due_on, qué hay que hacer (hasta 500). */
+	text: string;
+	/** Para qué día (AAAA-MM-DD): queda como tarea pendiente. Sin due_on, se registra como algo que ya pasó. */
+	due_on?: string;
+	/** A qué hora (HH:MM). Solo con due_on. */
+	due_time?: string;
+	/** El siguiente paso, si ya lo sabe: queda como tarea pendiente. Solo sin due_on. */
+	next_task?: {
+		/** Qué se hará: call (llamada), meeting (reunión), message (mensaje), email (correo) o task (otra tarea). */
+		type: "call" | "meeting" | "message" | "email" | "task";
+		/** Qué se acordó hacer. */
+		text: string;
+		/** Para qué día (AAAA-MM-DD). */
+		due_on: string;
+		/** A qué hora (HH:MM). Sin ella, en cualquier momento del día. */
+		due_time?: string;
+	};
+}
+
+export interface CompleteCrmTaskParams {
+	/** Qué resultó. */
+	outcome: string;
+	/** El siguiente paso, si ya lo sabe: queda como tarea pendiente. */
+	next_task?: {
+		/** Qué se hará: call (llamada), meeting (reunión), message (mensaje), email (correo) o task (otra tarea). */
+		type: "call" | "meeting" | "message" | "email" | "task";
+		/** Qué se acordó hacer. */
+		text: string;
+		/** Para qué día (AAAA-MM-DD). */
+		due_on: string;
+		/** A qué hora (HH:MM). Sin ella, en cualquier momento del día. */
+		due_time?: string;
+	};
+}
+
 export interface CreateSalesOrderParams {
 	/** Emisor (iss_…). Si la llave tiene un solo emisor o la cuenta tiene uno solo, puede omitirse. */
 	issuer?: string;
@@ -32565,7 +33151,7 @@ export class AdvancesResource {
 	/**
 	 * Timbrar un anticipo
 	 *
-	 * La factura del anticipo: un concepto «Anticipo del bien o servicio» (84111506, ACT). amount es lo que pagó el cliente con IVA.
+	 * La factura del anticipo: un concepto «Anticipo del bien o servicio» (84111506, ACT). amount es lo que pagó el cliente con IVA. Con folio la timbra con el suyo, como en POST /v1/invoices.
 	 *
 	 * POST /v1/advances
 	 * @see https://fiscalisto.com/docs/api/referencia/anticipos/create-advance
@@ -32589,13 +33175,25 @@ export class AdvancesResource {
 	/**
 	 * Aplicar un anticipo
 	 *
-	 * Timbra la factura de lo vendido (el cuerpo de POST /v1/invoices) relacionada 07 al anticipo. Con method egreso, también la nota de aplicación. La misma Idempotency-Key continúa donde se quedó.
+	 * Timbra la factura de lo vendido (el cuerpo de POST /v1/invoices) relacionada 07 al anticipo. Con method egreso, también la nota de aplicación. Mande en items lo vendido completo, sin restar el anticipo: con method remanente Fiscalisto lo descuenta de los conceptos con el mismo IVA y agrega «CFDI por remanente de un anticipo» a su descripción. Lo que falta se paga ahora (payment_form) o después (payment_method PPD). Para aplicar varios anticipos del mismo cliente en la misma factura, mande los demás en additional_advances. La misma Idempotency-Key continúa donde se quedó.
 	 *
 	 * POST /v1/advances/{id}/apply
 	 * @see https://fiscalisto.com/docs/api/referencia/anticipos/apply-advance
 	 */
 	apply(id: string, params: ApplyAdvanceParams, options?: RequestOptions): Promise<Invoice> {
 		return this.#client.request({ method: "POST", path: `/v1/advances/${encodeURIComponent(id)}/apply`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Revisar la aplicación de un anticipo sin timbrar
+	 *
+	 * El mismo cuerpo y las mismas revisiones que POST /v1/advances/{id}/apply, sin timbrar, sin tomar nada del anticipo y sin usar timbres: devuelve la factura como se timbraría ahora, con el descuento de cada concepto, el IVA y el total que calcula Fiscalisto, el XML sin sellar y, en advance_application, cuánto se aplica de cada anticipo, cuánto le queda y cuánto debe el cliente (amount_due). No pide Idempotency-Key y sirve con una llave de solo lectura.
+	 *
+	 * POST /v1/advances/{id}/apply/preview
+	 * @see https://fiscalisto.com/docs/api/referencia/anticipos/preview-apply-advance
+	 */
+	previewApply(id: string, params: PreviewApplyAdvanceParams, options?: RequestOptions): Promise<InvoicePreview> {
+		return this.#client.request({ method: "POST", path: `/v1/advances/${encodeURIComponent(id)}/apply/preview`, body: params, idempotent: true }, options);
 	}
 }
 
@@ -38471,6 +39069,26 @@ export class SatDownloadsResource {
 	}
 }
 
+/** Descargas del SAT: fiscalisto.invoiceUploads. */
+export class InvoiceUploadsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Subir el XML de facturas de otro proveedor
+	 *
+	 * Las facturas que el emisor timbró con otro proveedor, o que le hicieron, cuando tiene su XML y no quiere guardar la e.firma para descargarlas del SAT: como Subir XML en la app. Una vez dentro, un anticipo aparece en GET /v1/advances y se aplica con POST /v1/advances/{uuid}/apply. Cada archivo entra como emitido o recibido según el RFC del emisor; el de otro RFC no entra. Se puede repetir: un folio fiscal que ya estaba solo se cuenta. Entran sin verificar (sat_status null) y Fiscalisto consulta cada una en el SAT en segundo plano, normalmente en minutos: la cancelada queda marcada. En pruebas no se le pregunta al SAT y toda factura entra como active. Una llave restringida necesita sat_downloads con write; en un RFC de su empresa, quien creó la llave necesita el permiso sat:descargar. No usa timbres.
+	 *
+	 * POST /v1/invoice_uploads
+	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/create-invoice-upload
+	 */
+	create(params: CreateInvoiceUploadParams, options?: RequestOptions): Promise<InvoiceUpload> {
+		return this.#client.request({ method: "POST", path: "/v1/invoice_uploads", body: params, idempotent: true }, options);
+	}
+}
+
 /** Descargas del SAT: fiscalisto.satInvoices. */
 export class SatInvoicesResource {
 	readonly #client: Client;
@@ -41467,6 +42085,98 @@ export class QuotesResource {
 	}
 }
 
+/** CRM: fiscalisto.crm. */
+export class CrmResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Ver las etapas del CRM
+	 *
+	 * Las de la empresa, en su orden; las últimas dos siempre son won (ganada) y lost (perdida). Se cambian en la app.
+	 *
+	 * GET /v1/crm/stages
+	 * @see https://fiscalisto.com/docs/api/referencia/crm/list-crm-stages
+	 */
+	listStages(params?: ListCrmStagesParams, options?: RequestOptions): Promise<CrmStageList> {
+		return this.#client.request({ method: "GET", path: "/v1/crm/stages", query: params }, options);
+	}
+
+	/**
+	 * Crear una oportunidad
+	 *
+	 * Una venta posible de un prospecto (account_name), de un cliente de su catálogo (customer) o de una cuenta que ya está en el CRM (account). Sin stage empieza en la primera etapa. No le llega nada al cliente. Con una Idempotency-Key, repetir la misma solicitud nunca crea otra: contesta la que ya se creó.
+	 *
+	 * POST /v1/crm/opportunities
+	 * @see https://fiscalisto.com/docs/api/referencia/crm/create-crm-opportunity
+	 */
+	create(params: CreateCrmOpportunityParams, options?: RequestOptions): Promise<CrmOpportunityDetail> {
+		return this.#client.request({ method: "POST", path: "/v1/crm/opportunities", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar oportunidades
+	 *
+	 * Las creadas más recientemente primero, cada una con su siguiente tarea. Las descartadas no salen, salvo con discarded=true. Para enterarse de lo que cambió, use updated[gte].
+	 *
+	 * GET /v1/crm/opportunities
+	 * @see https://fiscalisto.com/docs/api/referencia/crm/list-crm-opportunities
+	 */
+	list(params?: ListCrmOpportunitiesParams, options?: RequestOptions): List<CrmOpportunity> {
+		return this.#client.list({ path: "/v1/crm/opportunities", query: params }, options);
+	}
+
+	/**
+	 * Ver una oportunidad
+	 *
+	 * Con sus contactos, sus tareas pendientes, lo último de su historial y sus cotizaciones.
+	 *
+	 * GET /v1/crm/opportunities/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/crm/get-crm-opportunity
+	 */
+	get(id: string, options?: RequestOptions): Promise<CrmOpportunityDetail> {
+		return this.#client.request({ method: "GET", path: `/v1/crm/opportunities/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Cambiar una oportunidad
+	 *
+	 * Solo lo que mande cambia. Mande la revision que leyó: si alguien la cambió después, contesta 409 opportunity_changed y no cambia nada. Al cambiar de etapa sin probability, toma la que sugiere la nueva. Para darla por perdida mande stage: lost y lost_reason.
+	 *
+	 * POST /v1/crm/opportunities/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/crm/update-crm-opportunity
+	 */
+	update(id: string, params: UpdateCrmOpportunityParams, options?: RequestOptions): Promise<CrmOpportunityDetail> {
+		return this.#client.request({ method: "POST", path: `/v1/crm/opportunities/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Registrar una actividad o programar una tarea
+	 *
+	 * Sin due_on registra algo que ya pasó (una llamada, una reunión, un mensaje, un correo o una nota); con due_on queda como tarea pendiente. Solo se guarda en el CRM: no llama ni le manda nada al cliente.
+	 *
+	 * POST /v1/crm/opportunities/{id}/activities
+	 * @see https://fiscalisto.com/docs/api/referencia/crm/create-crm-activity
+	 */
+	addActivity(id: string, params: CreateCrmActivityParams, options?: RequestOptions): Promise<CrmOpportunityDetail> {
+		return this.#client.request({ method: "POST", path: `/v1/crm/opportunities/${encodeURIComponent(id)}/activities`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Terminar una tarea
+	 *
+	 * Con lo que resultó y, si lo sabe, el siguiente paso en next_task. Si ya estaba terminada, 409 opportunity_changed.
+	 *
+	 * POST /v1/crm/opportunities/{id}/tasks/{task}/complete
+	 * @see https://fiscalisto.com/docs/api/referencia/crm/complete-crm-task
+	 */
+	completeTask(id: string, task: string, params: CompleteCrmTaskParams, options?: RequestOptions): Promise<CrmOpportunityDetail> {
+		return this.#client.request({ method: "POST", path: `/v1/crm/opportunities/${encodeURIComponent(id)}/tasks/${encodeURIComponent(task)}/complete`, body: params, idempotent: true }, options);
+	}
+}
+
 /** Pedidos: fiscalisto.salesOrders. */
 export class SalesOrdersResource {
 	readonly #client: Client;
@@ -42012,6 +42722,7 @@ export class FiscalistoApi extends Core {
 	readonly approvalPolicy = new ApprovalPolicyResource(this);
 	readonly exports = new ExportsResource(this);
 	readonly satDownloads = new SatDownloadsResource(this);
+	readonly invoiceUploads = new InvoiceUploadsResource(this);
 	readonly satInvoices = new SatInvoicesResource(this);
 	readonly satRetentions = new SatRetentionsResource(this);
 	readonly stampQueue = new StampQueueResource(this);
@@ -42061,6 +42772,7 @@ export class FiscalistoApi extends Core {
 	readonly inpcAdjustments = new InpcAdjustmentsResource(this);
 	readonly pendingItems = new PendingItemsResource(this);
 	readonly quotes = new QuotesResource(this);
+	readonly crm = new CrmResource(this);
 	readonly salesOrders = new SalesOrdersResource(this);
 	readonly apiKeys = new ApiKeysResource(this);
 	readonly webhookEndpoints = new WebhookEndpointsResource(this);
