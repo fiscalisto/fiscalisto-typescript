@@ -3442,6 +3442,52 @@ export interface PaymentPreview {
 	warnings: string[];
 }
 
+/** Lo que queda por acreditar de una factura y sus notas de crédito. */
+export interface Creditable {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "creditable";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** La factura (inv_… o su UUID). */
+	invoice: string;
+	/** Folio fiscal que asigna el SAT (UUID del Timbre Fiscal Digital), en mayúsculas. */
+	uuid: string;
+	/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
+	currency: string;
+	/** El subtotal de la factura, antes de impuestos. */
+	subtotal: number;
+	/** Lo que ya acreditaron sus notas de crédito vigentes, antes de impuestos, también las que emitió fuera de Fiscalisto. */
+	amount_credited: number;
+	/** Lo que queda por acreditar, antes de impuestos: el máximo de `amount`. */
+	amount_available: number;
+	/** Lo que queda por acreditar con impuestos: el máximo de `total`. null si no está el XML de la factura. */
+	total_available: number | null;
+	/** Los conceptos de la factura, para `items` de la nota. */
+	items: {
+		/** El lugar del concepto en la factura: 0 es el primero. */
+		item: number;
+		/** Descripción del concepto (Descripcion), hasta 1,000 caracteres. */
+		description: string;
+		/** Cantidad (Cantidad). Por omisión 1. */
+		quantity: number;
+		/** Las unidades que ninguna nota ha devuelto. */
+		quantity_available: number;
+		/** Su importe menos su descuento, antes de impuestos. */
+		amount: number;
+		/** Lo que le queda por acreditar, antes de impuestos. Una nota por importe se reparte entre todos los conceptos: baja lo que queda de cada tasa de IVA, no las unidades. */
+		amount_available: number;
+	}[];
+	/** Sus notas de crédito vigentes o en proceso. */
+	credit_notes: {
+		/** Su id (inv_…), o null si se timbró fuera de Fiscalisto. */
+		id: string | null;
+		/** Folio fiscal que asigna el SAT (UUID del Timbre Fiscal Digital), en mayúsculas. */
+		uuid: string | null;
+		/** Lo que acreditó, antes de impuestos. */
+		amount: number;
+	}[];
+}
+
 /** La devolución de un cliente en Compras y gastos › Por recibir: lo que regresa una nota de crédito relacionada 03. */
 export interface Restock {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
@@ -10544,6 +10590,42 @@ export interface Ticket {
 	metadata: Record<string, string>;
 	/** Cuándo se registró. */
 	created_at: string | null;
+}
+
+/** Lo que pasó con cada venta de la solicitud. */
+export interface TicketBatch {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "ticket_batch";
+	/** true en producción, false en pruebas. */
+	livemode: boolean;
+	/** El emisor (iss_…) que vendió. */
+	issuer: string;
+	/** Cuántas se registraron ahora. */
+	created: number;
+	/** Cuántas ya estaban registradas igual. */
+	existing: number;
+	/** Cuántas no se registraron. */
+	failed: number;
+	/** Una respuesta por venta, en el orden en que las mandó. */
+	results: {
+		/** Folio del ticket. */
+		folio: string;
+		/** `created`: se registró ahora; `existing`: la misma venta ya estaba; `failed`: no se registró, vea `error`. */
+		status: "created" | "existing" | "failed";
+		/** Su ticket (tkt_…). */
+		ticket: string | null;
+		/** El código con el que el comprador lo factura. */
+		code: string | null;
+		/** El enlace para que el comprador lo facture. */
+		url: string | null;
+		/** Por qué no se registró, o null. */
+		error: {
+			/** El mismo código que contestaría POST /v1/tickets, como `ticket_folio_taken`. */
+			code: string;
+			/** Qué pasó y cómo corregirlo. */
+			message: string;
+		} | null;
+	}[];
 }
 
 /** Una factura global de tickets: el CFDI a público en general con las ventas de un periodo que nadie facturó. */
@@ -18079,7 +18161,7 @@ export interface CfdiVerification {
 }
 
 /** Lo que puede pasar: el tipo de cada evento. */
-export type EventType = "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_submission.failed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "storage.high" | "usage.high" | "test_clock.ready" | "rule.matched";
+export type EventType = "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_submission.failed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "issuer.certificate_deleted" | "balance.low" | "storage.high" | "usage.high" | "test_clock.ready" | "rule.matched";
 
 /** Algo que pasó en su cuenta: el objeto completo como quedó. Se manda a sus webhooks firmado (Standard Webhooks). */
 export interface EventBase<T extends EventType = EventType, O = unknown> {
@@ -18087,7 +18169,7 @@ export interface EventBase<T extends EventType = EventType, O = unknown> {
 	id: string;
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "event";
-	/** Qué pasó: invoice.stamped, invoice.failed, invoice.canceled, invoice.cancellation_pending, invoice.cancellation_rejected, invoice.cancellation_failed, invoice.paid, invoice.partially_paid, retention.stamped, retention.failed, retention.canceled, invoice_batch.completed, payroll_batch.completed, retention_batch.completed, customer.created, customer.updated, customer.deleted, product.created, product.updated, product.deleted, customer_data_request.completed, sat_download.completed, sat_download.failed, sat_declaration.created, sat_declaration.updated, sat_refresh.completed, sat_refresh.failed, idse_lote.processed, idse_submission.failed, idse_emision.ready, idse_connection.failed, ticket.invoiced, ticket.included_in_global, pos.shift_closed, recurring_invoice.failed, quote.viewed, quote.accepted, quote.changes_requested, quote.rejected, quote.withdrawn, sales_order.confirmed, sales_order.customer_confirmed, sales_order.delivered, sales_order.paid, sales_order.canceled, purchase_order.created, purchase_order.approved, purchase_order.rejected, purchase_order.sent, purchase_order.partially_received, purchase_order.received, purchase_order.paid, purchase_order.closed, purchase_order.canceled, supplier_invoice.received, supplier_invoice.approved, supplier_invoice.rejected, supplier_invoice.scheduled, supplier_invoice.paid, portal_supplier.approved, payout.approved, payout.paid, payout.partially_paid, payout.failed, payout.canceled, payout_transfer.succeeded, payout_transfer.failed, payout_transfer.returned, issuer.ready, balance.low, usage.high, test_clock.ready o rule.matched. */
+	/** Qué pasó: invoice.stamped, invoice.failed, invoice.canceled, invoice.cancellation_pending, invoice.cancellation_rejected, invoice.cancellation_failed, invoice.paid, invoice.partially_paid, retention.stamped, retention.failed, retention.canceled, invoice_batch.completed, payroll_batch.completed, retention_batch.completed, customer.created, customer.updated, customer.deleted, product.created, product.updated, product.deleted, customer_data_request.completed, sat_download.completed, sat_download.failed, sat_declaration.created, sat_declaration.updated, sat_refresh.completed, sat_refresh.failed, idse_lote.processed, idse_submission.failed, idse_emision.ready, idse_connection.failed, ticket.invoiced, ticket.included_in_global, pos.shift_closed, recurring_invoice.failed, quote.viewed, quote.accepted, quote.changes_requested, quote.rejected, quote.withdrawn, sales_order.confirmed, sales_order.customer_confirmed, sales_order.delivered, sales_order.paid, sales_order.canceled, purchase_order.created, purchase_order.approved, purchase_order.rejected, purchase_order.sent, purchase_order.partially_received, purchase_order.received, purchase_order.paid, purchase_order.closed, purchase_order.canceled, supplier_invoice.received, supplier_invoice.approved, supplier_invoice.rejected, supplier_invoice.scheduled, supplier_invoice.paid, portal_supplier.approved, payout.approved, payout.paid, payout.partially_paid, payout.failed, payout.canceled, payout_transfer.succeeded, payout_transfer.failed, payout_transfer.returned, issuer.ready, issuer.certificate_deleted, balance.low, usage.high, test_clock.ready o rule.matched. */
 	type: T;
 	/** Versión de la API con que se armó el objeto. */
 	api_version: string;
@@ -18175,6 +18257,7 @@ export type Event =
 	| EventBase<"payout_transfer.failed", PayoutTransfer>
 	| EventBase<"payout_transfer.returned", PayoutTransfer>
 	| EventBase<"issuer.ready", Issuer>
+	| EventBase<"issuer.certificate_deleted", Issuer>
 	| EventBase<"balance.low", Balance>
 	| EventBase<"storage.high", Balance>
 	| EventBase<"usage.high", Usage>
@@ -23541,6 +23624,10 @@ export interface CreatePaymentParams {
 	exchange_rate?: number | null;
 	/** Serie (Serie), hasta 25 caracteres. Cada serie lleva sus propios folios. */
 	series?: string;
+	/** Folio (Folio). Fiscalisto asigna el siguiente de la serie; mande uno solo si debe ser ese. */
+	folio?: number | string;
+	/** Con un folio elegido: true para que los siguientes sigan desde ese número. */
+	continue_sequence?: boolean;
 	/** El complemento de pago que este sustituye (inv_… o su UUID): se timbra el corregido relacionado 04, con su parcialidad y el saldo de antes, y después se cancela el anterior con motivo 01. */
 	replaces?: string;
 	/** Las facturas que paga (DoctoRelacionado). */
@@ -23579,6 +23666,10 @@ export interface PreviewPaymentParams {
 	exchange_rate?: number | null;
 	/** Serie (Serie), hasta 25 caracteres. Cada serie lleva sus propios folios. */
 	series?: string;
+	/** Folio (Folio). Fiscalisto asigna el siguiente de la serie; mande uno solo si debe ser ese. */
+	folio?: number | string;
+	/** Con un folio elegido: true para que los siguientes sigan desde ese número. */
+	continue_sequence?: boolean;
 	/** El complemento de pago que este sustituye (inv_… o su UUID): se timbra el corregido relacionado 04, con su parcialidad y el saldo de antes, y después se cancela el anterior con motivo 01. */
 	replaces?: string;
 	/** Las facturas que paga (DoctoRelacionado). */
@@ -23607,14 +23698,71 @@ export interface CreateCreditNoteParams {
 	issuer?: string;
 	/** La factura (inv_… o su UUID). */
 	invoice: string;
-	/** Importe de la nota antes de impuestos: Fiscalisto agrega el IVA y las retenciones de la factura en la misma proporción. */
-	amount: number;
-	/** Descripción del concepto de la nota (Descripcion), como «Descuento por pronto pago». */
+	/** Importe de la nota antes de impuestos: Fiscalisto agrega el IVA y las retenciones de la factura en la misma proporción. Mande amount, total o items, solo uno. */
+	amount?: number;
+	/** En lugar de amount: el total de la nota con impuestos, lo que le devuelve al cliente. Fiscalisto calcula el importe y el IVA para que sume exactamente eso. */
+	total?: number;
+	/** En lugar de amount: los conceptos de la factura que se devuelven o se descuentan, cada uno con su propio IVA, IEPS y retenciones. Las unidades devueltas llevan la clave, la unidad y el precio de la factura. */
+	items?: {
+		/** Qué concepto de la factura, por su lugar en `items`: 0 es el primero. GET /v1/invoices/{id}/creditable los lista con lo que le queda a cada uno. */
+		item: number;
+		/** Cuántas unidades se devuelven. Sin quantity ni amount, todas las que le quedan. */
+		quantity?: number;
+		/** En lugar de quantity: cuánto se descuenta de ese concepto, antes de impuestos. */
+		amount?: number;
+	}[];
+	/** Descripción del concepto de la nota (Descripcion), como «Descuento por pronto pago». Con items va antes de la descripción de cada concepto. */
 	description?: string;
 	/** Forma de pago (FormaPago), clave de c_FormaPago: 01 efectivo, 03 transferencia, 04 tarjeta de crédito, 28 débito, 99 por definir… Obligatoria con PUE; con PPD es 99. */
 	payment_form: string;
 	/** Tipo de relación (TipoRelacion) con la factura: 01 nota de crédito (por omisión) o 03 devolución de mercancía. */
 	relationship?: "01" | "03";
+	/** Serie (Serie), hasta 25 caracteres. Cada serie lleva sus propios folios. */
+	series?: string;
+	/** Folio (Folio). Fiscalisto asigna el siguiente de la serie; mande uno solo si debe ser ese. */
+	folio?: number | string;
+	/** Con un folio elegido: true para que los siguientes sigan desde ese número. */
+	continue_sequence?: boolean;
+	/** true para mandar el PDF y el XML por correo al timbrar, con el diseño de Fiscalisto. Por omisión no se envía. A un cliente con «Enviar al timbrar: Nunca» no se le envía aunque sea true: warnings lo dice y POST /v1/invoices/{id}/send sí se la manda. */
+	send_email?: boolean;
+	/** Correo a donde se envía (varios separados por comas). Solo se usa si se pide enviarlo. */
+	email?: string;
+	/** Correos con copia, separados por comas. */
+	email_cc?: string | null;
+	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
+	metadata?: Record<string, string>;
+}
+
+export interface PreviewCreditNoteParams {
+	/** Emisor (iss_…). Si la llave tiene un solo emisor o la cuenta tiene uno solo, puede omitirse. */
+	issuer?: string;
+	/** La factura (inv_… o su UUID). */
+	invoice: string;
+	/** Importe de la nota antes de impuestos: Fiscalisto agrega el IVA y las retenciones de la factura en la misma proporción. Mande amount, total o items, solo uno. */
+	amount?: number;
+	/** En lugar de amount: el total de la nota con impuestos, lo que le devuelve al cliente. Fiscalisto calcula el importe y el IVA para que sume exactamente eso. */
+	total?: number;
+	/** En lugar de amount: los conceptos de la factura que se devuelven o se descuentan, cada uno con su propio IVA, IEPS y retenciones. Las unidades devueltas llevan la clave, la unidad y el precio de la factura. */
+	items?: {
+		/** Qué concepto de la factura, por su lugar en `items`: 0 es el primero. GET /v1/invoices/{id}/creditable los lista con lo que le queda a cada uno. */
+		item: number;
+		/** Cuántas unidades se devuelven. Sin quantity ni amount, todas las que le quedan. */
+		quantity?: number;
+		/** En lugar de quantity: cuánto se descuenta de ese concepto, antes de impuestos. */
+		amount?: number;
+	}[];
+	/** Descripción del concepto de la nota (Descripcion), como «Descuento por pronto pago». Con items va antes de la descripción de cada concepto. */
+	description?: string;
+	/** Forma de pago (FormaPago), clave de c_FormaPago: 01 efectivo, 03 transferencia, 04 tarjeta de crédito, 28 débito, 99 por definir… Obligatoria con PUE; con PPD es 99. */
+	payment_form: string;
+	/** Tipo de relación (TipoRelacion) con la factura: 01 nota de crédito (por omisión) o 03 devolución de mercancía. */
+	relationship?: "01" | "03";
+	/** Serie (Serie), hasta 25 caracteres. Cada serie lleva sus propios folios. */
+	series?: string;
+	/** Folio (Folio). Fiscalisto asigna el siguiente de la serie; mande uno solo si debe ser ese. */
+	folio?: number | string;
+	/** Con un folio elegido: true para que los siguientes sigan desde ese número. */
+	continue_sequence?: boolean;
 	/** true para mandar el PDF y el XML por correo al timbrar, con el diseño de Fiscalisto. Por omisión no se envía. A un cliente con «Enviar al timbrar: Nunca» no se le envía aunque sea true: warnings lo dice y POST /v1/invoices/{id}/send sí se la manda. */
 	send_email?: boolean;
 	/** Correo a donde se envía (varios separados por comas). Solo se usa si se pide enviarlo. */
@@ -23641,6 +23789,12 @@ export interface RestockCreditNoteParams {
 		/** Los números de serie, si el producto lleva series: uno por pieza. */
 		serials?: string[];
 	}[];
+}
+
+/** Los parámetros de GET /v1/invoices/{id}/creditable. */
+export interface GetInvoiceCreditableParams {
+	/** Con un UUID en vez del id, el emisor (iss_…) si la cuenta tiene varios. */
+	issuer?: string;
 }
 
 export interface CreateAdvanceParams {
@@ -31643,7 +31797,7 @@ export interface GetSatAnnualPreloadParams {
 export interface CreateTicketParams {
 	/** El emisor (iss_…) que vendió. Por omisión, su único emisor. */
 	issuer?: string;
-	/** El folio de la venta en su sistema, único por emisor: letras, números, - _ / y punto. Registrar el mismo folio con el mismo total responde el ticket que ya existe. */
+	/** El folio de la venta en su sistema, único por emisor: letras, números, - _ / y punto. Repetir la misma venta responde el ticket que ya existe; con otros datos, o si ese ticket se canceló, 409 `ticket_folio_taken`. */
 	folio: string;
 	/** Lo que se cobró, impuestos incluidos y sin propina. Con `lines` puede omitirlo (es su suma); si lo manda, debe ser igual. */
 	total?: number;
@@ -31757,6 +31911,177 @@ export interface ListTicketsParams {
 	sold_at_gte?: string;
 	/** Igual que sold_at[lte]; se conserva por compatibilidad. */
 	sold_at_lte?: string;
+}
+
+export interface CreateTicketBatchParams {
+	/** El emisor (iss_…) que vendió. Por omisión, su único emisor. */
+	issuer?: string;
+	/** Las ventas, hasta 1,000, cada una como en POST /v1/tickets. */
+	tickets: {
+		/** El folio de la venta en su sistema, único por emisor: letras, números, - _ / y punto. Repetir la misma venta responde el ticket que ya existe; con otros datos, o si ese ticket se canceló, 409 `ticket_folio_taken`. */
+		folio: string;
+		/** Lo que se cobró, impuestos incluidos y sin propina. Con `lines` puede omitirlo (es su suma); si lo manda, debe ser igual. */
+		total?: number;
+		/** Moneda de la venta (c_Moneda, ISO 4217, p. ej. MXN o USD). Por omisión MXN. */
+		currency?: string;
+		/** Tipo de cambio en pesos (hasta 6 decimales) cuando `currency` no es MXN. Si se omite, Fiscalisto toma el FIX del DOF al timbrar. */
+		exchange_rate?: number | null;
+		/** Propina: no va en la factura. El cliente puede escribir el total con ella o sin ella. */
+		tip?: number;
+		/** c_FormaPago de la venta: 01 efectivo, 04 tarjeta de crédito… Si se pagó con varias, la de mayor monto (Guía de llenado del CFDI, FormaPago); con montos iguales, la que usted elija. */
+		payment_form: string;
+		/** Cuándo se vendió: ISO 8601 (2026-10-02T13:45:00-06:00) o la hora de la Ciudad de México sin zona. Por omisión, ahora. */
+		sold_at?: string;
+		/** Un producto (prd_…) de su catálogo: el concepto de la factura. */
+		product?: string;
+		/** El concepto. Con `product`, reemplaza su descripción; sin él, va con `product_key`. */
+		description?: string;
+		/** c_ClaveProdServ (8 dígitos), si no usa `product`. */
+		product_key?: string;
+		/** c_ClaveUnidad. Por omisión, la de la clave del producto. */
+		unit_key?: string;
+		/** Tasa de IVA incluida en el total. Por omisión 0.16; también como número (0.16 o 16). */
+		iva?: "0" | "0.16" | "0.08" | "exento";
+		/** Impuestos locales incluidos en su total, como el ISH 3.5% de hospedaje, con `product_key` (un producto lleva los suyos). Cada uno se calcula sobre la base de este concepto y la factura los suma por nombre y tasa en el complemento de impuestos locales. */
+		local_taxes?: {
+			/** `false`: un traslado local que se suma (el ISH). `true`: una retención local que el cliente resta (el cedular); la factura global, a público en general, no la lleva. */
+			retention: boolean;
+			/** Su nombre en el CFDI (ImpLocTrasladado o ImpLocRetenido), como «ISH». */
+			name: string;
+			/** La tasa en porcentaje: 3.5 es 3.5%. */
+			rate: number;
+		}[];
+		/** IEPS incluido en su total, con `product_key` (un producto lleva el suyo): una tasa de c_TasaOCuota como 0.08 (botanas) o, con `ieps_factor` `Cuota`, pesos por unidad. La factura global lo desglosa aparte (RMF 2026 regla 2.7.1.21); la factura de un cliente que no paga IEPS lo lleva dentro del precio (LIEPS art. 19 fr. II). */
+		ieps?: number | null;
+		/** `Tasa` (por omisión) o `Cuota` (pesos por unidad). */
+		ieps_factor?: "Tasa" | "Cuota";
+		/** Quién pagó, para reconocer la venta en Tickets. No es el receptor de la factura (eso lo escribe el comprador en el portal) y no se le manda nada. */
+		buyer?: {
+			/** Su nombre o el de su empresa, como lo conoce su sistema. */
+			name?: string;
+			/** Su correo. */
+			email?: string;
+		};
+		/** Sucursal (brn_…) donde se hizo la venta: su factura se timbra desde ahí (su código postal en LugarExpedicion) y el portal muestra el nombre comercial y el logo de la sucursal. Sin ella, la Matriz. */
+		branch?: string;
+		/** Una venta de varios conceptos (el folio de un hotel: noches, desayunos, lavandería), cada uno con su producto o sus claves, sus impuestos y lo que se cobró por él; hasta 200. En lugar de `product`, `description`, `product_key`, `unit_key` e `iva`. La factura del cliente lleva un concepto por línea; la factura global, uno por cada combinación de impuestos del ticket. */
+		lines?: {
+			/** Un producto (prd_…) de su catálogo: sus claves, IVA e impuestos locales. */
+			product?: string;
+			/** El concepto. Con `product`, reemplaza su descripción; sin él, va con `product_key`. */
+			description?: string;
+			/** c_ClaveProdServ (8 dígitos), si no usa `product`. */
+			product_key?: string;
+			/** c_ClaveUnidad. Por omisión, la de la clave del producto. */
+			unit_key?: string;
+			/** Tasa de IVA incluida en su total. Por omisión 0.16; también como número (0.16 o 16). */
+			iva?: "0" | "0.16" | "0.08" | "exento";
+			/** Impuestos locales incluidos en su total, como el ISH 3.5% de hospedaje, con `product_key` (un producto lleva los suyos). Cada uno se calcula sobre la base de este concepto y la factura los suma por nombre y tasa en el complemento de impuestos locales. */
+			local_taxes?: {
+				/** `false`: un traslado local que se suma (el ISH). `true`: una retención local que el cliente resta (el cedular); la factura global, a público en general, no la lleva. */
+				retention: boolean;
+				/** Su nombre en el CFDI (ImpLocTrasladado o ImpLocRetenido), como «ISH». */
+				name: string;
+				/** La tasa en porcentaje: 3.5 es 3.5%. */
+				rate: number;
+			}[];
+			/** IEPS incluido en su total, con `product_key` (un producto lleva el suyo): una tasa de c_TasaOCuota como 0.08 (botanas) o, con `ieps_factor` `Cuota`, pesos por unidad. La factura global lo desglosa aparte (RMF 2026 regla 2.7.1.21); la factura de un cliente que no paga IEPS lo lleva dentro del precio (LIEPS art. 19 fr. II). */
+			ieps?: number | null;
+			/** `Tasa` (por omisión) o `Cuota` (pesos por unidad). */
+			ieps_factor?: "Tasa" | "Cuota";
+			/** Lo que solo dice esta venta, como las noches, fechas y número de reservación de una estancia. Con él, la factura dice «Hospedaje · 6 noches, del 14 al 20 de noviembre»; cuándo va lo decide `invoice_concepts.line_detail` de la autofactura (por omisión, el cliente lo elige en el portal). */
+			detail?: string;
+			/** Unidades (noches, piezas). Por omisión 1. */
+			quantity?: number;
+			/** Lo que se cobró por este concepto, impuestos incluidos. */
+			total: number;
+		}[];
+		/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
+		metadata?: Record<string, string>;
+	}[];
+}
+
+export interface UpdateTicketParams {
+	/** c_FormaPago con la que se pagó. Si se pagó con varias, la de mayor monto; con montos iguales, la que usted elija. */
+	payment_form?: string;
+	/** Lo que se cobró, impuestos incluidos y sin propina. Solo, cambia el importe de un ticket de un concepto; en uno de varios mande `lines` completas. */
+	total?: number;
+	/** Tipo de cambio en pesos de un ticket en otra moneda. `null` en USD: el FIX del DOF al timbrar. */
+	exchange_rate?: number | null;
+	/** Propina: no va en la factura. */
+	tip?: number;
+	/** Cuándo se vendió: ISO 8601, o la hora de la Ciudad de México sin zona. */
+	sold_at?: string;
+	/** La sucursal (brn_…) de la venta. `null`: la Matriz. */
+	branch?: string | null;
+	/** Quién pagó. Reemplaza al que tenía; `null` lo quita. */
+	buyer?: {
+		/** Su nombre o el de su empresa, como lo conoce su sistema. */
+		name?: string;
+		/** Su correo. */
+		email?: string;
+	} | null;
+	/** El concepto corregido: un producto (prd_…) de su catálogo que no lleve existencias. */
+	product?: string;
+	/** El concepto. Con `product`, reemplaza su descripción; sin él, va con `product_key`. */
+	description?: string;
+	/** c_ClaveProdServ (8 dígitos), si no usa `product`. */
+	product_key?: string;
+	/** c_ClaveUnidad. Por omisión, la de la clave del producto. */
+	unit_key?: string;
+	/** Tasa de IVA incluida en el total. Por omisión 0.16; también como número (0.16 o 16). */
+	iva?: "0" | "0.16" | "0.08" | "exento";
+	/** Impuestos locales incluidos en su total, como el ISH 3.5% de hospedaje, con `product_key` (un producto lleva los suyos). Cada uno se calcula sobre la base de este concepto y la factura los suma por nombre y tasa en el complemento de impuestos locales. */
+	local_taxes?: {
+		/** `false`: un traslado local que se suma (el ISH). `true`: una retención local que el cliente resta (el cedular); la factura global, a público en general, no la lleva. */
+		retention: boolean;
+		/** Su nombre en el CFDI (ImpLocTrasladado o ImpLocRetenido), como «ISH». */
+		name: string;
+		/** La tasa en porcentaje: 3.5 es 3.5%. */
+		rate: number;
+	}[];
+	/** IEPS incluido en su total, con `product_key` (un producto lleva el suyo): una tasa de c_TasaOCuota como 0.08 (botanas) o, con `ieps_factor` `Cuota`, pesos por unidad. La factura global lo desglosa aparte (RMF 2026 regla 2.7.1.21); la factura de un cliente que no paga IEPS lo lleva dentro del precio (LIEPS art. 19 fr. II). */
+	ieps?: number | null;
+	/** `Tasa` (por omisión) o `Cuota` (pesos por unidad). */
+	ieps_factor?: "Tasa" | "Cuota";
+	/** Todos los conceptos de la venta, ya corregidos: reemplazan a los que tenía. Se mandan como al registrarla. */
+	lines?: {
+		/** Un producto (prd_…) de su catálogo: sus claves, IVA e impuestos locales. */
+		product?: string;
+		/** El concepto. Con `product`, reemplaza su descripción; sin él, va con `product_key`. */
+		description?: string;
+		/** c_ClaveProdServ (8 dígitos), si no usa `product`. */
+		product_key?: string;
+		/** c_ClaveUnidad. Por omisión, la de la clave del producto. */
+		unit_key?: string;
+		/** Tasa de IVA incluida en su total. Por omisión 0.16; también como número (0.16 o 16). */
+		iva?: "0" | "0.16" | "0.08" | "exento";
+		/** Impuestos locales incluidos en su total, como el ISH 3.5% de hospedaje, con `product_key` (un producto lleva los suyos). Cada uno se calcula sobre la base de este concepto y la factura los suma por nombre y tasa en el complemento de impuestos locales. */
+		local_taxes?: {
+			/** `false`: un traslado local que se suma (el ISH). `true`: una retención local que el cliente resta (el cedular); la factura global, a público en general, no la lleva. */
+			retention: boolean;
+			/** Su nombre en el CFDI (ImpLocTrasladado o ImpLocRetenido), como «ISH». */
+			name: string;
+			/** La tasa en porcentaje: 3.5 es 3.5%. */
+			rate: number;
+		}[];
+		/** IEPS incluido en su total, con `product_key` (un producto lleva el suyo): una tasa de c_TasaOCuota como 0.08 (botanas) o, con `ieps_factor` `Cuota`, pesos por unidad. La factura global lo desglosa aparte (RMF 2026 regla 2.7.1.21); la factura de un cliente que no paga IEPS lo lleva dentro del precio (LIEPS art. 19 fr. II). */
+		ieps?: number | null;
+		/** `Tasa` (por omisión) o `Cuota` (pesos por unidad). */
+		ieps_factor?: "Tasa" | "Cuota";
+		/** Lo que solo dice esta venta, como las noches, fechas y número de reservación de una estancia. Con él, la factura dice «Hospedaje · 6 noches, del 14 al 20 de noviembre»; cuándo va lo decide `invoice_concepts.line_detail` de la autofactura (por omisión, el cliente lo elige en el portal). */
+		detail?: string;
+		/** Unidades (noches, piezas). Por omisión 1. */
+		quantity?: number;
+		/** Lo que se cobró por este concepto, impuestos incluidos. */
+		total: number;
+	}[];
+	/** El último día (AAAA-MM-DD) en que su comprador puede facturarlo, en vez del plazo del emisor: hasta un año desde la venta. `null` regresa al plazo del emisor. Va solo en la solicitud. */
+	invoiceable_until?: string | null;
+	/** Una factura de ingreso vigente (inv_…) que ya le timbró a su cliente por esta venta: el ticket queda `invoiced` con ella y fuera de la factura global. `null` quita una factura asociada así. Va sola en la solicitud. */
+	invoice?: string | null;
+	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
+	metadata?: Record<string, string>;
 }
 
 export interface InvoiceTicketParams {
@@ -35761,7 +36086,7 @@ export interface RollWebhookSecretParams {
 
 export interface TestWebhookEndpointParams {
 	/** El evento a mandar. Por omisión invoice.stamped. */
-	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_submission.failed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "storage.high" | "usage.high" | "test_clock.ready" | "rule.matched";
+	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_submission.failed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "issuer.certificate_deleted" | "balance.low" | "storage.high" | "usage.high" | "test_clock.ready" | "rule.matched";
 }
 
 /** Los parámetros de GET /v1/webhook_endpoints/{id}/deliveries. */
@@ -35796,7 +36121,7 @@ export interface ListEventsParams {
 	/** Un evento (evt_…): contesta los limit que llegaron justo después de él, los más recientes primero; has_more dice si hay más nuevos. Para la página siguiente hacia adelante use el primero de data. No va con starting_after. */
 	ending_before?: string;
 	/** Solo de este tipo (invoice.stamped), o todos los de un recurso con un comodín (invoice.*). */
-	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_submission.failed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "balance.low" | "storage.high" | "usage.high" | "test_clock.ready" | "rule.matched" | "invoice.*" | "invoice_batch.*" | "payroll_batch.*" | "retention_batch.*" | "idse_lote.*" | "idse_submission.*" | "idse_emision.*" | "idse_connection.*" | "recurring_invoice.*" | "quote.*" | "sales_order.*" | "purchase_order.*" | "supplier_invoice.*" | "portal_supplier.*" | "payout.*" | "payout_transfer.*" | "pos.*" | "ticket.*" | "retention.*" | "customer.*" | "product.*" | "customer_data_request.*" | "sat_download.*" | "sat_declaration.*" | "sat_refresh.*" | "issuer.*" | "balance.*" | "storage.*" | "usage.*" | "test_clock.*" | "rule.*";
+	type?: "invoice.stamped" | "invoice.failed" | "invoice.canceled" | "invoice.cancellation_pending" | "invoice.cancellation_rejected" | "invoice.cancellation_failed" | "invoice.paid" | "invoice.partially_paid" | "invoice.email_bounced" | "invoice.email_complained" | "invoice.draft_created" | "invoice.draft_updated" | "invoice.draft_deleted" | "retention.stamped" | "retention.failed" | "retention.canceled" | "invoice_batch.completed" | "payroll_batch.completed" | "retention_batch.completed" | "idse_lote.processed" | "idse_submission.failed" | "idse_emision.ready" | "idse_connection.failed" | "customer.created" | "customer.updated" | "customer.deleted" | "product.created" | "product.updated" | "product.deleted" | "customer_data_request.completed" | "sat_download.completed" | "sat_download.failed" | "sat_declaration.created" | "sat_declaration.updated" | "sat_refresh.completed" | "sat_refresh.failed" | "pos.shift_closed" | "ticket.invoiced" | "ticket.included_in_global" | "recurring_invoice.failed" | "quote.viewed" | "quote.accepted" | "quote.changes_requested" | "quote.rejected" | "quote.withdrawn" | "sales_order.confirmed" | "sales_order.customer_confirmed" | "sales_order.delivered" | "sales_order.paid" | "sales_order.canceled" | "purchase_order.created" | "purchase_order.approved" | "purchase_order.rejected" | "purchase_order.sent" | "purchase_order.partially_received" | "purchase_order.received" | "purchase_order.paid" | "purchase_order.closed" | "purchase_order.canceled" | "supplier_invoice.received" | "supplier_invoice.approved" | "supplier_invoice.rejected" | "supplier_invoice.scheduled" | "supplier_invoice.paid" | "portal_supplier.approved" | "payout.approved" | "payout.paid" | "payout.partially_paid" | "payout.failed" | "payout.canceled" | "payout_transfer.succeeded" | "payout_transfer.failed" | "payout_transfer.returned" | "issuer.ready" | "issuer.certificate_deleted" | "balance.low" | "storage.high" | "usage.high" | "test_clock.ready" | "rule.matched" | "invoice.*" | "invoice_batch.*" | "payroll_batch.*" | "retention_batch.*" | "idse_lote.*" | "idse_submission.*" | "idse_emision.*" | "idse_connection.*" | "recurring_invoice.*" | "quote.*" | "sales_order.*" | "purchase_order.*" | "supplier_invoice.*" | "portal_supplier.*" | "payout.*" | "payout_transfer.*" | "pos.*" | "ticket.*" | "retention.*" | "customer.*" | "product.*" | "customer_data_request.*" | "sat_download.*" | "sat_declaration.*" | "sat_refresh.*" | "issuer.*" | "balance.*" | "storage.*" | "usage.*" | "test_clock.*" | "rule.*";
 	/** Solo los de este objeto (inv_…, ret_…, bat_…). */
 	object?: string;
 	/** false: los que algún webhook no recibió (su último intento falló). true: los que recibieron todos los webhooks a los que se mandaron. */
@@ -36058,7 +36383,7 @@ export class IssuersResource {
 	/**
 	 * Archivar un emisor
 	 *
-	 * Deja de timbrar; sus comprobantes se quedan.
+	 * Deja de timbrar; sus comprobantes se quedan. Archivarlo no borra su CSD ni su e.firma: siguen guardados, cifrados, para poder cancelar sus facturas. Para borrarlos, antes o después de archivarlo, use DELETE /v1/issuers/{id}/certificates y DELETE /v1/issuers/{id}/efirma.
 	 *
 	 * DELETE /v1/issuers/{id}
 	 * @see https://fiscalisto.com/docs/api/referencia/emisores/archive-issuer
@@ -36070,13 +36395,25 @@ export class IssuersResource {
 	/**
 	 * Subir el CSD
 	 *
-	 * El certificado de sello digital (.cer y .key en base64) y la contraseña de la llave. Se guarda cifrado y solo se usa para sellar. En pruebas se revisa pero se timbra con el CSD de pruebas del SAT.
+	 * El certificado de sello digital (.cer y .key en base64) y la contraseña de la llave. Se guarda cifrado y solo se usa para sellar; puede borrarlo con DELETE. En pruebas se revisa pero se timbra con el CSD de pruebas del SAT.
 	 *
 	 * POST /v1/issuers/{id}/certificates
 	 * @see https://fiscalisto.com/docs/api/referencia/emisores/upload-certificate
 	 */
 	uploadCertificate(id: string, params: UploadCertificateParams, options?: RequestOptions): Promise<Issuer> {
 		return this.#client.request({ method: "POST", path: `/v1/issuers/${encodeURIComponent(id)}/certificates`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar el CSD
+	 *
+	 * Borra para siempre el CSD del emisor: el certificado, la llave y la contraseña, y la copia registrada con el PAC deja de poder usarse. Desde ese momento no timbra ni cancela, tampoco lo programado, lo recurrente ni lo que esté en cola, que falla con el aviso de que falta el CSD; lo que ya se estaba enviando termina. Sus comprobantes se quedan. También funciona con un emisor archivado. Repetirla contesta lo mismo. Para volver a timbrar suba otro CSD. Manda el evento issuer.certificate_deleted. En pruebas el emisor queda en needs_certificate hasta que mande un CSD.
+	 *
+	 * DELETE /v1/issuers/{id}/certificates
+	 * @see https://fiscalisto.com/docs/api/referencia/emisores/delete-certificate
+	 */
+	deleteCertificate(id: string, options?: RequestOptions): Promise<Issuer> {
+		return this.#client.request({ method: "DELETE", path: `/v1/issuers/${encodeURIComponent(id)}/certificates` }, options);
 	}
 
 	/**
@@ -36154,7 +36491,7 @@ export class IssuersResource {
 	/**
 	 * Firmar el contrato con el PAC
 	 *
-	 * Una sola vez por RFC antes de timbrar en producción: firma el contrato de servicio del PAC con la e.firma del emisor. La e.firma se usa en memoria para esa firma y no se guarda, salvo que mande keep_for_downloads: true para pedirle al SAT las facturas del emisor (POST /v1/sat_downloads); entonces se guarda cifrada y puede borrarla con DELETE. En pruebas no firma nada ni se guarda: con keep_for_downloads se revisa igual y queda su vencimiento en sat_downloads.efirma_expires_at.
+	 * Una sola vez por RFC antes de timbrar en producción: firma el contrato de servicio del PAC con la e.firma del emisor. La e.firma se usa en memoria para esa firma y no se guarda, salvo que mande keep_for_downloads: true para pedirle al SAT las facturas del emisor (POST /v1/sat_downloads); entonces se guarda cifrada y puede borrarla con DELETE. En pruebas no firma nada ni se guarda, pero se revisa igual (también acepta las e.firma de prueba del SAT): con keep_for_downloads queda su vencimiento en sat_downloads.efirma_expires_at.
 	 *
 	 * POST /v1/issuers/{id}/efirma
 	 * @see https://fiscalisto.com/docs/api/referencia/emisores/sign-efirma
@@ -36166,7 +36503,7 @@ export class IssuersResource {
 	/**
 	 * Borrar la e.firma guardada
 	 *
-	 * Borra la e.firma que guardó con keep_for_downloads. El emisor sigue timbrando; ya no puede pedir descargas al SAT hasta que la mande de nuevo.
+	 * Borra para siempre la e.firma que guardó con keep_for_downloads: el certificado, la llave y la contraseña. El emisor sigue timbrando; ya no puede pedir descargas al SAT hasta que la mande de nuevo. También funciona con un emisor archivado, que la conserva hasta que la borre. Repetirla contesta lo mismo.
 	 *
 	 * DELETE /v1/issuers/{id}/efirma
 	 * @see https://fiscalisto.com/docs/api/referencia/emisores/delete-efirma
@@ -36593,6 +36930,18 @@ export class InvoicesResource {
 	 */
 	setOnlinePayment(id: string, params: SetInvoiceOnlinePaymentParams, options?: RequestOptions): Promise<InvoiceOnlinePayment> {
 		return this.#client.request({ method: "POST", path: `/v1/invoices/${encodeURIComponent(id)}/online_payment`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver lo que queda por acreditar de una factura
+	 *
+	 * Cuánto acreditaron sus notas de crédito, cuánto queda antes y después de impuestos, las unidades que quedan por devolver de cada concepto y los ids de las notas.
+	 *
+	 * GET /v1/invoices/{id}/creditable
+	 * @see https://fiscalisto.com/docs/api/referencia/pagos-y-notas-de-credito/get-invoice-creditable
+	 */
+	creditable(id: string, params?: GetInvoiceCreditableParams, options?: RequestOptions): Promise<Creditable> {
+		return this.#client.request({ method: "GET", path: `/v1/invoices/${encodeURIComponent(id)}/creditable`, query: params }, options);
 	}
 
 	/**
@@ -37370,13 +37719,25 @@ export class CreditNotesResource {
 	/**
 	 * Timbrar una nota de crédito
 	 *
-	 * Un egreso (tipo E) relacionado 01 (o 03, devolución) a una factura, con su IVA y retenciones en la misma proporción. amount es antes de impuestos.
+	 * Un egreso (tipo E) relacionado 01 (o 03, devolución) a una factura, con su IVA y retenciones. Mande amount (antes de impuestos, repartido entre toda la factura), total (con impuestos) o items (las unidades o el descuento de ciertos conceptos). Nunca acredita más de lo que queda de la factura ni de cada concepto.
 	 *
 	 * POST /v1/credit_notes
 	 * @see https://fiscalisto.com/docs/api/referencia/pagos-y-notas-de-credito/create-credit-note
 	 */
 	create(params: CreateCreditNoteParams, options?: RequestOptions): Promise<Invoice> {
 		return this.#client.request({ method: "POST", path: "/v1/credit_notes", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Revisar una nota de crédito sin timbrar
+	 *
+	 * El mismo cuerpo y las mismas revisiones que POST /v1/credit_notes, sin timbrar: los conceptos, los impuestos y el total de la nota, y el XML sin sellar. No pide Idempotency-Key y sirve con una llave de solo lectura.
+	 *
+	 * POST /v1/credit_notes/preview
+	 * @see https://fiscalisto.com/docs/api/referencia/pagos-y-notas-de-credito/preview-credit-note
+	 */
+	preview(params: PreviewCreditNoteParams, options?: RequestOptions): Promise<InvoicePreview> {
+		return this.#client.request({ method: "POST", path: "/v1/credit_notes/preview", body: params, idempotent: true }, options);
 	}
 
 	/**
@@ -44798,7 +45159,7 @@ export class TicketsResource {
 	/**
 	 * Registrar un ticket
 	 *
-	 * Una venta que su comprador factura él mismo: con el código (code) y el total en el portal del emisor (url, que puede incrustar en su página con fiscalisto.js), da sus datos fiscales y la factura se timbra al momento con los timbres de su cuenta. Lo que nadie factura entra solo en la factura global del periodo. Registrar otra vez el mismo folio con el mismo total contesta el ticket que ya existe (los reintentos son seguros); con otro total, 409. Una venta de varios conceptos (el folio de un hotel) va en lines, cada uno con su clave SAT, descripción, impuestos y monto.
+	 * Una venta que su comprador factura él mismo: con el código (code) y el total en el portal del emisor (url, que puede incrustar en su página con fiscalisto.js), da sus datos fiscales y la factura se timbra al momento con los timbres de su cuenta. Lo que nadie factura entra solo en la factura global del periodo. Registrar otra vez la misma venta con su folio contesta el ticket que ya existe (los reintentos son seguros); con otro total, forma de pago, fecha, sucursal o conceptos, o si ese ticket se canceló, 409 `ticket_folio_taken` y no se registra nada. Para corregirlo, POST /v1/tickets/{id}. Una venta de varios conceptos (el folio de un hotel) va en lines, cada uno con su clave SAT, descripción, impuestos y monto.
 	 *
 	 * POST /v1/tickets
 	 * @see https://fiscalisto.com/docs/api/referencia/autofactura/create-ticket
@@ -44820,6 +45181,18 @@ export class TicketsResource {
 	}
 
 	/**
+	 * Registrar varios tickets
+	 *
+	 * Hasta 1,000 ventas en una solicitud, cada una como en POST /v1/tickets y con su propia respuesta en `results`, en el orden en que las mandó: `created`, `existing` (la misma venta ya estaba registrada) o `failed` con su error, sin detener a las demás. Repetir la solicitud es seguro: cada folio se registra una vez. Un campo mal escrito en cualquiera rechaza toda la solicitud con `400`, y `param` dice en cuál.
+	 *
+	 * POST /v1/ticket_batches
+	 * @see https://fiscalisto.com/docs/api/referencia/autofactura/create-ticket-batch
+	 */
+	createBatch(params: CreateTicketBatchParams, options?: RequestOptions): Promise<TicketBatch> {
+		return this.#client.request({ method: "POST", path: "/v1/ticket_batches", body: params, idempotent: true }, options);
+	}
+
+	/**
 	 * Ver un ticket
 	 *
 	 * Un ticket de autofactura: si ya se facturó (invoice) o entró en la factura global (global_invoice).
@@ -44829,6 +45202,18 @@ export class TicketsResource {
 	 */
 	get(id: string, options?: RequestOptions): Promise<Ticket> {
 		return this.#client.request({ method: "GET", path: `/v1/tickets/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Corregir un ticket
+	 *
+	 * Corrige una venta registrada con un error (total, conceptos, forma de pago, fecha, sucursal, quién pagó) mientras nadie la ha facturado: conserva su folio y su código. También cambia su plazo (`invoiceable_until`) o lo asocia a una factura que ya timbró por esa venta (`invoice`). Si ya se facturó o entró en una factura global, contesta `ticket_not_pending`: cancele primero ese CFDI. Un ticket de una caja, o los importes de uno de su tienda en línea o de Stripe, se corrigen donde se hizo la venta.
+	 *
+	 * POST /v1/tickets/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/autofactura/update-ticket
+	 */
+	update(id: string, params?: UpdateTicketParams, options?: RequestOptions): Promise<Ticket> {
+		return this.#client.request({ method: "POST", path: `/v1/tickets/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
 	}
 
 	/**
