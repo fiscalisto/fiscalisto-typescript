@@ -9832,6 +9832,540 @@ export interface SatReview {
 	updated_at: string;
 }
 
+/** El expediente de una persona moral: su sociedad, socios, beneficiarios controladores y pendientes. */
+export interface CompanyFile {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "company_file";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Su razón social. */
+	name: string;
+	/** Su RFC. */
+	tax_id: string;
+	/** false mientras no se han capturado socios: POST /v1/company_file/start. */
+	started: boolean;
+	/** Tipo de sociedad: sa, sapi, srl, sas, sc, ac, cooperative u other; mientras no lo diga, el que se lee de su razón social, o null. */
+	type: "sa" | "sapi" | "srl" | "sas" | "sc" | "ac" | "cooperative" | "other" | null;
+	/** Si es de capital variable (de C.V.). */
+	variable_capital: boolean;
+	/** La fecha de la escritura constitutiva, o null. */
+	incorporated_on: string | null;
+	/** Su escritura constitutiva, o null. */
+	deed: string | null;
+	/** Su folio mercantil, o null. */
+	registry: string | null;
+	/** sole (administrador único o gerente) o board (consejo). */
+	administration: "sole" | "board";
+	/** Las series de acciones. */
+	share_classes: {
+		/** Su nombre; vacío si solo hay una. */
+		name: string;
+		/** Lo que vale cada acción, en pesos, o null. */
+		nominal_value: number | null;
+		/** Votos de cada acción. */
+		votes_per_share: number;
+		/** Si es de la parte variable del capital. */
+		variable: boolean;
+	}[];
+	/** Dónde se guardan los títulos, o null. */
+	share_custody: string | null;
+	/** Días de convocatoria que piden sus estatutos; null: los de la ley. */
+	notice_days: number | null;
+	/** Si sus estatutos permiten resoluciones unánimes fuera de asamblea. */
+	written_resolutions: boolean;
+	/** Cómo identifica a sus beneficiarios controladores (regla 2.8.1.21); null: el modelo de Fiscalisto. */
+	procedure: string | null;
+	/** Capital social hoy, en pesos. */
+	share_capital: number;
+	/** Quiénes son los socios hoy, según los movimientos de capital. */
+	shareholders: {
+		/** La persona o empresa (lgp_…). */
+		legal_party: string;
+		/** Su nombre. */
+		name: string;
+		/** Cuántas acciones tiene; 0 en partes sociales. */
+		shares: number;
+		/** Su parte del capital, en pesos. */
+		amount: number;
+		/** Qué parte del capital es, de 0 a 100. */
+		capital_percent: number;
+		/** Qué parte de los votos, como los cuenta la ley de su tipo de sociedad. */
+		votes_percent: number;
+	}[];
+	/** Sus beneficiarios controladores hoy (CFF 32-B Quáter y regla 2.8.1.20). */
+	beneficial_owners: {
+		/** La persona o empresa (lgp_…). */
+		legal_party: string;
+		/** Su nombre. */
+		name: string;
+		/** Su RFC, o null. */
+		tax_id: string | null;
+		/** Por qué lo es. */
+		reasons: {
+			/** benefit (obtiene el beneficio), decisions (impone decisiones), votes (más del 15% de los votos), management (dirige la administración) o trust (es parte del fideicomiso). */
+			type: "benefit" | "decisions" | "votes" | "management" | "trust";
+			/** El artículo o regla. */
+			law: string;
+		}[];
+		/** Qué parte del capital tiene, sumando todas sus cadenas; null si no se puede saber. */
+		capital_percent: number | null;
+		/** Qué parte de los votos controla. */
+		votes_percent: number;
+		/** Si es socio de la empresa. */
+		direct: boolean;
+		/** Si lo es por medio de otra empresa. */
+		indirect: boolean;
+		/** Por medio de quién, cada cadena por nombres. */
+		chains: string[][];
+		/** Los datos que pide la regla 2.8.1.22 y todavía no tiene. */
+		missing: {
+			/** El campo de la persona (birth_date, tax_id…). */
+			field: string;
+			/** Cómo se llama en la app. */
+			name: string;
+			/** La fracción de la regla 2.8.1.22 de la RMF que lo pide. */
+			law: string;
+		}[];
+	}[];
+	/** Quién la administra, cuyos datos también pide la regla 2.8.1.22. */
+	administrators: {
+		/** La persona o empresa (lgp_…). */
+		legal_party: string;
+		/** Su nombre. */
+		name: string;
+		/** Sus cargos. */
+		roles: ("administrator" | "director" | "secretary" | "examiner" | "legal_representative")[];
+		/** Los datos que pide la regla 2.8.1.22 y todavía no tiene. */
+		missing: {
+			/** El campo de la persona (birth_date, tax_id…). */
+			field: string;
+			/** Cómo se llama en la app. */
+			name: string;
+			/** La fracción de la regla 2.8.1.22 de la RMF que lo pide. */
+			law: string;
+		}[];
+	}[];
+	/** Las empresas y fideicomisos de la cadena, cuyos datos pide el último párrafo de la regla. */
+	entities: {
+		/** La persona o empresa (lgp_…). */
+		legal_party: string;
+		/** Su nombre. */
+		name: string;
+		/** Los datos que pide la regla 2.8.1.22 y todavía no tiene. */
+		missing: {
+			/** El campo de la persona (birth_date, tax_id…). */
+			field: string;
+			/** Cómo se llama en la app. */
+			name: string;
+			/** La fracción de la regla 2.8.1.22 de la RMF que lo pide. */
+			law: string;
+		}[];
+	}[];
+	/** Empresas socias de las que falta decir quién está detrás: agréguelo con POST /v1/ownership_links. */
+	open_chains: {
+		/** La persona o empresa (lgp_…). */
+		legal_party: string;
+		/** Su nombre. */
+		name: string;
+		/** De qué parte no se sabe de quién es. */
+		missing_percent: number;
+	}[];
+	/** Cuándo se confirmaron por última vez, o null. */
+	confirmed_on: string | null;
+	/** Desde cuándo cambiaron después de confirmarlos, o null: hay 15 días naturales para actualizarlos (CFF 32-B Quinquies). */
+	changed_on: string | null;
+	/** Las constancias que quedaron, de la más reciente a la más antigua. */
+	confirmations: {
+		/** La confirmación (ofc_…), para descargar su PDF. */
+		id: string;
+		/** Cuándo se confirmó. */
+		confirmed_on: string;
+	}[];
+	/** Lo que falta, con su fecha y su artículo. */
+	duties: {
+		/** Su clave, para marcarlo como presentado. */
+		key: string;
+		/** Qué pendiente es. */
+		type: "confirm_owners" | "update_owners" | "complete_data" | "complete_chain" | "partners_notice" | "foreign_partners" | "registry_notice" | "reduction_notice" | "annual_meeting" | "notarize" | "partner_count" | "cash_notice" | "overdue_loan";
+		/** Qué hay que hacer. */
+		title: string;
+		/** Por qué y cómo. */
+		detail: string;
+		/** Hasta cuándo, o null si la ley no da fecha. */
+		due_on: string | null;
+		/** El artículo o regla que lo pide. */
+		law: string;
+		/** true si se presenta fuera de Fiscalisto y se marca con POST /v1/company_file/filings; los demás desaparecen al completar el expediente. */
+		files: boolean;
+	}[];
+	/** Los avisos que ya se marcaron como presentados. */
+	filings: {
+		/** La clave del pendiente que se presentó. */
+		key: string;
+		/** Cuándo se presentó. */
+		filed_on: string;
+		/** El folio del acuse, o null. */
+		receipt: string | null;
+	}[];
+}
+
+/** La reserva legal de un ejercicio (LGSM 20). */
+export interface LegalReserve {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "legal_reserve";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El ejercicio. */
+	year: number;
+	/** false si no hay pólizas de ese ejercicio: todo sale en 0. */
+	has_books: boolean;
+	/** La utilidad neta del ejercicio, en pesos; negativa si hubo pérdida. */
+	profit: number;
+	/** El capital social al cierre del ejercicio, en pesos. */
+	share_capital: number;
+	/** El capital contable al cierre, en pesos. */
+	equity: number;
+	/** Lo que ya tiene la reserva legal, en pesos. */
+	reserve: number;
+	/** Lo que tiene que juntar: la quinta parte del capital social. */
+	target: number;
+	/** Lo que hay que separar de la utilidad del ejercicio, en pesos. */
+	set_aside: number;
+	/** set_aside (hay que separar), complete (ya está completa), no_profit (no hubo utilidad), no_capital (falta el capital social) o not_required (su tipo de sociedad no la lleva). */
+	reason: "not_required" | "no_capital" | "no_profit" | "complete" | "set_aside";
+	/** Qué parte del capital social se han llevado las pérdidas, o null sin pólizas. */
+	capital_lost_percent: number | null;
+	/** Si hay que reponer o reducir el capital antes de repartir dividendos (LGSM 18), o null sin pólizas. */
+	blocks_dividends: boolean | null;
+	/** Si ya se perdieron dos terceras partes del capital, causa de disolución (LGSM 229, fracción V), o null sin pólizas. */
+	dissolution_cause: boolean | null;
+}
+
+/** Una persona, empresa o fideicomiso del expediente, con los datos de la regla 2.8.1.22 de la RMF. */
+export interface LegalParty {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "legal_party";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** individual, company o trust (fideicomiso). */
+	type: "individual" | "company" | "trust";
+	/** Nombre completo o razón social. */
+	name: string;
+	/** Su RFC, o null. */
+	tax_id: string | null;
+	/** Su alias, o null. */
+	alias: string | null;
+	/** Fecha de nacimiento, o null. */
+	birth_date: string | null;
+	/** Fecha de fallecimiento, o null. */
+	death_date: string | null;
+	/** female, male, other o null. */
+	sex: "female" | "male" | "other" | null;
+	/** País de nacimiento, en clave de tres letras, o null. */
+	birth_country: string | null;
+	/** Sus nacionalidades, en clave de tres letras, o null. */
+	nationalities: string[] | null;
+	/** CURP o su equivalente en otro país, o null. */
+	curp: string | null;
+	/** País donde es residente para efectos fiscales, o null. */
+	tax_residence_country: string | null;
+	/** Qué identificación oficial es, o null. */
+	id_type: string | null;
+	/** El número de la identificación, o null. */
+	id_number: string | null;
+	/** Su número de identificación fiscal en otro país, o null. */
+	foreign_tax_id: string | null;
+	/** single, married, domestic_partnership (concubinato), divorced, widowed o null. */
+	marital_status: "single" | "married" | "domestic_partnership" | "divorced" | "widowed" | null;
+	/** Nombre del cónyuge o concubino, o null. */
+	partner_name: string | null;
+	/** RFC del cónyuge o concubino, o null. */
+	partner_tax_id: string | null;
+	/** community_property (sociedad conyugal), separate_property (separación de bienes), other o null. */
+	property_regime: "community_property" | "separate_property" | "other" | null;
+	/** Su correo, o null. */
+	email: string | null;
+	/** Su teléfono, o null. */
+	phone: string | null;
+	/** Domicilio particular, o null. */
+	home_address: string | null;
+	/** Domicilio fiscal, o null. */
+	tax_address: string | null;
+	/** Su relación con la empresa, o null. */
+	relationship: string | null;
+	/** Dónde están depositadas sus acciones, o null. */
+	share_custody: string | null;
+	/** País donde se constituyó, si es una empresa, o null. */
+	incorporation_country: string | null;
+	/** Quién la representa, si es una empresa, o null. */
+	representative: string | null;
+	/** Por qué no hay personas físicas detrás, si es una empresa, o null. */
+	chain_end_reason: string | null;
+	/** Cuándo se agregó. */
+	created_at: string;
+	/** Su último cambio. */
+	updated_at: string;
+}
+
+/** Un movimiento del capital social. */
+export interface ShareMovement {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "share_movement";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** incorporation, increase, reduction, transfer o payment. */
+	type: "incorporation" | "increase" | "reduction" | "transfer" | "payment";
+	/** Cuándo fue. */
+	date: string;
+	/** Quién transmite o reduce (lgp_…), o null. */
+	from_party: string | null;
+	/** Su nombre, o null. */
+	from_name: string | null;
+	/** Quién recibe o paga (lgp_…), o null. */
+	to_party: string | null;
+	/** Su nombre, o null. */
+	to_name: string | null;
+	/** La serie; vacía si solo hay una. */
+	share_class: string;
+	/** Cuántas acciones; 0 en partes sociales. */
+	shares: number;
+	/** Capital social, en pesos. */
+	amount: number;
+	/** Cuánto se había pagado en ese momento, en pesos. */
+	paid_amount: number;
+	/** La asamblea que lo aprobó (cmt_…), o null. */
+	meeting: string | null;
+	/** Su nota, o null. */
+	note: string | null;
+	/** Cuándo se registró. */
+	created_at: string;
+}
+
+/** Quién está detrás de una empresa de la cadena, o quién manda sin ser socio. */
+export interface OwnershipLink {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "ownership_link";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Quién tiene la participación o el control (lgp_…). */
+	owner: string;
+	/** Su nombre, o null. */
+	owner_name: string | null;
+	/** De qué empresa de la cadena (lgp_…); de la propia empresa, o null. */
+	owned: string | null;
+	/** El nombre de esa empresa, o null. */
+	owned_name: string | null;
+	/** Qué parte del capital tiene, o null. */
+	capital_percent: number | null;
+	/** Qué parte de los votos, si es distinta de la del capital, o null. */
+	votes_percent: number | null;
+	/** decisions (puede imponer decisiones), management (dirige la administración) o null. */
+	control: "decisions" | "management" | null;
+	/** Desde cuándo, o null. */
+	starts_on: string | null;
+	/** Hasta cuándo, o null si sigue. */
+	ends_on: string | null;
+	/** Su nota, o null. */
+	note: string | null;
+	/** Cuándo se registró. */
+	created_at: string;
+}
+
+/** Un cargo en la empresa, con sus fechas. */
+export interface CompanyRole {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "company_role";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** La persona o empresa (lgp_…). */
+	legal_party: string;
+	/** Su nombre, o null. */
+	name: string | null;
+	/** administrator (administrador único o gerente), director (miembro del consejo), secretary, examiner (comisario) o legal_representative. */
+	role: "administrator" | "director" | "secretary" | "examiner" | "legal_representative";
+	/** Desde cuándo, o null. */
+	starts_on: string | null;
+	/** Hasta cuándo, o null si sigue. */
+	ends_on: string | null;
+	/** Cuándo se registró. */
+	created_at: string;
+}
+
+/** Una asamblea o resolución por escrito. */
+export interface CompanyMeeting {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "company_meeting";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** ordinary, extraordinary o written (resolución por escrito). */
+	type: "ordinary" | "extraordinary" | "written";
+	/** scheduled, held o canceled. */
+	status: "scheduled" | "held" | "canceled";
+	/** El día de la asamblea. */
+	date: string;
+	/** La hora, como 17:00, o null. */
+	time: string | null;
+	/** Dónde, o null. */
+	place: string | null;
+	/** El ejercicio cuyos resultados aprueba, o null. */
+	year: number | null;
+	/** 1 en primera convocatoria, 2 en segunda. */
+	call: number;
+	/** Cuándo se publicó la convocatoria, o null. */
+	noticed_on: string | null;
+	/** El último día para publicar la convocatoria según la ley o sus estatutos, o null. */
+	notice_by: string | null;
+	/** El orden del día. */
+	agenda: {
+		/** El asunto. */
+		topic: "financial_statements" | "results" | "legal_reserve" | "dividends" | "administrators" | "compensation" | "share_capital" | "bylaws" | "dissolution" | "share_transfer" | "other";
+		/** Cómo dice el orden del día. */
+		text: string;
+		/** Qué se decidió, o null. */
+		resolution: string | null;
+		/** Votos a favor, de todos los de la sociedad, o null. */
+		in_favor_percent: number | null;
+	}[];
+	/** Los socios que había ese día y si asistieron. */
+	attendees: {
+		/** La persona o empresa (lgp_…). */
+		legal_party: string;
+		/** Su nombre ese día. */
+		name: string;
+		/** Su parte del capital ese día. */
+		capital_percent: number;
+		/** Su parte de los votos ese día. */
+		votes_percent: number;
+		/** Si asistió. */
+		present: boolean;
+		/** Quién lo representó, o null. */
+		proxy: string | null;
+	}[];
+	/** Quién presidió, o null. */
+	chair: string | null;
+	/** Quién fue secretario, o null. */
+	secretary: string | null;
+	/** La escritura con que se protocolizó, o null. */
+	deed: string | null;
+	/** Sus notas, o null. */
+	notes: string | null;
+	/** Convocatoria, quórum, votos y protocolización contra la ley. */
+	checks: {
+		/** ok, review (revíselo) o may_be_void (lo que se decida puede ser nulo). */
+		result: "ok" | "review" | "may_be_void";
+		/** Qué se revisó. */
+		detail: string;
+		/** El artículo. */
+		law: string;
+	}[];
+	/** Cuándo se registró. */
+	created_at: string;
+	/** Su último cambio. */
+	updated_at: string;
+}
+
+/** Dinero entre la empresa y un socio: un préstamo o una aportación para futuros aumentos. Es un registro: no mueve dinero. */
+export interface PartnerLoan {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "partner_loan";
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** to_partner (la empresa le prestó a un socio), from_partner (un socio le prestó a la empresa) o future_capital (aportación para futuros aumentos de capital). */
+	type: "to_partner" | "from_partner" | "future_capital";
+	/** La persona o empresa (lgp_…). */
+	legal_party: string;
+	/** Su nombre. */
+	name: string;
+	/** El monto, en pesos. */
+	amount: number;
+	/** Cuándo se entregó. */
+	date: string;
+	/** Cuándo tiene que quedar pagado, o null. */
+	due_on: string | null;
+	/** Interés mensual pactado, en porcentaje. */
+	monthly_rate_percent: number;
+	/** single (al final) o monthly. */
+	schedule: "single" | "monthly";
+	/** Si es consecuencia normal de las operaciones de la empresa. */
+	ordinary_course: boolean;
+	/** Si se entregó en efectivo. */
+	cash: boolean;
+	/** Para qué es, o null. */
+	purpose: string | null;
+	/** El capital que falta por pagar, en pesos. */
+	balance: number;
+	/** El interés ganado hasta hoy que no se ha pagado, en pesos. */
+	interest_due: number;
+	/** Lo que ya debía estar pagado y no lo está, en pesos. */
+	overdue_amount: number;
+	/** Desde cuándo hay algo vencido, o null. */
+	overdue_since: string | null;
+	/** Si hoy se consideraría dividendo por faltarle un requisito (LISR 140, fracción II). */
+	dividend: boolean;
+	/** Lo que tiene que cumplir para no ser dividendo. */
+	requirements: {
+		/** Si lo cumple. */
+		met: boolean;
+		/** Qué pide la ley. */
+		detail: string;
+		/** El inciso. */
+		law: string;
+	}[];
+	/** Lo más que pagaría la empresa de ISR si fuera dividendo que no viene de CUFIN (LISR 10), en pesos. */
+	corporate_tax: number;
+	/** El 10% que se retendría al socio si fuera dividendo, en pesos. */
+	withholding_tax: number;
+	/** Si en una persona moral no lucrativa sería remanente distribuible (LISR 79). */
+	distributable_remainder: boolean;
+	/** Hasta cuándo avisar al SAT de lo recibido en efectivo por más de $600,000 (LISR 76, fracción XVI), o null. */
+	cash_notice_by: string | null;
+	/** Lo que se ha pagado. */
+	payments: {
+		/** El pago (plp_…). */
+		id: string;
+		/** Cuándo se pagó. */
+		date: string;
+		/** Cuánto fue a capital, en pesos. */
+		principal: number;
+		/** Cuánto fue a interés, en pesos. */
+		interest: number;
+		/** Su nota, o null. */
+		note: string | null;
+	}[];
+	/** Cuándo se registró. */
+	created_at: string;
+	/** Su último cambio. */
+	updated_at: string;
+}
+
 /** Revise como el SAT: lo que los sistemas del SAT cruzan para mandar cartas invitación y escoger a quién revisar, con lo que Fiscalisto ya leyó del emisor. No consulta al SAT. */
 export interface SatRiskCheck {
 	/** Siempre sat_risk_check. */
@@ -18835,6 +19369,72 @@ export interface SatReviewList {
 	object: "list";
 	/** Los objetos de esta página. */
 	data: SatReview[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface LegalPartyList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: LegalParty[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface ShareMovementList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: ShareMovement[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface OwnershipLinkList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: OwnershipLink[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface CompanyRoleList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: CompanyRole[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface CompanyMeetingList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: CompanyMeeting[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface PartnerLoanList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: PartnerLoan[];
 	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
 	has_more: boolean;
 	/** La ruta de esta lista. */
@@ -28385,6 +28985,597 @@ export interface UpdateSatReviewParams {
 	amount?: number | null;
 	/** Sus notas. */
 	notes?: string | null;
+}
+
+/** Los parámetros de GET /v1/company_file. */
+export interface GetCompanyFileParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+export interface UpdateCompanyFileParams {
+	/** El emisor (iss_…), que tiene que ser persona moral. Por omisión, su único emisor. */
+	issuer?: string;
+	/** Tipo de sociedad: sa, sapi, srl, sas, sc, ac, cooperative u other. De él salen las reglas de votos, asambleas y reserva legal. */
+	type?: "sa" | "sapi" | "srl" | "sas" | "sc" | "ac" | "cooperative" | "other";
+	/** true si es de capital variable (de C.V.). */
+	variable_capital?: boolean;
+	/** La fecha de la escritura constitutiva. */
+	incorporated_on?: string | null;
+	/** Número de escritura, notario y fecha, como quiera que salgan. */
+	deed?: string | null;
+	/** Folio mercantil electrónico. */
+	registry?: string | null;
+	/** sole (administrador único o gerente) o board (consejo). */
+	administration?: "sole" | "board";
+	/** Las series de acciones: reemplaza la lista. Una con movimientos no se puede quitar. */
+	share_classes?: {
+		/** Su nombre, como A o B; vacío si solo hay una. */
+		name?: string;
+		/** Lo que vale cada acción, en pesos; null si no tienen valor nominal o son partes sociales. */
+		nominal_value?: number | null;
+		/** Votos de cada acción en todos los asuntos; 0 si tiene voto limitado. */
+		votes_per_share?: number;
+		/** true si es de la parte variable del capital. */
+		variable?: boolean;
+	}[];
+	/** Dónde se guardan los títulos (regla 2.8.1.22, fracción XVII). */
+	share_custody?: string | null;
+	/** Días antes de la asamblea que piden sus estatutos para convocar; null: los de la ley. */
+	notice_days?: number | null;
+	/** true si sus estatutos permiten resoluciones unánimes fuera de asamblea (LGSM 178). */
+	written_resolutions?: boolean;
+	/** Cómo identifica la empresa a sus beneficiarios controladores (regla 2.8.1.21); null: el modelo de Fiscalisto. */
+	procedure?: string | null;
+}
+
+export interface StartCompanyFileParams {
+	/** El emisor (iss_…), que tiene que ser persona moral. Por omisión, su único emisor. */
+	issuer?: string;
+	/** Tipo de sociedad: sa, sapi, srl, sas, sc, ac, cooperative u other. De él salen las reglas de votos, asambleas y reserva legal. */
+	type: "sa" | "sapi" | "srl" | "sas" | "sc" | "ac" | "cooperative" | "other";
+	/** true si es de capital variable (de C.V.). */
+	variable_capital?: boolean;
+	/** La fecha de la escritura constitutiva. */
+	incorporated_on: string;
+	/** sole (administrador único o gerente) o board (consejo). */
+	administration?: "sole" | "board";
+	/** Lo que vale cada acción, en pesos, en una sociedad por acciones. */
+	nominal_value?: number | null;
+	/** Los socios desde la constitución y quien la administra. */
+	people: {
+		/** individual, company o trust (fideicomiso). */
+		type?: "individual" | "company" | "trust";
+		/** Nombre completo, razón social o número de fideicomiso. */
+		name: string;
+		/** Su RFC, si tiene. */
+		tax_id?: string | null;
+		/** Cuántas acciones tiene, en una sociedad por acciones. */
+		shares?: number;
+		/** Su parte del capital en pesos, si son partes sociales o acciones sin valor nominal. */
+		amount?: number;
+		/** true si es administrador único, gerente o miembro del consejo. */
+		administers?: boolean;
+	}[];
+}
+
+export interface ConfirmBeneficialOwnersParams {
+	/** El emisor (iss_…), que tiene que ser persona moral. Por omisión, su único emisor. */
+	issuer?: string;
+}
+
+/** Los parámetros de GET /v1/company_file/beneficial_owners/pdf. */
+export interface GetBeneficialOwnersPdfParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** Una confirmación (ofc_…) de confirmations. Por omisión, los de hoy. */
+	confirmation?: string;
+}
+
+/** Los parámetros de GET /v1/company_file/share_registry/pdf. */
+export interface GetShareRegistryPdfParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+/** Los parámetros de GET /v1/company_file/download. */
+export interface DownloadCompanyFileParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+export interface CreateCompanyFilingParams {
+	/** El emisor (iss_…), que tiene que ser persona moral. Por omisión, su único emisor. */
+	issuer?: string;
+	/** La key del pendiente, como viene en duties de GET /v1/company_file (los de files: true). */
+	key: string;
+	/** Cuándo se presentó. Por omisión, hoy. */
+	filed_on?: string;
+	/** El folio del acuse. */
+	receipt?: string | null;
+}
+
+/** Los parámetros de DELETE /v1/company_file/filings/{id}. */
+export interface DeleteCompanyFilingParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+/** Los parámetros de GET /v1/legal_reserve. */
+export interface GetLegalReserveParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** El ejercicio. Por omisión, el año pasado. */
+	year?: number;
+}
+
+export interface CreateLegalPartyParams {
+	/** El emisor (iss_…), que tiene que ser persona moral. Por omisión, su único emisor. */
+	issuer?: string;
+	/** individual, company o trust (fideicomiso). */
+	type?: "individual" | "company" | "trust";
+	/** Nombre completo, razón social o número de fideicomiso. */
+	name: string;
+	/** Su RFC, si tiene. */
+	tax_id?: string | null;
+	/** Alias, si usa uno. */
+	alias?: string | null;
+	/** Fecha de nacimiento. */
+	birth_date?: string | null;
+	/** Fecha de fallecimiento. */
+	death_date?: string | null;
+	/** female, male u other, como en su identificación. */
+	sex?: "female" | "male" | "other" | null;
+	/** País de nacimiento, en clave de tres letras (MEX, USA). */
+	birth_country?: string | null;
+	/** Todas sus nacionalidades, en clave de tres letras. */
+	nationalities?: string[] | null;
+	/** CURP o su equivalente en otro país. */
+	curp?: string | null;
+	/** País donde es residente para efectos fiscales. */
+	tax_residence_country?: string | null;
+	/** Qué identificación oficial es (INE, pasaporte…). */
+	id_type?: string | null;
+	/** El número de la identificación. */
+	id_number?: string | null;
+	/** Su número de identificación fiscal, si es de otro país y no tiene RFC. */
+	foreign_tax_id?: string | null;
+	/** single, married, domestic_partnership (concubinato), divorced o widowed. */
+	marital_status?: "single" | "married" | "domestic_partnership" | "divorced" | "widowed" | null;
+	/** Nombre del cónyuge o concubino. */
+	partner_name?: string | null;
+	/** RFC del cónyuge o concubino. */
+	partner_tax_id?: string | null;
+	/** Régimen del matrimonio: community_property (sociedad conyugal), separate_property (separación de bienes) u other. */
+	property_regime?: "community_property" | "separate_property" | "other" | null;
+	/** Su correo. */
+	email?: string | null;
+	/** Su teléfono. */
+	phone?: string | null;
+	/** Domicilio particular. */
+	home_address?: string | null;
+	/** Domicilio fiscal. */
+	tax_address?: string | null;
+	/** Su relación con la empresa o el carácter con el que actúa. */
+	relationship?: string | null;
+	/** Dónde están depositadas sus acciones, si no las guarda la empresa. */
+	share_custody?: string | null;
+	/** País donde se constituyó, si es una empresa o fideicomiso. */
+	incorporation_country?: string | null;
+	/** Quién la representa, si es una empresa o fideicomiso. */
+	representative?: string | null;
+	/** Por qué no hay personas físicas detrás de esta empresa (cotiza en bolsa, es del gobierno…): con esto la cadena termina en ella. */
+	chain_end_reason?: string | null;
+}
+
+/** Los parámetros de GET /v1/legal_parties. */
+export interface ListLegalPartiesParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface UpdateLegalPartyParams {
+	/** Nombre completo, razón social o número de fideicomiso. */
+	name?: string;
+	/** Su RFC, si tiene. */
+	tax_id?: string | null;
+	/** Alias, si usa uno. */
+	alias?: string | null;
+	/** Fecha de nacimiento. */
+	birth_date?: string | null;
+	/** Fecha de fallecimiento. */
+	death_date?: string | null;
+	/** female, male u other, como en su identificación. */
+	sex?: "female" | "male" | "other" | null;
+	/** País de nacimiento, en clave de tres letras (MEX, USA). */
+	birth_country?: string | null;
+	/** Todas sus nacionalidades, en clave de tres letras. */
+	nationalities?: string[] | null;
+	/** CURP o su equivalente en otro país. */
+	curp?: string | null;
+	/** País donde es residente para efectos fiscales. */
+	tax_residence_country?: string | null;
+	/** Qué identificación oficial es (INE, pasaporte…). */
+	id_type?: string | null;
+	/** El número de la identificación. */
+	id_number?: string | null;
+	/** Su número de identificación fiscal, si es de otro país y no tiene RFC. */
+	foreign_tax_id?: string | null;
+	/** single, married, domestic_partnership (concubinato), divorced o widowed. */
+	marital_status?: "single" | "married" | "domestic_partnership" | "divorced" | "widowed" | null;
+	/** Nombre del cónyuge o concubino. */
+	partner_name?: string | null;
+	/** RFC del cónyuge o concubino. */
+	partner_tax_id?: string | null;
+	/** Régimen del matrimonio: community_property (sociedad conyugal), separate_property (separación de bienes) u other. */
+	property_regime?: "community_property" | "separate_property" | "other" | null;
+	/** Su correo. */
+	email?: string | null;
+	/** Su teléfono. */
+	phone?: string | null;
+	/** Domicilio particular. */
+	home_address?: string | null;
+	/** Domicilio fiscal. */
+	tax_address?: string | null;
+	/** Su relación con la empresa o el carácter con el que actúa. */
+	relationship?: string | null;
+	/** Dónde están depositadas sus acciones, si no las guarda la empresa. */
+	share_custody?: string | null;
+	/** País donde se constituyó, si es una empresa o fideicomiso. */
+	incorporation_country?: string | null;
+	/** Quién la representa, si es una empresa o fideicomiso. */
+	representative?: string | null;
+	/** Por qué no hay personas físicas detrás de esta empresa (cotiza en bolsa, es del gobierno…): con esto la cadena termina en ella. */
+	chain_end_reason?: string | null;
+	/** individual, company o trust (fideicomiso). */
+	type?: "individual" | "company" | "trust";
+}
+
+export interface CreateShareMovementParams {
+	/** El emisor (iss_…), que tiene que ser persona moral. Por omisión, su único emisor. */
+	issuer?: string;
+	/** incorporation (constitución), increase (aumento), reduction (disminución), transfer (venta, donación o herencia) o payment (pago de acciones suscritas). */
+	type: "incorporation" | "increase" | "reduction" | "transfer" | "payment";
+	/** Cuándo fue. */
+	date: string;
+	/** Quién transmite o reduce (lgp_…), en transfer y reduction. */
+	from_party?: string | null;
+	/** Quién recibe (lgp_…), en incorporation, increase y transfer; quién paga, en payment. */
+	to_party?: string | null;
+	/** La serie; vacía si solo hay una. */
+	share_class?: string;
+	/** Cuántas acciones. Con valor nominal, de aquí sale el monto. */
+	shares?: number;
+	/** Capital en pesos, si son partes sociales o acciones sin valor nominal. */
+	amount?: number;
+	/** Cuánto se ha pagado, si no se pagó todo; null: todo. */
+	paid_amount?: number | null;
+	/** La asamblea que lo aprobó (cmt_…). */
+	meeting?: string | null;
+	/** Una nota suya. */
+	note?: string | null;
+}
+
+/** Los parámetros de GET /v1/share_movements. */
+export interface ListShareMovementsParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface UpdateShareMovementParams {
+	/** incorporation (constitución), increase (aumento), reduction (disminución), transfer (venta, donación o herencia) o payment (pago de acciones suscritas). */
+	type?: "incorporation" | "increase" | "reduction" | "transfer" | "payment";
+	/** Cuándo fue. */
+	date?: string;
+	/** Quién transmite o reduce (lgp_…), en transfer y reduction. */
+	from_party?: string | null;
+	/** Quién recibe (lgp_…), en incorporation, increase y transfer; quién paga, en payment. */
+	to_party?: string | null;
+	/** La serie; vacía si solo hay una. */
+	share_class?: string;
+	/** Cuántas acciones. Con valor nominal, de aquí sale el monto. */
+	shares?: number;
+	/** Capital en pesos, si son partes sociales o acciones sin valor nominal. */
+	amount?: number;
+	/** Cuánto se ha pagado, si no se pagó todo; null: todo. */
+	paid_amount?: number | null;
+	/** La asamblea que lo aprobó (cmt_…). */
+	meeting?: string | null;
+	/** Una nota suya. */
+	note?: string | null;
+}
+
+export interface CreateOwnershipLinkParams {
+	/** El emisor (iss_…), que tiene que ser persona moral. Por omisión, su único emisor. */
+	issuer?: string;
+	/** Quién tiene la participación o el control (lgp_…). */
+	owner: string;
+	/** De qué empresa o fideicomiso de la cadena (lgp_…); null: de la propia empresa. */
+	owned?: string | null;
+	/** Qué parte del capital tiene, de 0 a 100. */
+	capital_percent?: number | null;
+	/** Qué parte de los votos, solo si es distinta de la del capital. */
+	votes_percent?: number | null;
+	/** Si manda sin ser socio: decisions (puede imponer decisiones o nombrar a la mayoría de quienes administran) o management (dirige la administración o la estrategia). */
+	control?: "decisions" | "management" | null;
+	/** Desde cuándo. */
+	starts_on?: string | null;
+	/** Hasta cuándo; null si sigue. */
+	ends_on?: string | null;
+	/** Una nota suya. */
+	note?: string | null;
+}
+
+/** Los parámetros de GET /v1/ownership_links. */
+export interface ListOwnershipLinksParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface UpdateOwnershipLinkParams {
+	/** Quién tiene la participación o el control (lgp_…). */
+	owner?: string;
+	/** De qué empresa o fideicomiso de la cadena (lgp_…); null: de la propia empresa. */
+	owned?: string | null;
+	/** Qué parte del capital tiene, de 0 a 100. */
+	capital_percent?: number | null;
+	/** Qué parte de los votos, solo si es distinta de la del capital. */
+	votes_percent?: number | null;
+	/** Si manda sin ser socio: decisions (puede imponer decisiones o nombrar a la mayoría de quienes administran) o management (dirige la administración o la estrategia). */
+	control?: "decisions" | "management" | null;
+	/** Desde cuándo. */
+	starts_on?: string | null;
+	/** Hasta cuándo; null si sigue. */
+	ends_on?: string | null;
+	/** Una nota suya. */
+	note?: string | null;
+}
+
+export interface CreateCompanyRoleParams {
+	/** El emisor (iss_…), que tiene que ser persona moral. Por omisión, su único emisor. */
+	issuer?: string;
+	/** Quién (lgp_…). */
+	legal_party: string;
+	/** administrator (administrador único o gerente), director (miembro del consejo), secretary, examiner (comisario) o legal_representative. */
+	role: "administrator" | "director" | "secretary" | "examiner" | "legal_representative";
+	/** Desde cuándo. */
+	starts_on?: string | null;
+	/** Hasta cuándo; null si sigue. */
+	ends_on?: string | null;
+}
+
+/** Los parámetros de GET /v1/company_roles. */
+export interface ListCompanyRolesParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface UpdateCompanyRoleParams {
+	/** Quién (lgp_…). */
+	legal_party?: string;
+	/** administrator (administrador único o gerente), director (miembro del consejo), secretary, examiner (comisario) o legal_representative. */
+	role?: "administrator" | "director" | "secretary" | "examiner" | "legal_representative";
+	/** Desde cuándo. */
+	starts_on?: string | null;
+	/** Hasta cuándo; null si sigue. */
+	ends_on?: string | null;
+}
+
+export interface CreateCompanyMeetingParams {
+	/** El emisor (iss_…), que tiene que ser persona moral. Por omisión, su único emisor. */
+	issuer?: string;
+	/** ordinary, extraordinary o written (resolución unánime por escrito, sin asamblea). */
+	type: "ordinary" | "extraordinary" | "written";
+	/** scheduled (por omisión), held (ya se celebró) o canceled. */
+	status?: "scheduled" | "held" | "canceled";
+	/** El día de la asamblea. */
+	date: string;
+	/** La hora, como 17:00. */
+	time?: string | null;
+	/** Dónde. */
+	place?: string | null;
+	/** El ejercicio cuyos resultados aprueba. */
+	year?: number | null;
+	/** 1 en primera convocatoria (por omisión), 2 en segunda. */
+	call?: 1 | 2;
+	/** Cuándo se publicó la convocatoria; null si no hubo. */
+	noticed_on?: string | null;
+	/** El orden del día: reemplaza la lista. */
+	agenda?: {
+		/** El asunto: de él sale cuántos votos pide la ley y si hay que protocolizar el acta. */
+		topic: "financial_statements" | "results" | "legal_reserve" | "dividends" | "administrators" | "compensation" | "share_capital" | "bylaws" | "dissolution" | "share_transfer" | "other";
+		/** Con sus palabras; sin esto, el nombre del asunto. */
+		text?: string;
+		/** Qué se decidió. */
+		resolution?: string;
+		/** Votos a favor, de todos los votos de la sociedad. */
+		in_favor_percent?: number | null;
+	}[];
+	/** Los socios que asistieron: reemplaza la lista. Los demás con acciones ese día quedan como ausentes. */
+	present?: {
+		/** Quién fue (lgp_…). */
+		legal_party: string;
+		/** Quién lo representó, si no fue él. */
+		proxy?: string | null;
+	}[];
+	/** Quién presidió. */
+	chair?: string | null;
+	/** Quién fue secretario. */
+	secretary?: string | null;
+	/** La escritura con que se protocolizó y su inscripción. */
+	deed?: string | null;
+	/** Sus notas. */
+	notes?: string | null;
+}
+
+/** Los parámetros de GET /v1/company_meetings. */
+export interface ListCompanyMeetingsParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface UpdateCompanyMeetingParams {
+	/** ordinary, extraordinary o written (resolución unánime por escrito, sin asamblea). */
+	type?: "ordinary" | "extraordinary" | "written";
+	/** scheduled (por omisión), held (ya se celebró) o canceled. */
+	status?: "scheduled" | "held" | "canceled";
+	/** El día de la asamblea. */
+	date?: string;
+	/** La hora, como 17:00. */
+	time?: string | null;
+	/** Dónde. */
+	place?: string | null;
+	/** El ejercicio cuyos resultados aprueba. */
+	year?: number | null;
+	/** 1 en primera convocatoria (por omisión), 2 en segunda. */
+	call?: 1 | 2;
+	/** Cuándo se publicó la convocatoria; null si no hubo. */
+	noticed_on?: string | null;
+	/** El orden del día: reemplaza la lista. */
+	agenda?: {
+		/** El asunto: de él sale cuántos votos pide la ley y si hay que protocolizar el acta. */
+		topic: "financial_statements" | "results" | "legal_reserve" | "dividends" | "administrators" | "compensation" | "share_capital" | "bylaws" | "dissolution" | "share_transfer" | "other";
+		/** Con sus palabras; sin esto, el nombre del asunto. */
+		text?: string;
+		/** Qué se decidió. */
+		resolution?: string;
+		/** Votos a favor, de todos los votos de la sociedad. */
+		in_favor_percent?: number | null;
+	}[];
+	/** Los socios que asistieron: reemplaza la lista. Los demás con acciones ese día quedan como ausentes. */
+	present?: {
+		/** Quién fue (lgp_…). */
+		legal_party: string;
+		/** Quién lo representó, si no fue él. */
+		proxy?: string | null;
+	}[];
+	/** Quién presidió. */
+	chair?: string | null;
+	/** Quién fue secretario. */
+	secretary?: string | null;
+	/** La escritura con que se protocolizó y su inscripción. */
+	deed?: string | null;
+	/** Sus notas. */
+	notes?: string | null;
+}
+
+/** Los parámetros de GET /v1/company_meetings/{id}/document. */
+export interface GetCompanyMeetingDocumentParams {
+	/** notice (convocatoria), attendance (lista de asistencia) o minutes (acta, por omisión). */
+	type?: "notice" | "attendance" | "minutes";
+}
+
+export interface CreatePartnerLoanParams {
+	/** El emisor (iss_…), que tiene que ser persona moral. Por omisión, su único emisor. */
+	issuer?: string;
+	/** to_partner (la empresa le prestó a un socio), from_partner (un socio le prestó a la empresa) o future_capital (aportación para futuros aumentos de capital). */
+	type: "to_partner" | "from_partner" | "future_capital";
+	/** El socio (lgp_…). */
+	legal_party: string;
+	/** El monto, en pesos. */
+	amount: number;
+	/** Cuándo se entregó el dinero. */
+	date: string;
+	/** Cuándo tiene que quedar pagado. */
+	due_on?: string | null;
+	/** Interés mensual pactado: 1.38 es 1.38% al mes. */
+	monthly_rate_percent?: number;
+	/** single (un solo pago al final, por omisión) o monthly. */
+	schedule?: "single" | "monthly";
+	/** true si es consecuencia normal de las operaciones de la empresa (LISR 140, fracción II, inciso a). */
+	ordinary_course?: boolean;
+	/** true si se entregó en efectivo. */
+	cash?: boolean;
+	/** Para qué es. */
+	purpose?: string | null;
+}
+
+/** Los parámetros de GET /v1/partner_loans. */
+export interface ListPartnerLoansParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface UpdatePartnerLoanParams {
+	/** to_partner (la empresa le prestó a un socio), from_partner (un socio le prestó a la empresa) o future_capital (aportación para futuros aumentos de capital). */
+	type?: "to_partner" | "from_partner" | "future_capital";
+	/** El socio (lgp_…). */
+	legal_party?: string;
+	/** El monto, en pesos. */
+	amount?: number;
+	/** Cuándo se entregó el dinero. */
+	date?: string;
+	/** Cuándo tiene que quedar pagado. */
+	due_on?: string | null;
+	/** Interés mensual pactado: 1.38 es 1.38% al mes. */
+	monthly_rate_percent?: number;
+	/** single (un solo pago al final, por omisión) o monthly. */
+	schedule?: "single" | "monthly";
+	/** true si es consecuencia normal de las operaciones de la empresa (LISR 140, fracción II, inciso a). */
+	ordinary_course?: boolean;
+	/** true si se entregó en efectivo. */
+	cash?: boolean;
+	/** Para qué es. */
+	purpose?: string | null;
+}
+
+export interface CreatePartnerLoanPaymentParams {
+	/** Cuándo se pagó. */
+	date: string;
+	/** Cuánto fue a capital, en pesos. */
+	principal?: number;
+	/** Cuánto fue a interés, en pesos. */
+	interest?: number;
+	/** Una nota suya. */
+	note?: string | null;
 }
 
 /** Los parámetros de GET /v1/sat_risk_check. */
@@ -40221,6 +41412,598 @@ export class SatReviewsResource {
 	}
 }
 
+/** Cumplimiento SAT: fiscalisto.companyFile. */
+export class CompanyFileResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Ver el expediente de la empresa
+	 *
+	 * Como Expediente de la empresa: los datos de la sociedad, sus socios y capital social, quiénes son sus beneficiarios controladores hoy y por qué (CFF 32-B Ter y regla 2.8.1.20 de la RMF), qué datos les faltan y sus pendientes, cada uno con su fecha y su artículo. started es false mientras no se ha capturado nada: empiece con POST /v1/company_file/start.
+	 *
+	 * GET /v1/company_file
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-company-file
+	 */
+	get(params?: GetCompanyFileParams, options?: RequestOptions): Promise<CompanyFile> {
+		return this.#client.request({ method: "GET", path: "/v1/company_file", query: params }, options);
+	}
+
+	/**
+	 * Actualizar los datos de la sociedad
+	 *
+	 * Cambia solo lo que manda: tipo, escritura, folio mercantil, administración, series de acciones, días de convocatoria de sus estatutos o su procedimiento para identificar a los beneficiarios controladores. share_classes reemplaza la lista.
+	 *
+	 * POST /v1/company_file
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/update-company-file
+	 */
+	update(params?: UpdateCompanyFileParams, options?: RequestOptions): Promise<CompanyFile> {
+		return this.#client.request({ method: "POST", path: "/v1/company_file", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Iniciar el expediente
+	 *
+	 * Como «Iniciar expediente»: guarda de una vez el tipo de sociedad, la constitución, los socios con lo que tienen desde entonces y quién la administra. Solo cuando el expediente está vacío; después, use /v1/legal_parties y /v1/share_movements. En una sociedad por acciones dé shares y nominal_value; en las demás, amount.
+	 *
+	 * POST /v1/company_file/start
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/start-company-file
+	 */
+	start(params: StartCompanyFileParams, options?: RequestOptions): Promise<CompanyFile> {
+		return this.#client.request({ method: "POST", path: "/v1/company_file/start", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Confirmar los beneficiarios controladores
+	 *
+	 * Como «Confirmar»: deja constancia de quiénes son hoy, con sus datos como están, como parte de la contabilidad (CFF 32-B Ter y 32-B Quinquies). Si algo cambia después, changed_on dice desde cuándo: hay 15 días naturales para actualizarlos. No manda nada al SAT.
+	 *
+	 * POST /v1/company_file/confirm
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/confirm-beneficial-owners
+	 */
+	confirm(params?: ConfirmBeneficialOwnersParams, options?: RequestOptions): Promise<CompanyFile> {
+		return this.#client.request({ method: "POST", path: "/v1/company_file/confirm", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Descargar los beneficiarios controladores
+	 *
+	 * El PDF que pide el SAT: cada beneficiario controlador con los datos de la regla 2.8.1.22, su cadena y el procedimiento con que se identificó. Con confirmation, como estaba ese día. Queda en la bitácora.
+	 *
+	 * GET /v1/company_file/beneficial_owners/pdf
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-beneficial-owners-pdf
+	 */
+	beneficialOwnersPdf(params?: GetBeneficialOwnersPdfParams, options?: RequestOptions): Promise<Uint8Array> {
+		return this.#client.request({ method: "GET", path: "/v1/company_file/beneficial_owners/pdf", query: params, as: "bytes" }, options);
+	}
+
+	/**
+	 * Descargar el libro de socios
+	 *
+	 * El PDF del registro de acciones o libro de socios (LGSM 73 y 128) y del libro de variaciones de capital (LGSM 219). Queda en la bitácora.
+	 *
+	 * GET /v1/company_file/share_registry/pdf
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-share-registry-pdf
+	 */
+	shareRegistryPdf(params?: GetShareRegistryPdfParams, options?: RequestOptions): Promise<Uint8Array> {
+		return this.#client.request({ method: "GET", path: "/v1/company_file/share_registry/pdf", query: params, as: "bytes" }, options);
+	}
+
+	/**
+	 * Descargar el expediente completo
+	 *
+	 * Un ZIP con los PDF, las actas, los contratos y los documentos que se subieron en la app. Queda en la bitácora.
+	 *
+	 * GET /v1/company_file/download
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/download-company-file
+	 */
+	download(params?: DownloadCompanyFileParams, options?: RequestOptions): Promise<Uint8Array> {
+		return this.#client.request({ method: "GET", path: "/v1/company_file/download", query: params, as: "bytes" }, options);
+	}
+
+	/**
+	 * Marcar un aviso como presentado
+	 *
+	 * Como «Ya lo presenté»: el pendiente deja de pedirse y de avisarse. Fiscalisto no presenta nada: el aviso se hace en el SAT o en la Secretaría de Economía.
+	 *
+	 * POST /v1/company_file/filings
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/create-company-filing
+	 */
+	createFiling(params: CreateCompanyFilingParams, options?: RequestOptions): Promise<CompanyFile> {
+		return this.#client.request({ method: "POST", path: "/v1/company_file/filings", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Volver a poner pendiente un aviso
+	 *
+	 * Quita la marca de presentado; {id} es su key, como viene en filings.
+	 *
+	 * DELETE /v1/company_file/filings/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/delete-company-filing
+	 */
+	deleteFiling(id: string, params?: DeleteCompanyFilingParams, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/company_file/filings/${encodeURIComponent(id)}`, query: params }, options);
+	}
+}
+
+/** Cumplimiento SAT: fiscalisto.legalReserve. */
+export class LegalReserveResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Ver la reserva legal
+	 *
+	 * Cuánto debe separar la asamblea de la utilidad de un ejercicio para la reserva legal: 5% cada año hasta juntar la quinta parte del capital social (LGSM 20), con lo que dicen sus pólizas, y si las pérdidas impiden repartir dividendos (LGSM 18). Es un cálculo: no crea la póliza.
+	 *
+	 * GET /v1/legal_reserve
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-legal-reserve
+	 */
+	get(params?: GetLegalReserveParams, options?: RequestOptions): Promise<LegalReserve> {
+		return this.#client.request({ method: "GET", path: "/v1/legal_reserve", query: params }, options);
+	}
+}
+
+/** Cumplimiento SAT: fiscalisto.legalParties. */
+export class LegalPartiesResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Agregar una persona al expediente
+	 *
+	 * Un socio, beneficiario controlador, administrador o empresa de la cadena, con lo que pide la regla 2.8.1.22 de la RMF. Mande lo que tenga: GET /v1/company_file dice qué falta. Lo que tiene de la empresa va en /v1/share_movements, y quién está detrás de una empresa, en /v1/ownership_links.
+	 *
+	 * POST /v1/legal_parties
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/create-legal-party
+	 */
+	create(params: CreateLegalPartyParams, options?: RequestOptions): Promise<LegalParty> {
+		return this.#client.request({ method: "POST", path: "/v1/legal_parties", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar personas del expediente
+	 *
+	 * Socios, beneficiarios controladores, administradores y las empresas o fideicomisos de la cadena. Una página.
+	 *
+	 * GET /v1/legal_parties
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/list-legal-parties
+	 */
+	list(params?: ListLegalPartiesParams, options?: RequestOptions): Promise<LegalPartyList> {
+		return this.#client.request({ method: "GET", path: "/v1/legal_parties", query: params }, options);
+	}
+
+	/**
+	 * Ver una persona del expediente
+	 *
+	 * Una persona, empresa o fideicomiso con sus datos.
+	 *
+	 * GET /v1/legal_parties/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-legal-party
+	 */
+	get(id: string, options?: RequestOptions): Promise<LegalParty> {
+		return this.#client.request({ method: "GET", path: `/v1/legal_parties/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Actualizar una persona del expediente
+	 *
+	 * Cambia solo lo que manda; null borra el dato.
+	 *
+	 * POST /v1/legal_parties/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/update-legal-party
+	 */
+	update(id: string, params?: UpdateLegalPartyParams, options?: RequestOptions): Promise<LegalParty> {
+		return this.#client.request({ method: "POST", path: `/v1/legal_parties/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Quitar una persona del expediente
+	 *
+	 * Solo si se agregó por error: una persona con movimientos, participaciones, cargos o préstamos no se puede quitar. Si dejó de ser socia, registre la transmisión.
+	 *
+	 * DELETE /v1/legal_parties/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/delete-legal-party
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/legal_parties/${encodeURIComponent(id)}` }, options);
+	}
+}
+
+/** Cumplimiento SAT: fiscalisto.shareMovements. */
+export class ShareMovementsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Registrar un movimiento de capital
+	 *
+	 * Una constitución, aumento, disminución, transmisión de acciones o partes sociales, o el pago de acciones suscritas. Un cambio de socios trae avisos (al RFC en 30 días hábiles, a la Secretaría de Economía): vea duties en GET /v1/company_file.
+	 *
+	 * POST /v1/share_movements
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/create-share-movement
+	 */
+	create(params: CreateShareMovementParams, options?: RequestOptions): Promise<ShareMovement> {
+		return this.#client.request({ method: "POST", path: "/v1/share_movements", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar movimientos de capital
+	 *
+	 * Todos los movimientos del capital social, del más antiguo al más reciente: de ellos salen los socios, sus porcentajes y los libros. Una página.
+	 *
+	 * GET /v1/share_movements
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/list-share-movements
+	 */
+	list(params?: ListShareMovementsParams, options?: RequestOptions): Promise<ShareMovementList> {
+		return this.#client.request({ method: "GET", path: "/v1/share_movements", query: params }, options);
+	}
+
+	/**
+	 * Ver un movimiento de capital
+	 *
+	 * Un movimiento del capital social.
+	 *
+	 * GET /v1/share_movements/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-share-movement
+	 */
+	get(id: string, options?: RequestOptions): Promise<ShareMovement> {
+		return this.#client.request({ method: "GET", path: `/v1/share_movements/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Corregir un movimiento de capital
+	 *
+	 * Cambia solo lo que manda. No se guarda si después alguien quedaría con menos acciones de las que transmitió.
+	 *
+	 * POST /v1/share_movements/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/update-share-movement
+	 */
+	update(id: string, params?: UpdateShareMovementParams, options?: RequestOptions): Promise<ShareMovement> {
+		return this.#client.request({ method: "POST", path: `/v1/share_movements/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar un movimiento de capital
+	 *
+	 * Solo si se capturó por error; sus documentos se conservan. No se puede si los movimientos que siguen dejan de cuadrar.
+	 *
+	 * DELETE /v1/share_movements/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/delete-share-movement
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/share_movements/${encodeURIComponent(id)}` }, options);
+	}
+}
+
+/** Cumplimiento SAT: fiscalisto.ownershipLinks. */
+export class OwnershipLinksResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Decir quién está detrás de una empresa socia
+	 *
+	 * Cuánto tiene una persona (owner) de otra empresa de la cadena (owned), o el control que ejerce sin ser socia de la empresa (owned null y control). Lo que un socio tiene directamente de la empresa va en /v1/share_movements.
+	 *
+	 * POST /v1/ownership_links
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/create-ownership-link
+	 */
+	create(params: CreateOwnershipLinkParams, options?: RequestOptions): Promise<OwnershipLink> {
+		return this.#client.request({ method: "POST", path: "/v1/ownership_links", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar participaciones de la cadena
+	 *
+	 * Quién está detrás de cada empresa o fideicomiso socio, y quién manda sin ser socio. Una página.
+	 *
+	 * GET /v1/ownership_links
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/list-ownership-links
+	 */
+	list(params?: ListOwnershipLinksParams, options?: RequestOptions): Promise<OwnershipLinkList> {
+		return this.#client.request({ method: "GET", path: "/v1/ownership_links", query: params }, options);
+	}
+
+	/**
+	 * Ver una participación
+	 *
+	 * Una participación o control de la cadena.
+	 *
+	 * GET /v1/ownership_links/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-ownership-link
+	 */
+	get(id: string, options?: RequestOptions): Promise<OwnershipLink> {
+		return this.#client.request({ method: "GET", path: `/v1/ownership_links/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Actualizar una participación
+	 *
+	 * Cambia solo lo que manda. Si terminó, dé ends_on en vez de borrarla.
+	 *
+	 * POST /v1/ownership_links/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/update-ownership-link
+	 */
+	update(id: string, params?: UpdateOwnershipLinkParams, options?: RequestOptions): Promise<OwnershipLink> {
+		return this.#client.request({ method: "POST", path: `/v1/ownership_links/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar una participación
+	 *
+	 * Solo si se capturó por error; si terminó, dé ends_on.
+	 *
+	 * DELETE /v1/ownership_links/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/delete-ownership-link
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/ownership_links/${encodeURIComponent(id)}` }, options);
+	}
+}
+
+/** Cumplimiento SAT: fiscalisto.companyRoles. */
+export class CompanyRolesResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Registrar un cargo
+	 *
+	 * Administrador único o gerente, miembro del consejo, secretario, comisario o representante legal. Quien administra es el beneficiario controlador cuando no resulta nadie más (regla 2.8.1.20).
+	 *
+	 * POST /v1/company_roles
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/create-company-role
+	 */
+	create(params: CreateCompanyRoleParams, options?: RequestOptions): Promise<CompanyRole> {
+		return this.#client.request({ method: "POST", path: "/v1/company_roles", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar cargos
+	 *
+	 * Quién administra, vigila y representa a la empresa, con sus fechas. Una página.
+	 *
+	 * GET /v1/company_roles
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/list-company-roles
+	 */
+	list(params?: ListCompanyRolesParams, options?: RequestOptions): Promise<CompanyRoleList> {
+		return this.#client.request({ method: "GET", path: "/v1/company_roles", query: params }, options);
+	}
+
+	/**
+	 * Ver un cargo
+	 *
+	 * Un cargo en la empresa.
+	 *
+	 * GET /v1/company_roles/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-company-role
+	 */
+	get(id: string, options?: RequestOptions): Promise<CompanyRole> {
+		return this.#client.request({ method: "GET", path: `/v1/company_roles/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Actualizar un cargo
+	 *
+	 * Cambia solo lo que manda. Cuando termina, dé ends_on.
+	 *
+	 * POST /v1/company_roles/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/update-company-role
+	 */
+	update(id: string, params?: UpdateCompanyRoleParams, options?: RequestOptions): Promise<CompanyRole> {
+		return this.#client.request({ method: "POST", path: `/v1/company_roles/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar un cargo
+	 *
+	 * Solo si se capturó por error; si terminó, dé ends_on.
+	 *
+	 * DELETE /v1/company_roles/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/delete-company-role
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/company_roles/${encodeURIComponent(id)}` }, options);
+	}
+}
+
+/** Cumplimiento SAT: fiscalisto.companyMeetings. */
+export class CompanyMeetingsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Convocar o registrar una asamblea
+	 *
+	 * Fecha, orden del día, quién asistió y qué se decidió. checks dice si la convocatoria, el quórum y los votos cumplen la ley de su tipo de sociedad (LGSM 186 a 194; 77 a 83 en una S. de R.L.; 268 a 273 en una S.A.S.) o sus estatutos.
+	 *
+	 * POST /v1/company_meetings
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/create-company-meeting
+	 */
+	create(params: CreateCompanyMeetingParams, options?: RequestOptions): Promise<CompanyMeeting> {
+		return this.#client.request({ method: "POST", path: "/v1/company_meetings", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar asambleas
+	 *
+	 * Las asambleas y resoluciones por escrito, primero las más recientes. Una página, hasta 500.
+	 *
+	 * GET /v1/company_meetings
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/list-company-meetings
+	 */
+	list(params?: ListCompanyMeetingsParams, options?: RequestOptions): Promise<CompanyMeetingList> {
+		return this.#client.request({ method: "GET", path: "/v1/company_meetings", query: params }, options);
+	}
+
+	/**
+	 * Ver una asamblea
+	 *
+	 * Una asamblea con su revisión contra la ley.
+	 *
+	 * GET /v1/company_meetings/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-company-meeting
+	 */
+	get(id: string, options?: RequestOptions): Promise<CompanyMeeting> {
+		return this.#client.request({ method: "GET", path: `/v1/company_meetings/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Actualizar una asamblea
+	 *
+	 * Cambia solo lo que manda; agenda y present reemplazan la lista. Al celebrarse, mande status held con las resoluciones y quién asistió.
+	 *
+	 * POST /v1/company_meetings/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/update-company-meeting
+	 */
+	update(id: string, params?: UpdateCompanyMeetingParams, options?: RequestOptions): Promise<CompanyMeeting> {
+		return this.#client.request({ method: "POST", path: `/v1/company_meetings/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar una asamblea
+	 *
+	 * Solo si se capturó por error; si no se celebró, use status canceled. No se puede si aprobó movimientos de capital.
+	 *
+	 * DELETE /v1/company_meetings/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/delete-company-meeting
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/company_meetings/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Descargar un documento de la asamblea
+	 *
+	 * Un borrador en Word de la convocatoria, la lista de asistencia o el acta, con lo capturado. Queda en la bitácora.
+	 *
+	 * GET /v1/company_meetings/{id}/document
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-company-meeting-document
+	 */
+	document(id: string, params?: GetCompanyMeetingDocumentParams, options?: RequestOptions): Promise<string> {
+		return this.#client.request({ method: "GET", path: `/v1/company_meetings/${encodeURIComponent(id)}/document`, query: params, as: "text" }, options);
+	}
+}
+
+/** Cumplimiento SAT: fiscalisto.partnerLoans. */
+export class PartnerLoansResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Registrar un préstamo con un socio
+	 *
+	 * Un préstamo de la empresa a un socio, de un socio a la empresa, o una aportación para futuros aumentos de capital. dividend dice si hoy se consideraría dividendo porque le falta un requisito de la fracción II del artículo 140 de la LISR, y cash_notice_by hasta cuándo avisar al SAT si se recibieron más de $600,000 en efectivo. Es un registro: no mueve dinero.
+	 *
+	 * POST /v1/partner_loans
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/create-partner-loan
+	 */
+	create(params: CreatePartnerLoanParams, options?: RequestOptions): Promise<PartnerLoan> {
+		return this.#client.request({ method: "POST", path: "/v1/partner_loans", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar préstamos con socios
+	 *
+	 * Los préstamos entre la empresa y sus socios y las aportaciones para futuros aumentos, primero los más recientes. Una página, hasta 500.
+	 *
+	 * GET /v1/partner_loans
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/list-partner-loans
+	 */
+	list(params?: ListPartnerLoansParams, options?: RequestOptions): Promise<PartnerLoanList> {
+		return this.#client.request({ method: "GET", path: "/v1/partner_loans", query: params }, options);
+	}
+
+	/**
+	 * Ver un préstamo con un socio
+	 *
+	 * Un préstamo con lo que falta por pagar y su revisión contra la LISR.
+	 *
+	 * GET /v1/partner_loans/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-partner-loan
+	 */
+	get(id: string, options?: RequestOptions): Promise<PartnerLoan> {
+		return this.#client.request({ method: "GET", path: `/v1/partner_loans/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Corregir un préstamo
+	 *
+	 * Cambia solo lo que manda.
+	 *
+	 * POST /v1/partner_loans/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/update-partner-loan
+	 */
+	update(id: string, params?: UpdatePartnerLoanParams, options?: RequestOptions): Promise<PartnerLoan> {
+		return this.#client.request({ method: "POST", path: `/v1/partner_loans/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar un préstamo
+	 *
+	 * Solo si se capturó por error: borra también sus pagos. Sus documentos se conservan.
+	 *
+	 * DELETE /v1/partner_loans/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/delete-partner-loan
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/partner_loans/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Registrar un pago del préstamo
+	 *
+	 * Cuánto se pagó de capital y cuánto de interés. Contesta el préstamo. Es un registro: no mueve dinero.
+	 *
+	 * POST /v1/partner_loans/{id}/payments
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/create-partner-loan-payment
+	 */
+	createPayment(id: string, params: CreatePartnerLoanPaymentParams, options?: RequestOptions): Promise<PartnerLoan> {
+		return this.#client.request({ method: "POST", path: `/v1/partner_loans/${encodeURIComponent(id)}/payments`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar un pago del préstamo
+	 *
+	 * Solo si se capturó por error. Contesta el préstamo sin ese pago.
+	 *
+	 * DELETE /v1/partner_loans/{id}/payments/{payment}
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/delete-partner-loan-payment
+	 */
+	deletePayment(id: string, payment: string, options?: RequestOptions): Promise<PartnerLoan> {
+		return this.#client.request({ method: "DELETE", path: `/v1/partner_loans/${encodeURIComponent(id)}/payments/${encodeURIComponent(payment)}` }, options);
+	}
+
+	/**
+	 * Descargar el contrato del préstamo
+	 *
+	 * Un borrador en Word del contrato de mutuo, con las condiciones capturadas. Queda en la bitácora.
+	 *
+	 * GET /v1/partner_loans/{id}/contract
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-partner-loan-contract
+	 */
+	contract(id: string, options?: RequestOptions): Promise<string> {
+		return this.#client.request({ method: "GET", path: `/v1/partner_loans/${encodeURIComponent(id)}/contract`, as: "text" }, options);
+	}
+}
+
 /** Cumplimiento SAT: fiscalisto.satRiskCheck. */
 export class SatRiskCheckResource {
 	readonly #client: Client;
@@ -46118,6 +47901,14 @@ export class FiscalistoApi extends Core {
 	readonly materialityEvidenceRequests = new MaterialityEvidenceRequestsResource(this);
 	readonly materialityDossiers = new MaterialityDossiersResource(this);
 	readonly satReviews = new SatReviewsResource(this);
+	readonly companyFile = new CompanyFileResource(this);
+	readonly legalReserve = new LegalReserveResource(this);
+	readonly legalParties = new LegalPartiesResource(this);
+	readonly shareMovements = new ShareMovementsResource(this);
+	readonly ownershipLinks = new OwnershipLinksResource(this);
+	readonly companyRoles = new CompanyRolesResource(this);
+	readonly companyMeetings = new CompanyMeetingsResource(this);
+	readonly partnerLoans = new PartnerLoansResource(this);
 	readonly satRiskCheck = new SatRiskCheckResource(this);
 	readonly taxDiscrepancy = new TaxDiscrepancyResource(this);
 	readonly warehouses = new WarehousesResource(this);
