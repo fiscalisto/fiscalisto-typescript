@@ -16864,8 +16864,8 @@ export interface BankTransaction {
 	payer_tax_id: string | null;
 	/** open (sin conciliar), matched (pagó facturas) o classified (no es de una factura). */
 	status: "open" | "matched" | "classified";
-	/** classified: venta (aún sin facturar), prestamo, traspaso, devolucion o intereses; si no, null. */
-	classification: "venta" | "prestamo" | "traspaso" | "devolucion" | "intereses" | null;
+	/** classified: venta (aún sin facturar), prestamo, traspaso, devolucion, intereses o liquidacion (lo explica una liquidación); si no, null. */
+	classification: "venta" | "prestamo" | "traspaso" | "devolucion" | "intereses" | "liquidacion" | null;
 	/** Una nota al clasificarlo, o null. */
 	note: string | null;
 	/** Las facturas (inv_…) que pagó, si está conciliado. */
@@ -16909,6 +16909,268 @@ export interface BankImport {
 	withdrawals: string[];
 	/** Los depósitos agregados. */
 	data: BankTransaction[];
+}
+
+/** El depósito neto de una plataforma, un procesador de pagos o una terminal, con las ventas, comisiones e impuestos retenidos que lo explican. */
+export interface Settlement {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "settlement";
+	/** El emisor. */
+	issuer: string;
+	/** Quién depositó. */
+	origin: "stripe" | "mercado_pago" | "clip" | "card_terminal" | "mercado_libre" | "amazon" | "tiktok_shop" | "uber_eats" | "rappi" | "didi" | "other";
+	/** La afiliación, tienda o cuenta en el origen, o null. */
+	account: string | null;
+	/** El identificador del depósito en el origen. */
+	reference: string;
+	/** El día en que el origen pagó (AAAA-MM-DD). */
+	date: string | null;
+	/** La moneda de sus importes. */
+	currency: string;
+	/** Lo que el origen ya debía. */
+	opening_balance: number;
+	/** Lo que depositó. */
+	payout: number;
+	/** Lo que se quedó debiendo. */
+	closing_balance: number;
+	/** Cuántas operaciones tiene. */
+	operations_count: number;
+	/** La suma de sus operaciones por tipo, con su signo: positivo lo que el origen debe, negativo lo que quitó. */
+	totals: {
+		/** Ventas. */
+		sale: number;
+		/** Devoluciones. */
+		refund: number;
+		/** Contracargos. */
+		chargeback: number;
+		/** Comisiones. */
+		fee: number;
+		/** IVA de las comisiones. */
+		fee_tax: number;
+		/** Envíos que cobró el origen. */
+		shipping: number;
+		/** ISR retenido. */
+		isr_withheld: number;
+		/** IVA retenido. */
+		iva_withheld: number;
+		/** Dinero que el origen retuvo o liberó. */
+		reserve: number;
+		/** Ajustes. */
+		adjustment: number;
+		/** Sin clasificar. */
+		unclassified: number;
+	};
+	/** opening_balance más totals, menos payout y closing_balance. Debe ser 0: si no, falta explicar algo. */
+	difference: number;
+	/** unbalanced (no cuadra), awaiting_deposit (falta su depósito), ready_to_post (lista para registrar), outdated (su póliza ya no coincide), posted (registrada) o reconciled (con su depósito y sin nada que registrar). */
+	status: "unbalanced" | "awaiting_deposit" | "ready_to_post" | "outdated" | "posted" | "reconciled";
+	/** El depósito del banco que explica, o null. */
+	deposit: {
+		/** El depósito (btx_…). */
+		bank_transaction: string;
+		/** Su día. */
+		date: string;
+		/** Su importe. */
+		amount: number;
+		/** El concepto del banco. */
+		description: string;
+	} | null;
+	/** Los depósitos sin conciliar que encajan. null en la lista. */
+	suggested_deposits: {
+		/** El depósito (btx_…). */
+		bank_transaction: string;
+		/** Su día. */
+		date: string;
+		/** Su importe. */
+		amount: number;
+		/** El concepto del banco. */
+		description: string;
+		/** high si es el único que encaja en la semana siguiente. */
+		confidence: "high" | "medium";
+	}[] | null;
+	/** Las facturas y notas de crédito de sus ventas, hasta 100. */
+	sale_invoices: {
+		/** Su UUID. */
+		uuid: string;
+		/** El RFC del cliente, o del origen en la de su comisión. */
+		tax_id: string | null;
+		/** Su nombre. */
+		legal_name: string | null;
+		/** Su serie y folio. */
+		folio: string | null;
+		/** Lo que se le ligó de esta liquidación. */
+		amount: number;
+		/** De eso, lo que su total alcanza a amparar. */
+		covered: number;
+		/** Cuántas operaciones ampara. */
+		operations: number;
+		/** true si se canceló o ya no está en Fiscalisto: no cuenta. */
+		unavailable: boolean;
+		/** true si es PPD y le falta su complemento de pago. */
+		payment_pending: boolean;
+	}[];
+	/** Cuántas son en total. */
+	sale_invoices_count: number;
+	/** Las facturas que el origen dio por su comisión. */
+	fee_invoices: {
+		/** Su UUID. */
+		uuid: string;
+		/** El RFC del cliente, o del origen en la de su comisión. */
+		tax_id: string | null;
+		/** Su nombre. */
+		legal_name: string | null;
+		/** Su serie y folio. */
+		folio: string | null;
+		/** Lo que se le ligó de esta liquidación. */
+		amount: number;
+		/** De eso, lo que su total alcanza a amparar. */
+		covered: number;
+		/** Cuántas operaciones ampara. */
+		operations: number;
+		/** true si se canceló o ya no está en Fiscalisto: no cuenta. */
+		unavailable: boolean;
+		/** true si es PPD y le falta su complemento de pago. */
+		payment_pending: boolean;
+	}[];
+	/** Facturas recibidas que parecen ser de esa comisión. null en la lista. */
+	suggested_fee_invoices: {
+		/** Su UUID. */
+		uuid: string;
+		/** Quién la emitió. */
+		legal_name: string;
+		/** Su serie y folio. */
+		folio: string | null;
+		/** Su fecha. */
+		date: string;
+		/** Su total. */
+		total: number;
+	}[] | null;
+	/** Lo que le falta. No impide registrar la póliza. */
+	missing: {
+		/** Ventas sin factura. */
+		sales_without_invoice: number;
+		/** Devoluciones sin nota de crédito. */
+		refunds_without_credit_note: number;
+		/** Lo que cobró el origen sin una factura suya. Sin ella no se deduce ni se acredita su IVA. */
+		fees_without_invoice: number;
+		/** Lo que quedó sin clasificar. */
+		unclassified: number;
+		/** Facturas PPD sin su complemento de pago. */
+		payment_complements: number;
+		/** Facturas ligadas que se cancelaron o ya no están. */
+		unavailable_invoices: number;
+	};
+	/** Su póliza (mje_…), o null. */
+	manual_entry: string | null;
+	/** La póliza que se registraría hoy. Vacía sin depósito. */
+	proposed_entry: {
+		/** El número de la cuenta. */
+		account: string;
+		/** Su nombre. */
+		account_name: string;
+		/** Cargo. */
+		debit: number;
+		/** Abono. */
+		credit: number;
+	}[];
+	/** Avisos, como una retención que no corresponde a las tasas de la ley. */
+	notices: string[];
+	/** Cuándo se creó, ISO 8601 con la hora de la Ciudad de México (-06:00). */
+	created_at: string | null;
+}
+
+/** Lo que se agregó, y la liquidación. */
+export interface SettlementImport {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "settlement_import";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor. */
+	issuer: string;
+	/** Operaciones que se agregaron. */
+	added: number;
+	/** Operaciones que ya estaban y se omitieron. */
+	duplicates: number;
+	/** Lo que cambió en el origen y se dejó como estaba. */
+	warnings: string[];
+	settlement: Settlement;
+}
+
+/** Una liquidación que se eliminó. */
+export interface DeletedSettlement {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "settlement";
+	/** Siempre true. */
+	deleted: true;
+}
+
+/** Una operación de una liquidación. */
+export interface SettlementOperation {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "settlement_operation";
+	/** Su liquidación (stt_…). */
+	settlement: string;
+	/** Qué es. */
+	type: "sale" | "refund" | "chargeback" | "fee" | "fee_tax" | "shipping" | "isr_withheld" | "iva_withheld" | "reserve" | "adjustment" | "unclassified";
+	/** Su importe, con su signo. */
+	amount: number;
+	/** El concepto, como lo dice el origen. */
+	description: string;
+	/** Su día (AAAA-MM-DD). */
+	date: string;
+	/** Su identificador en el origen, o null. */
+	operation_id: string | null;
+	/** Su pedido o ticket, o null. */
+	order_id: string | null;
+	/** El UUID de la factura que la ampara, o null. */
+	invoice: string | null;
+}
+
+/** Los impuestos que retuvieron las plataformas en el año, contra sus constancias. */
+export interface SettlementWithholdings {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "settlement_withholdings";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor. */
+	issuer: string;
+	/** El año. */
+	year: number;
+	/** Los meses con retenciones, en orden. */
+	months: {
+		/** El mes de las ventas (AAAA-MM). */
+		month: string;
+		/** Lo que dicen las liquidaciones. */
+		reported: {
+			/** ISR retenido. */
+			isr: number;
+			/** IVA retenido. */
+			iva: number;
+		};
+		/** Lo que dicen las constancias: lo que se puede acreditar. */
+		certified: {
+			/** ISR retenido. */
+			isr: number;
+			/** IVA retenido. */
+			iva: number;
+		};
+		/** Cuántas constancias hay de ese mes. */
+		certificates: number;
+		/** matched (iguales), missing (falta la constancia) o different (dicen otro importe). */
+		status: "matched" | "missing" | "different";
+	}[];
 }
 
 /** Un ticket de compra del emisor sin factura: lo que se leyó de su foto y si ya se pidió, llegó o no es deducible. */
@@ -17979,6 +18241,28 @@ export interface BankTransactionList {
 	object: "list";
 	/** Los objetos de esta página. */
 	data: BankTransaction[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface SettlementList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: Settlement[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface SettlementOperationList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: SettlementOperation[];
 	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
 	has_more: boolean;
 	/** La ruta de esta lista. */
@@ -22421,6 +22705,115 @@ export interface ClassifyBankTransactionParams {
 	classification: "venta" | "prestamo" | "traspaso" | "devolucion" | "intereses";
 	/** Una nota para su equipo (de dónde vino, por qué). */
 	note?: string;
+}
+
+export interface CreateSettlementParams {
+	/** Emisor (iss_…). Si la llave tiene un solo emisor o la cuenta tiene uno solo, puede omitirse. */
+	issuer?: string;
+	/** Quién depositó: stripe, mercado_pago, clip, card_terminal (la terminal de un banco), mercado_libre, amazon, tiktok_shop, uber_eats, rappi, didi u other. */
+	origin: "stripe" | "mercado_pago" | "clip" | "card_terminal" | "mercado_libre" | "amazon" | "tiktok_shop" | "uber_eats" | "rappi" | "didi" | "other";
+	/** La afiliación, tienda o cuenta en el origen, si el emisor tiene varias. */
+	account?: string;
+	/** El identificador del depósito en el origen (po_… en Stripe). Con el mismo reference, origin y account se completa la misma liquidación. */
+	reference: string;
+	/** El día en que el origen pagó (AAAA-MM-DD). */
+	date: string;
+	/** Lo que el origen depositó en el banco. */
+	payout: number;
+	/** MXN por omisión. Solo una liquidación en pesos se liga a su depósito y se registra. */
+	currency?: string;
+	/** Lo que el origen ya debía antes de estas operaciones. Por omisión 0. */
+	opening_balance?: number;
+	/** Lo que el origen se quedó debiendo después del depósito. Por omisión 0. */
+	closing_balance?: number;
+	/** Lo que explica el depósito, hasta 5,000 por solicitud. Si son más, mande las demás en otra con el mismo reference. */
+	operations: {
+		/** sale (venta), refund (devolución), chargeback (contracargo), fee (comisión), fee_tax (IVA de la comisión), shipping (envío que cobra el origen), isr_withheld (ISR retenido), iva_withheld (IVA retenido), reserve (dinero que el origen retiene o libera), adjustment (ajuste) o unclassified. */
+		type: "sale" | "refund" | "chargeback" | "fee" | "fee_tax" | "shipping" | "isr_withheld" | "iva_withheld" | "reserve" | "adjustment" | "unclassified";
+		/** Con su signo: positivo lo que el origen le debe por esto (una venta), negativo lo que le quita (una comisión, un impuesto retenido, una devolución). */
+		amount: number;
+		/** El concepto, como lo dice el origen. */
+		description?: string;
+		/** El día de la operación (AAAA-MM-DD). Por omisión, date. El de una venta dice el mes de sus retenciones. */
+		date?: string;
+		/** El identificador de la operación en el origen. Con él, la misma operación nunca se guarda dos veces. */
+		operation_id?: string;
+		/** El pedido o ticket de la venta: liga sola la factura del que ya se facturó en Fiscalisto. */
+		order_id?: string;
+	}[];
+}
+
+/** Los parámetros de GET /v1/settlements. */
+export interface ListSettlementsParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Solo las de este origen. */
+	origin?: "stripe" | "mercado_pago" | "clip" | "card_terminal" | "mercado_libre" | "amazon" | "tiktok_shop" | "uber_eats" | "rappi" | "didi" | "other";
+	/** awaiting_deposit (sin su depósito), unposted (con depósito y sin póliza) o posted (con póliza). */
+	stage?: "awaiting_deposit" | "unposted" | "posted";
+	/** Pagadas desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"date[gte]"?: string;
+	/** Pagadas después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"date[gt]"?: string;
+	/** Pagadas hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"date[lte]"?: string;
+	/** Pagadas antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"date[lt]"?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+/** Los parámetros de GET /v1/settlements/{id}/operations. */
+export interface ListSettlementOperationsParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo las de este tipo. */
+	type?: "sale" | "refund" | "chargeback" | "fee" | "fee_tax" | "shipping" | "isr_withheld" | "iva_withheld" | "reserve" | "adjustment" | "unclassified";
+	/** true para ver solo las ventas y devoluciones sin su factura. */
+	without_invoice?: boolean;
+}
+
+export interface LinkSettlementDepositParams {
+	/** El depósito (btx_…): del mismo emisor, sin conciliar y por el mismo importe. suggested_deposits trae los que encajan. */
+	bank_transaction: string;
+}
+
+export interface LinkSettlementInvoiceParams {
+	/** La factura: el UUID de cualquiera, o inv_… de una que emitió con Fiscalisto. */
+	invoice: string;
+	/** La venta o devolución que ampara (el id de GET /v1/settlements/{id}/operations). Sin él, invoice es la factura de la comisión que le dio el origen. */
+	operation?: string;
+}
+
+/** Los parámetros de DELETE /v1/settlements/{id}/invoices/{uuid}. */
+export interface UnlinkSettlementInvoiceParams {
+	/** La operación de la que se quita (su id). */
+	operation?: string;
+}
+
+export interface PostSettlementParams {
+	/** true para rehacer una póliza que ya no coincide con la liquidación (status outdated). */
+	rebuild?: boolean;
+}
+
+/** Los parámetros de GET /v1/settlement_withholdings. */
+export interface GetSettlementWithholdingsParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** El año. */
+	year: number;
 }
 
 export interface CreatePurchaseReceiptParams {
@@ -35476,6 +35869,158 @@ export class BankTransactionsResource {
 	}
 }
 
+/** Conciliación bancaria: fiscalisto.settlements. */
+export class SettlementsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Mandar una liquidación
+	 *
+	 * Lo que explica un depósito de una plataforma, un procesador de pagos o una terminal: sus ventas, comisiones, envíos, devoluciones e impuestos retenidos, cada importe con su signo. opening_balance más la suma de las operaciones, menos payout y closing_balance, debe dar cero; si no, difference dice cuánto falta y no se puede registrar. Lo que ya mandó con el mismo reference no se repite, y una operación que cambió de importe se queda como estaba y sale en warnings.
+	 *
+	 * POST /v1/settlements
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/create-settlement
+	 */
+	create(params: CreateSettlementParams, options?: RequestOptions): Promise<SettlementImport> {
+		return this.#client.request({ method: "POST", path: "/v1/settlements", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar liquidaciones
+	 *
+	 * Las más recientes primero. suggested_deposits y suggested_fee_invoices solo vienen al pedir una (null aquí).
+	 *
+	 * GET /v1/settlements
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/list-settlements
+	 */
+	list(params?: ListSettlementsParams, options?: RequestOptions): List<Settlement> {
+		return this.#client.list({ path: "/v1/settlements", query: params }, options);
+	}
+
+	/**
+	 * Ver una liquidación
+	 *
+	 * Con su depósito o los que encajan (suggested_deposits), las facturas de sus ventas y de su comisión, lo que falta y la póliza que se registraría.
+	 *
+	 * GET /v1/settlements/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/get-settlement
+	 */
+	get(id: string, options?: RequestOptions): Promise<Settlement> {
+		return this.#client.request({ method: "GET", path: `/v1/settlements/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Eliminar una liquidación
+	 *
+	 * La borra con sus operaciones, y su depósito vuelve a open. Con póliza contesta settlement_invalid: quítela antes.
+	 *
+	 * DELETE /v1/settlements/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/delete-settlement
+	 */
+	delete(id: string, options?: RequestOptions): Promise<DeletedSettlement> {
+		return this.#client.request({ method: "DELETE", path: `/v1/settlements/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Listar las operaciones de una liquidación
+	 *
+	 * En el orden en que se mandaron, cada una con la factura que la ampara.
+	 *
+	 * GET /v1/settlements/{id}/operations
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/list-settlement-operations
+	 */
+	operations(id: string, params?: ListSettlementOperationsParams, options?: RequestOptions): List<SettlementOperation> {
+		return this.#client.list({ path: `/v1/settlements/${encodeURIComponent(id)}/operations`, query: params }, options);
+	}
+
+	/**
+	 * Ligar el depósito del banco
+	 *
+	 * El depósito (btx_…) que esta liquidación explica: del mismo emisor, sin conciliar, en pesos y por el mismo importe. Queda classified como liquidacion. No registra nada.
+	 *
+	 * POST /v1/settlements/{id}/deposit
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/link-settlement-deposit
+	 */
+	linkDeposit(id: string, params: LinkSettlementDepositParams, options?: RequestOptions): Promise<Settlement> {
+		return this.#client.request({ method: "POST", path: `/v1/settlements/${encodeURIComponent(id)}/deposit`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Quitar el depósito
+	 *
+	 * El depósito vuelve a open. Con póliza contesta settlement_invalid: quítela antes.
+	 *
+	 * DELETE /v1/settlements/{id}/deposit
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/unlink-settlement-deposit
+	 */
+	unlinkDeposit(id: string, options?: RequestOptions): Promise<Settlement> {
+		return this.#client.request({ method: "DELETE", path: `/v1/settlements/${encodeURIComponent(id)}/deposit` }, options);
+	}
+
+	/**
+	 * Ligar una factura a la liquidación
+	 *
+	 * Con operation, la factura (o nota de crédito) que ampara esa venta o devolución; sin él, la factura que el origen le dio por su comisión. Una factura global ampara muchas ventas, y ninguna más de su total.
+	 *
+	 * POST /v1/settlements/{id}/invoices
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/link-settlement-invoice
+	 */
+	linkInvoice(id: string, params: LinkSettlementInvoiceParams, options?: RequestOptions): Promise<Settlement> {
+		return this.#client.request({ method: "POST", path: `/v1/settlements/${encodeURIComponent(id)}/invoices`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Quitar una factura de la liquidación
+	 *
+	 * Sin operation, quita la factura de la comisión; con él, la de esa venta o devolución. La factura no cambia.
+	 *
+	 * DELETE /v1/settlements/{id}/invoices/{uuid}
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/unlink-settlement-invoice
+	 */
+	unlinkInvoice(id: string, uuid: string, params?: UnlinkSettlementInvoiceParams, options?: RequestOptions): Promise<Settlement> {
+		return this.#client.request({ method: "DELETE", path: `/v1/settlements/${encodeURIComponent(id)}/invoices/${encodeURIComponent(uuid)}`, query: params }, options);
+	}
+
+	/**
+	 * Registrar la póliza de una liquidación
+	 *
+	 * Registra la póliza de proposed_entry con la fecha del depósito. Las ventas y la comisión ya están en la contabilidad por sus CFDI: la póliza pasa el neto a la cuenta de banco y los impuestos retenidos a su cuenta. Repetirla no crea otra. En un mes cerrado contesta period_closed.
+	 *
+	 * POST /v1/settlements/{id}/post
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/post-settlement
+	 */
+	post(id: string, params?: PostSettlementParams, options?: RequestOptions): Promise<Settlement> {
+		return this.#client.request({ method: "POST", path: `/v1/settlements/${encodeURIComponent(id)}/post`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Quitar la póliza de una liquidación
+	 *
+	 * La póliza sale de la contabilidad; el depósito y las facturas siguen ligados.
+	 *
+	 * DELETE /v1/settlements/{id}/post
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/unpost-settlement
+	 */
+	unpost(id: string, options?: RequestOptions): Promise<Settlement> {
+		return this.#client.request({ method: "DELETE", path: `/v1/settlements/${encodeURIComponent(id)}/post` }, options);
+	}
+
+	/**
+	 * Ver los impuestos retenidos por plataformas
+	 *
+	 * Mes por mes, el ISR y el IVA que dicen las liquidaciones contra las constancias de retenciones que recibió (clave 26). En la declaración se acredita lo que dice la constancia.
+	 *
+	 * GET /v1/settlement_withholdings
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/get-settlement-withholdings
+	 */
+	withholdings(params: GetSettlementWithholdingsParams, options?: RequestOptions): Promise<SettlementWithholdings> {
+		return this.#client.request({ method: "GET", path: "/v1/settlement_withholdings", query: params }, options);
+	}
+}
+
 /** Tickets de compra: fiscalisto.purchaseReceipts. */
 export class PurchaseReceiptsResource {
 	readonly #client: Client;
@@ -45506,6 +46051,7 @@ export class FiscalistoApi extends Core {
 	readonly onlinePaymentSettings = new OnlinePaymentSettingsResource(this);
 	readonly cashForecast = new CashForecastResource(this);
 	readonly bankTransactions = new BankTransactionsResource(this);
+	readonly settlements = new SettlementsResource(this);
 	readonly purchaseReceipts = new PurchaseReceiptsResource(this);
 	readonly payments = new PaymentsResource(this);
 	readonly creditNotes = new CreditNotesResource(this);
