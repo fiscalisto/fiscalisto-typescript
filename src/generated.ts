@@ -2792,6 +2792,10 @@ export interface Employee {
 	savings_fund_rate: number;
 	/** Tipo de contrato (TipoContrato), c_TipoContrato. Por omisión 01, por tiempo indeterminado. */
 	contract_type: string;
+	/** Día en que termina un contrato con fin (contract_type 02 a 06), en formato AAAA-MM-DD; null si no tiene. */
+	contract_end_date: string | null;
+	/** Si desempeña un trabajo material: su salario se paga al menos cada semana (LFT art. 88). */
+	manual_work: boolean;
 	/** Tipo de jornada (TipoJornada), c_TipoJornada. Por omisión 01, diurna. */
 	workday_type: string;
 	/** Tipo de régimen (TipoRegimen): 02 sueldos y salarios. */
@@ -15340,7 +15344,7 @@ export interface TaxDeadlines {
 	today: string;
 	/** Las obligaciones de hace 60 días a 120 días adelante. */
 	deadlines: {
-		/** mensual, diot, balanza, anual, informativa, partes_relacionadas, constancias_retenciones… */
+		/** mensual, diot, balanza, cobros_efectivo, anual, informativa, partes_relacionadas, constancias_retenciones… */
 		obligation: string;
 		/** El paso que la marca en POST /v1/accounting/close_steps. */
 		step: string;
@@ -15356,6 +15360,8 @@ export interface TaxDeadlines {
 		business_days_left: number;
 		/** Su fundamento. */
 		basis: string;
+		/** Por qué se debe esta vez, cuando no es de todos los meses: en cobros_efectivo, las facturas cobradas en efectivo por más de $100,000; o null. */
+		detail: string | null;
 		/** Lo que falta saber para decir si se debe, o null. */
 		to_confirm: string | null;
 		/** Persona física: el año cuyos ingresos deciden si se presenta (regla 2.8.1.17), o null. */
@@ -23427,6 +23433,10 @@ export interface CreateEmployeeParams {
 	savings_fund_rate?: number;
 	/** Tipo de contrato (TipoContrato), c_TipoContrato. Por omisión 01, por tiempo indeterminado. */
 	contract_type?: "01" | "02" | "03" | "04" | "05" | "06" | "07" | "08";
+	/** Día en que termina un contrato con fin (contract_type 02 a 06), en formato AAAA-MM-DD. Sirve para avisar antes de que venza. Con otro tipo de contrato se guarda null. */
+	contract_end_date?: string | null;
+	/** true si desempeña un trabajo material: su salario se paga al menos cada semana (LFT art. 88). false por omisión. */
+	manual_work?: boolean;
 	/** Tipo de jornada (TipoJornada), c_TipoJornada. Por omisión 01, diurna. */
 	workday_type?: string;
 	/** Periodicidad del pago (PeriodicidadPago): 02 semanal, 03 catorcenal, 04 quincenal (por omisión), 05 mensual. */
@@ -23528,6 +23538,10 @@ export interface CreateEmployeeImportParams {
 		savings_fund_rate?: number;
 		/** Tipo de contrato (TipoContrato), c_TipoContrato. Por omisión 01, por tiempo indeterminado. */
 		contract_type?: "01" | "02" | "03" | "04" | "05" | "06" | "07" | "08";
+		/** Día en que termina un contrato con fin (contract_type 02 a 06), en formato AAAA-MM-DD. Sirve para avisar antes de que venza. Con otro tipo de contrato se guarda null. */
+		contract_end_date?: string | null;
+		/** true si desempeña un trabajo material: su salario se paga al menos cada semana (LFT art. 88). false por omisión. */
+		manual_work?: boolean;
 		/** Tipo de jornada (TipoJornada), c_TipoJornada. Por omisión 01, diurna. */
 		workday_type?: string;
 		/** Periodicidad del pago (PeriodicidadPago): 02 semanal, 03 catorcenal, 04 quincenal (por omisión), 05 mensual. */
@@ -23629,6 +23643,10 @@ export interface UpdateEmployeeParams {
 	savings_fund_rate?: number;
 	/** Tipo de contrato (TipoContrato), c_TipoContrato. Por omisión 01, por tiempo indeterminado. */
 	contract_type?: "01" | "02" | "03" | "04" | "05" | "06" | "07" | "08";
+	/** Día en que termina un contrato con fin (contract_type 02 a 06), en formato AAAA-MM-DD. Sirve para avisar antes de que venza. Con otro tipo de contrato se guarda null. */
+	contract_end_date?: string | null;
+	/** true si desempeña un trabajo material: su salario se paga al menos cada semana (LFT art. 88). false por omisión. */
+	manual_work?: boolean;
 	/** Tipo de jornada (TipoJornada), c_TipoJornada. Por omisión 01, diurna. */
 	workday_type?: string;
 	/** Periodicidad del pago (PeriodicidadPago): 02 semanal, 03 catorcenal, 04 quincenal (por omisión), 05 mensual. */
