@@ -3151,6 +3151,32 @@ export interface ExtraordinaryPayrollReceiptPreview {
 		/** Ingreso no acumulable (IngresoNoAcumulable). */
 		non_accumulable_income: number;
 	} | null;
+	/** finiquito: los préstamos y anticipos que debe el empleado; null si no debe ninguno. */
+	loans: {
+		/** Un mes de su salario: lo más que se le puede descontar entre todos (LFT art. 110 fr. I). */
+		month_of_salary: number;
+		/** Lo más que este finiquito puede descontar: lo que debe, el mes de salario o el neto después de ISR y pensión alimenticia, lo que sea menor. */
+		available: number;
+		/** Por qué no se le puede descontar nada (salario mínimo o fallecimiento). */
+		refused_reason: string | null;
+		/** Aviso si el descuento pasa del 30% de lo que un mes de su salario excede del mínimo; no impide timbrar. */
+		notice: string | null;
+		/** Los objetos de esta página. */
+		data: {
+			/** El préstamo o anticipo (edd_…). */
+			deduction: string;
+			/** prestamo (deducción 004) o anticipo (012). */
+			kind: "prestamo" | "anticipo";
+			/** Su identificador de esta factura (su número de pedido), hasta 100 caracteres. */
+			reference: string | null;
+			/** Lo que debe antes de este finiquito; null si el préstamo no tiene total. */
+			balance: number | null;
+			/** Lo que este finiquito le descuenta (de loans). */
+			taken: number;
+			/** Lo que queda debiendo: sigue como saldo del descuento; no se perdona ni se cobra. */
+			remaining: number | null;
+		}[];
+	} | null;
 	/** El cálculo del ISR del periodo: base, tarifa, subsidio y resultado. */
 	isr: {
 		/** ISR retenido. */
@@ -4274,8 +4300,8 @@ export interface EmployeePortal {
 	push_phones: number;
 	/** Sus últimos 10 avisos, los más recientes primero. */
 	notices: {
-		/** receipt: recibo nuevo; receipt_canceled: se canceló uno; vacation_approved / vacation_rejected: la respuesta a sus vacaciones; sign_reminder: tiene un recibo por firmar; survey: tiene una encuesta de clima laboral por contestar; review: tiene evaluaciones de desempeño por hacer. */
-		kind: "receipt" | "receipt_canceled" | "vacation_approved" | "vacation_rejected" | "sign_reminder" | "survey" | "review";
+		/** receipt: recibo nuevo; receipt_canceled: se canceló uno; vacation_approved / vacation_rejected: la respuesta a sus vacaciones; sign_reminder: tiene un recibo por firmar; survey: tiene una encuesta de clima laboral por contestar; review: tiene evaluaciones de desempeño por hacer; document: tiene un documento por firmar. */
+		kind: "receipt" | "receipt_canceled" | "vacation_approved" | "vacation_rejected" | "sign_reminder" | "survey" | "review" | "document";
 		/** Cómo le llegó: push (a su celular), email (a su correo), off (usted o el empleado apagó ese aviso), none (no tiene avisos ni correo), skipped (ya no aplicaba: lo firmó, se canceló o se lo mandamos con el recibo), stale (no salió en 7 días); null mientras está por salir (por ejemplo, de noche). */
 		channel: "push" | "email" | "off" | "none" | "skipped" | "stale" | null;
 		/** Cuándo se generó. */
@@ -4310,6 +4336,8 @@ export interface EmployeeNoticeSettings {
 	survey: boolean;
 	/** Avisar cuando se abre un ciclo de Desempeño con evaluaciones que le toca hacer. */
 	review: boolean;
+	/** Avisar cuando se le envía un documento para firmar. */
+	document: boolean;
 	/** Los días después de timbrarse en que se le recuerda, una vez, firmar un recibo sin firmar; 0: nunca. */
 	sign_reminder_days: number;
 	/** A quien no activó los avisos en su celular le llega el mismo aviso a su correo. */
@@ -11869,6 +11897,558 @@ export interface RepseReturn {
 	}[];
 }
 
+/** Un riesgo de trabajo del registro que lleva el patrón (RACERF art. 34): un accidente o una enfermedad de trabajo, su recaída o su revisión. Como Nómina › Prima de riesgo › Casos en la app. */
+export interface RiskCase {
+	/** El riesgo de trabajo (rsk_…). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "risk_case";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El registro patronal donde ocurrió. */
+	employer_registration: string;
+	/** El empleado (emp_…), o null si no es uno de Nómina. */
+	employee: string | null;
+	/** El nombre de quien lo tuvo. */
+	worker_name: string;
+	/** Su NSS. */
+	social_security_number: string | null;
+	/** Su CURP. */
+	curp: string | null;
+	/** accidente (de trabajo), enfermedad (de trabajo) o trayecto, que no cuenta para la prima (LSS art. 72). */
+	kind: "accidente" | "enfermedad" | "trayecto";
+	/** caso (uno nuevo), recaida o revision de la incapacidad permanente; las dos últimas suman sus días o su aumento, pero no son otro caso (RACERF art. 37). */
+	stage: "caso" | "recaida" | "revision";
+	/** Cuándo ocurrió (AAAA-MM-DD). */
+	occurred_on: string;
+	/** Cuándo terminó, o null mientras siga abierto. Cuenta en el año en que termina. */
+	ended_on: string | null;
+	/** Días subsidiados por incapacidad temporal. */
+	subsidized_days: number;
+	/** Incapacidad permanente en por ciento, de 0 a 100: 15 es 15%. */
+	permanent_disability_percent: number;
+	/** true si la persona falleció por este riesgo. */
+	death: boolean;
+	/** El folio del IMSS. */
+	folio: string | null;
+	/** Una nota. */
+	note: string | null;
+	/** Cuándo se creó, ISO 8601 con la hora de la Ciudad de México (-06:00). */
+	created_at: string | null;
+	/** Cuándo cambió por última vez, ISO 8601 (-06:00). */
+	updated_at: string | null;
+}
+
+/** La determinación anual de la prima de riesgo de trabajo de uno o varios registros patronales (LSS arts. 72 a 74). Fiscalisto da las cifras; usted la presenta en IDSE o SUA. */
+export interface RiskPremium {
+	/** La determinación (rpm_…). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "risk_premium";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El año que se revisa. */
+	year: number;
+	/** Los registros patronales que se determinan juntos. */
+	employer_registrations: string[];
+	/** siniestralidad (la fórmula del art. 72 de la LSS) o media (la prima media de su clase). */
+	method: "siniestralidad" | "media";
+	/** Con media, la clase de riesgo, de 1 a 5; si no, null. */
+	risk_class: number | null;
+	/** true si se calculó con el factor 2.2, por tener acreditado su sistema de seguridad en el trabajo. */
+	accredited_safety_system: boolean;
+	/** Cuántos casos nuevos del registro terminaron en el año, sin los de trayecto. */
+	cases: number;
+	/** Los días subsidiados con que se calcula. */
+	subsidized_days: number;
+	/** La suma de las incapacidades permanentes con que se calcula, en por ciento: 15 es 15%. */
+	permanent_disability_percent: number;
+	/** Las defunciones con que se calcula. */
+	deaths: number;
+	/** Los días cotizados en el año por todos los trabajadores; null con la prima media. */
+	insured_days: number | null;
+	/** La prima que paga hasta febrero, como fracción: 0.0054355 es 0.54355%. */
+	previous_premium: number;
+	/** La que da la fórmula antes de los límites del art. 74 de la LSS, como fracción. */
+	calculated_premium: number;
+	/** La prima nueva, como fracción: 0.0092009 es 0.92009%. Va de 0.005 a 0.15 y cambia a lo más 0.01 por año (LSS art. 74); la prima media no lleva ese límite. */
+	premium: number;
+	/** Desde cuándo rige: el 1 de marzo del año siguiente (RACERF art. 32 fr. III). */
+	effective_from: string;
+	/** true si hay que presentarla al IMSS en febrero. No se presenta si quedó igual o eligió la prima media (RACERF art. 32 fr. V y LSS art. 72). */
+	filing_required: boolean;
+	/** El día en que se presentó al IMSS (AAAA-MM-DD), o null. */
+	filed_on: string | null;
+	/** El folio del acuse del IMSS. */
+	folio: string | null;
+	/** Cuándo se creó, ISO 8601 con la hora de la Ciudad de México (-06:00). */
+	created_at: string | null;
+	/** Cuándo cambió por última vez, ISO 8601 (-06:00). */
+	updated_at: string | null;
+}
+
+/** La prima de riesgo de trabajo calculada, sin guardarla. */
+export interface RiskPremiumPreview {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "risk_premium_preview";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El año que se revisa. */
+	year: number;
+	/** Los registros patronales que se determinan juntos. */
+	employer_registrations: string[];
+	/** siniestralidad (la fórmula del art. 72 de la LSS) o media (la prima media de su clase). */
+	method: "siniestralidad" | "media";
+	/** Con media, la clase de riesgo, de 1 a 5; si no, null. */
+	risk_class: number | null;
+	/** true si se calculó con el factor 2.2, por tener acreditado su sistema de seguridad en el trabajo. */
+	accredited_safety_system: boolean;
+	/** Cuántos casos nuevos del registro terminaron en el año, sin los de trayecto. */
+	cases: number;
+	/** Los días subsidiados con que se calcula. */
+	subsidized_days: number;
+	/** La suma de las incapacidades permanentes con que se calcula, en por ciento: 15 es 15%. */
+	permanent_disability_percent: number;
+	/** Las defunciones con que se calcula. */
+	deaths: number;
+	/** Los días cotizados en el año por todos los trabajadores; null con la prima media. */
+	insured_days: number | null;
+	/** La prima que paga hasta febrero, como fracción: 0.0054355 es 0.54355%. */
+	previous_premium: number;
+	/** La que da la fórmula antes de los límites del art. 74 de la LSS, como fracción. */
+	calculated_premium: number;
+	/** La prima nueva, como fracción: 0.0092009 es 0.92009%. Va de 0.005 a 0.15 y cambia a lo más 0.01 por año (LSS art. 74); la prima media no lleva ese límite. */
+	premium: number;
+	/** Desde cuándo rige: el 1 de marzo del año siguiente (RACERF art. 32 fr. III). */
+	effective_from: string;
+	/** true si hay que presentarla al IMSS en febrero. No se presenta si quedó igual o eligió la prima media (RACERF art. 32 fr. V y LSS art. 72). */
+	filing_required: boolean;
+	/** Promedio de trabajadores expuestos, insured_days entre 365 a un decimal (CLEM-22). Con la prima media es null. */
+	average_workers: number | null;
+	/** Qué límite del art. 74 de la LSS fijó la prima: sube o baja (un punto, lo más por año), minima (0.5%) o maxima (15%). null si es la de la fórmula. */
+	limit: "sube" | "baja" | "minima" | "maxima" | null;
+}
+
+/** Lo que hace falta para determinar la prima de riesgo de un año: los casos que terminaron en él y los días cotizados, por registro patronal. */
+export interface RiskPremiumFigures {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "risk_premium_figures";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El año que se revisa. */
+	year: number;
+	/** Desde cuándo rige la prima de ese año: el 1 de marzo del siguiente. */
+	effective_from: string;
+	/** Las cifras del año de cada registro patronal del emisor. */
+	employer_registrations: {
+		/** El registro patronal. */
+		employer_registration: string;
+		/** Su etiqueta. */
+		label: string | null;
+		/** Casos nuevos que terminaron en el año, sin los de trayecto. */
+		cases: number;
+		/** Días subsidiados de los casos que terminaron en el año. */
+		subsidized_days: number;
+		/** Suma de sus incapacidades permanentes, en por ciento: 15 es 15%. */
+		permanent_disability_percent: number;
+		/** Defunciones. */
+		deaths: number;
+		/** Días cotizados que suman los recibos de nómina timbrados del año (RACERF art. 36). Si el SUA da otra cifra, use la del SUA. */
+		insured_days: number;
+		/** Meses (AAAA-MM) en que alguien trabajó y no hay recibos timbrados: sus días faltan en insured_days. */
+		months_without_receipts: string[];
+		/** La prima que paga hasta febrero, como fracción (0.0054355 es 0.54355%), o null si no la ha registrado. */
+		previous_premium: number | null;
+		/** true si todos sus empleados entraron ese año: la primera revisión pide un año completo, de enero a diciembre (RACERF art. 32 fr. IV). */
+		started_in_year: boolean;
+		/** La determinación ya guardada de ese año (rpm_…), o null. */
+		risk_premium: string | null;
+	}[];
+	/** Incapacidades por riesgo de trabajo de Asistencia que ningún caso cubre: probablemente falta registrarlo. */
+	leave_without_case: {
+		/** El empleado (emp_…). */
+		employee: string;
+		/** Su nombre. */
+		name: string;
+		/** Su registro patronal. */
+		employer_registration: string | null;
+		/** Primer día. */
+		start_date: string;
+		/** Último día. */
+		end_date: string;
+		/** Cuántos días seguidos. */
+		days: number;
+		/** El folio del certificado de incapacidad. */
+		folio: string | null;
+	}[];
+}
+
+/** Un puesto revisado con las disposiciones de la STPS sobre el trabajo de pie, la Ley Silla (DOF 3 de diciembre de 2026). Como Nómina › Ley Silla en la app. */
+export interface StandingJob {
+	/** El puesto revisado (stj_…). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "standing_job";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El puesto. */
+	position: string;
+	/** La sucursal (brn_…) donde se revisa aparte, o null si es para todas. */
+	branch: string | null;
+	/** Cuántos empleados activos lo tienen. En la revisión de todas las sucursales, sin los de una con su propia revisión. */
+	employees: number;
+	/** Si quienes tienen el puesto trabajan de pie; null si falta contestar. */
+	works_standing: boolean | null;
+	/** Si pueden hacer sus actividades sentados; null si falta contestar o no se pregunta. */
+	can_sit: boolean | null;
+	/** Si hay espacio en su puesto para un asiento con respaldo; null si falta contestar o no se pregunta. */
+	seat_at_post: boolean | null;
+	/** Si hay espacio cerca del puesto; null si falta contestar o no se pregunta. */
+	seat_nearby: boolean | null;
+	/** true si es un grupo que trabaja de pie permanentemente en un área común y descansa por turnos (quinta, fr. II b)). */
+	group: boolean;
+	/** El resultado del anexo único: no_aplica (no trabajan de pie), asiento_en_puesto (sin descansos periódicos: quinta, fr. VII b)), asiento_cerca o asiento_alejado (con descansos periódicos). null si faltan respuestas. */
+	outcome: "no_aplica" | "asiento_en_puesto" | "asiento_cerca" | "asiento_alejado" | null;
+	/** La jornada con que se revisan los descansos, o null. */
+	workday: {
+		/** La entrada (HH:MM). */
+		start: string;
+		/** La salida (HH:MM). */
+		end: string;
+		/** Cuándo empieza la comida (HH:MM), o null. */
+		meal_start: string | null;
+		/** Cuándo termina la comida (HH:MM), o null. */
+		meal_end: string | null;
+	} | null;
+	/** Los descansos, en el orden de la jornada. */
+	breaks: {
+		/** La hora en que se sientan (HH:MM). */
+		start: string;
+		/** Cuántos minutos, sin el traslado. */
+		minutes: number;
+	}[];
+	/** Lo más que pasan de pie sin un descanso, en minutos. El máximo es 150 (quinta, fr. III). null si no lleva descansos o falta la jornada. */
+	longest_standing_minutes: number | null;
+	/** Lo que no cumple de los descansos; vacío si cumplen. */
+	break_problems: {
+		/** tramo_largo (más de 150 minutos de pie), descanso_corto (menos de 10 minutos: no cuenta), fuera_de_jornada, comida_corta (menos de media hora) o sin_comida (LFT art. 63). */
+		kind: "tramo_largo" | "descanso_corto" | "fuera_de_jornada" | "comida_corta" | "sin_comida";
+		/** Dónde empieza (HH:MM). */
+		from: string;
+		/** Dónde termina (HH:MM). */
+		to: string;
+		/** Cuántos minutos dura. */
+		minutes: number;
+		/** El aviso en palabras, con su numeral. */
+		message: string;
+	}[];
+	/** Dónde está el asiento. */
+	seat_place: string | null;
+	/** Cuándo se acordó con las personas trabajadoras (AAAA-MM-DD), o null. */
+	agreed_on: string | null;
+	/** Cuándo se les informaron los riesgos (AAAA-MM-DD), o null. */
+	informed_on: string | null;
+	/** true si el área de los asientos está señalizada (quinta, fr. X). */
+	signaled: boolean;
+	/** true si ya está en el Reglamento Interior de Trabajo (quinta, fr. IV). */
+	in_work_rules: boolean;
+	/** true si ya está en el diagnóstico de la NOM-030-STPS-2009 (quinta, fr. IV). */
+	in_safety_diagnosis: boolean;
+	/** Lo que falta para cumplir, por el campo donde se anota; answers son las preguntas del anexo único. Vacío si no falta nada. */
+	missing: ("answers" | "breaks" | "agreed_on" | "signaled" | "informed_on" | "in_work_rules" | "in_safety_diagnosis")[];
+	/** Las características del puesto. */
+	note: string | null;
+	/** Cuándo se creó, ISO 8601 con la hora de la Ciudad de México (-06:00). */
+	created_at: string | null;
+	/** Cuándo cambió por última vez, ISO 8601 (-06:00). */
+	updated_at: string | null;
+}
+
+/** El resultado del anexo único de la Ley Silla y los descansos de una jornada, sin guardarlos. */
+export interface StandingJobPreview {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "standing_job_preview";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Si quienes tienen el puesto trabajan de pie; null si falta contestar. */
+	works_standing: boolean | null;
+	/** Si pueden hacer sus actividades sentados; null si falta contestar o no se pregunta. */
+	can_sit: boolean | null;
+	/** Si hay espacio en su puesto para un asiento con respaldo; null si falta contestar o no se pregunta. */
+	seat_at_post: boolean | null;
+	/** Si hay espacio cerca del puesto; null si falta contestar o no se pregunta. */
+	seat_nearby: boolean | null;
+	/** true si es un grupo que trabaja de pie permanentemente en un área común y descansa por turnos (quinta, fr. II b)). */
+	group: boolean;
+	/** El resultado del anexo único: no_aplica (no trabajan de pie), asiento_en_puesto (sin descansos periódicos: quinta, fr. VII b)), asiento_cerca o asiento_alejado (con descansos periódicos). null si faltan respuestas. */
+	outcome: "no_aplica" | "asiento_en_puesto" | "asiento_cerca" | "asiento_alejado" | null;
+	/** La jornada con que se revisan los descansos, o null. */
+	workday: {
+		/** La entrada (HH:MM). */
+		start: string;
+		/** La salida (HH:MM). */
+		end: string;
+		/** Cuándo empieza la comida (HH:MM), o null. */
+		meal_start: string | null;
+		/** Cuándo termina la comida (HH:MM), o null. */
+		meal_end: string | null;
+	} | null;
+	/** Los descansos, en el orden de la jornada. */
+	breaks: {
+		/** La hora en que se sientan (HH:MM). */
+		start: string;
+		/** Cuántos minutos, sin el traslado. */
+		minutes: number;
+	}[];
+	/** Lo más que pasan de pie sin un descanso, en minutos. El máximo es 150 (quinta, fr. III). null si no lleva descansos o falta la jornada. */
+	longest_standing_minutes: number | null;
+	/** Lo que no cumple de los descansos; vacío si cumplen. */
+	break_problems: {
+		/** tramo_largo (más de 150 minutos de pie), descanso_corto (menos de 10 minutos: no cuenta), fuera_de_jornada, comida_corta (menos de media hora) o sin_comida (LFT art. 63). */
+		kind: "tramo_largo" | "descanso_corto" | "fuera_de_jornada" | "comida_corta" | "sin_comida";
+		/** Dónde empieza (HH:MM). */
+		from: string;
+		/** Dónde termina (HH:MM). */
+		to: string;
+		/** Cuántos minutos dura. */
+		minutes: number;
+		/** El aviso en palabras, con su numeral. */
+		message: string;
+	}[];
+	/** El campo de la pregunta que sigue, o null si ya hay resultado. */
+	next_question: "works_standing" | "can_sit" | "seat_at_post" | "seat_nearby" | null;
+	/** Lo que toca hacer con ese resultado. */
+	obligations: {
+		/** Cuál es. */
+		kind: "asiento" | "sin_descansos" | "descansos" | "rotacion" | "acordar" | "reglamento" | "diagnostico" | "senalizar" | "riesgos" | "informar" | "atencion_medica";
+		/** Qué hay que hacer. */
+		text: string;
+		/** Su fundamento: el numeral de las disposiciones o de la LFT. */
+		basis: string;
+	}[];
+}
+
+/** Los puestos de los empleados que faltan de revisar con la Ley Silla. */
+export interface StandingJobPositions {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "standing_job_positions";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Desde cuándo rigen las disposiciones: 90 días después de su publicación en el DOF. */
+	in_force_from: string;
+	/** Cuántas revisiones hay. */
+	reviewed: number;
+	/** Los puestos que faltan de revisar, el de más personas primero. */
+	unreviewed: {
+		/** El puesto. */
+		position: string;
+		/** Cuántos empleados activos lo tienen sin revisión. */
+		employees: number;
+	}[];
+	/** Empleados activos sin puesto en su expediente. */
+	employees_without_position: number;
+}
+
+/** Un documento o archivo del expediente de un empleado. Como Nómina › Documentos en la app. */
+export interface EmployeeDocument {
+	/** El documento (edo_…). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "employee_document";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** El empleado (emp_…). */
+	employee: string;
+	/** El nombre del empleado. */
+	employee_name: string;
+	/** Qué es: un documento que se firma (contrato, anexo, teletrabajo, aviso, convenio, rescision, constancia, otro, renuncia) o un archivo del expediente (identificacion, curp, domicilio…). */
+	kind: "contrato" | "anexo" | "teletrabajo" | "aviso" | "convenio" | "rescision" | "constancia" | "otro" | "renuncia" | "identificacion" | "curp" | "constancia_fiscal" | "nss" | "domicilio" | "acta" | "cuenta" | "infonavit" | "estudios" | "licencia" | "medico" | "alta_imss" | "acuse_rescision" | "convenio_ratificado" | "aviso_pension" | "otro_archivo";
+	/** El título. */
+	title: string;
+	/** draft: borrador. sent: enviado, falta una firma. signed: firmado por todos. paper: firmado en papel. file: archivo del expediente. void: retirado. */
+	status: "draft" | "sent" | "signed" | "paper" | "file" | "void";
+	/** Lo que dice, con los datos ya puestos. null en las listas y en los archivos subidos. */
+	text: string | null;
+	/** En un borrador, el texto con sus campos entre llaves; si no, null. */
+	template_text: string | null;
+	/** Los campos del borrador que no tienen dato. Con alguno no se envía. */
+	missing_fields: string[];
+	/** La huella SHA-256 de lo que dice. La que se manda para enviarlo, y la que lleva cada firma y el PDF. */
+	content_hash: string | null;
+	/** Quién lo firma. Vacío en los archivos. */
+	signers: {
+		/** employee: el empleado. employer: la empresa. */
+		party: "employee" | "employer";
+		/** El nombre impreso bajo su línea, o null si falta. */
+		name: string | null;
+		/** El nombre que escribió al firmar, o null si no ha firmado. */
+		signed_name: string | null;
+		/** Cuándo firmó, o null si no ha firmado. */
+		signed_at: string | null;
+	}[];
+	/** true si es un archivo subido. */
+	has_file: boolean;
+	/** Su fecha (AAAA-MM-DD). En una renuncia, el último día de trabajo. */
+	dated_on: string | null;
+	/** Hasta cuándo vale, o null. */
+	expires_on: string | null;
+	/** La nota para su equipo. */
+	note: string | null;
+	/** El documento (edo_…) que reemplaza, o null. */
+	replaces: string | null;
+	/** Cuándo se envió, o null. */
+	sent_at: string | null;
+	/** Cuándo quedó firmado por todos o se subió el de papel, o null. */
+	completed_at: string | null;
+	/** Cuándo se retiró, o null. */
+	withdrawn_at: string | null;
+	/** Por qué se retiró, o null. */
+	withdrawn_reason: string | null;
+	/** Cuándo se creó, ISO 8601 con la hora de la Ciudad de México (-06:00). */
+	created_at: string | null;
+	/** Cuándo cambió por última vez, ISO 8601 (-06:00). */
+	updated_at: string | null;
+}
+
+/** Un texto de la empresa para hacer documentos de sus empleados. */
+export interface EmployeeDocumentTemplate {
+	/** El texto (edt_…). */
+	id: string;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "employee_document_template";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Para qué documento es. */
+	kind: "contrato" | "anexo" | "teletrabajo" | "aviso" | "convenio" | "rescision" | "constancia" | "otro";
+	/** Cómo se llama. */
+	name: string;
+	/** El texto con sus campos entre llaves. */
+	text: string;
+	/** Cuándo cambió por última vez, ISO 8601 (-06:00). */
+	updated_at: string | null;
+}
+
+/** Los archivos que la empresa pide y lo que falta de cada empleado. */
+export interface EmployeeRequiredFiles {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "employee_required_files";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Los archivos que se piden a cada empleado. */
+	kinds: ("identificacion" | "curp" | "constancia_fiscal" | "nss" | "domicilio" | "acta" | "cuenta" | "infonavit" | "estudios" | "licencia" | "medico" | "alta_imss" | "acuse_rescision" | "convenio_ratificado" | "aviso_pension" | "otro_archivo")[];
+	/** Los empleados del emisor, también los que ya salieron. */
+	employees: {
+		/** El empleado (emp_…). */
+		employee: string;
+		/** Su nombre. */
+		name: string;
+		/** El estado de su contrato, o null si no tiene ninguno en Fiscalisto. */
+		contract: "draft" | "sent" | "signed" | "paper" | null;
+		/** Cuántos documentos suyos esperan una firma. */
+		waiting_signature: number;
+		/** Los archivos que faltan de los que se piden. */
+		missing: ("identificacion" | "curp" | "constancia_fiscal" | "nss" | "domicilio" | "acta" | "cuenta" | "infonavit" | "estudios" | "licencia" | "medico" | "alta_imss" | "acuse_rescision" | "convenio_ratificado" | "aviso_pension" | "otro_archivo")[];
+	}[];
+}
+
+/** Lo que el contrato debe decir (LFT art. 25) y la nómina no guarda, de un empleado. */
+export interface EmployeeContractData {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "employee_contract_data";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El empleado (emp_…). */
+	employee: string;
+	/** Su nacionalidad. */
+	nationality: string | null;
+	/** Su estado civil. */
+	marital_status: string | null;
+	/** Su domicilio. */
+	address: string | null;
+	/** Su número de teléfono. */
+	phone: string | null;
+	/** Los servicios que presta. */
+	duties: string | null;
+	/** Dónde trabaja. */
+	work_place: string | null;
+	/** Su horario, en palabras. */
+	schedule: string | null;
+	/** Sus horas a la semana. */
+	weekly_hours: number | null;
+	/** Sus días de descanso. */
+	rest_days: string | null;
+	/** Dónde se le paga. */
+	pay_place: string | null;
+	/** Qué día se le paga. */
+	pay_day: string | null;
+	/** Sus beneficiarios (arts. 25, fr. X, y 501). */
+	beneficiaries: {
+		/** El nombre del beneficiario. */
+		name: string;
+		/** El parentesco, o null. */
+		relation: string | null;
+		/** Su porcentaje, de 0 a 100. */
+		share_percent: number;
+	}[];
+	/** A quién llamar en una emergencia, o null. */
+	emergency_name: string | null;
+	/** El teléfono de esa persona, o null. */
+	emergency_phone: string | null;
+	/** Un aviso si los porcentajes de los beneficiarios no suman 100, o null. Se guardan como los mande. */
+	warning: string | null;
+}
+
+/** Lo que falta de la salida de un empleado, con el plazo de cada paso. */
+export interface EmployeeExitSteps {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "employee_exit_steps";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El empleado (emp_…). */
+	employee: string;
+	/** Su último día trabajado, o null si sigue activo. */
+	end_date: string | null;
+	/** El plazo más próximo de lo que falta (AAAA-MM-DD), o null. */
+	next_due_date: string | null;
+	/** Los pasos de su salida, primero los que tienen plazo. */
+	steps: {
+		/** rescision: entregar el aviso (LFT art. 47). constancia: darle su constancia de servicios (art. 132, fr. VIII). pension: avisar al juzgado de la pensión alimenticia (art. 110, fr. V). baja_imss: presentar la baja (LSS art. 15, fr. I). finiquito: timbrarlo. renuncia: guardarla. convenio: ratificarlo (LFT art. 33). */
+		type: "rescision" | "constancia" | "pension" | "baja_imss" | "finiquito" | "renuncia" | "convenio";
+		/** done: existe su prueba. pending: falta. late: falta y pasó su último día. */
+		status: "done" | "pending" | "late";
+		/** Qué hay que hacer. */
+		title: string;
+		/** Cómo se cumple, en una explicación. */
+		detail: string;
+		/** El artículo que lo pide, o null si ninguno lo pide. */
+		law: string | null;
+		/** Su último día (AAAA-MM-DD), o null si la ley no pone plazo. */
+		due_date: string | null;
+		/** El documento (edo_…) que lo prueba o el que falta terminar. */
+		document: string | null;
+	}[];
+}
+
 /** El presupuesto de un año (de toda la empresa o de un centro de costo) por cuenta de resultados y mes, y cómo va lo real contra él: el mes y de enero a ese mes. */
 export interface Budget {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
@@ -17582,8 +18162,8 @@ export interface Settlement {
 	};
 	/** opening_balance más totals, menos payout y closing_balance. Debe ser 0: si no, falta explicar algo. */
 	difference: number;
-	/** unbalanced (no cuadra), awaiting_deposit (falta su depósito), ready_to_post (lista para registrar), outdated (su póliza ya no coincide), posted (registrada) o reconciled (con su depósito y sin nada que registrar). */
-	status: "unbalanced" | "awaiting_deposit" | "ready_to_post" | "outdated" | "posted" | "reconciled";
+	/** unbalanced (no cuadra), awaiting_deposit (falta su depósito), returned (el banco devolvió el depósito al origen: no hay nada que ligar), ready_to_post (lista para registrar), outdated (su póliza ya no coincide), posted (registrada) o reconciled (con su depósito y sin nada que registrar). */
+	status: "unbalanced" | "awaiting_deposit" | "returned" | "ready_to_post" | "outdated" | "posted" | "reconciled";
 	/** El depósito del banco que explica, o null. */
 	deposit: {
 		/** El depósito (btx_…). */
@@ -17752,6 +18332,50 @@ export interface SettlementOperation {
 	order_id: string | null;
 	/** El UUID de la factura que la ampara, o null. */
 	invoice: string | null;
+}
+
+/** Una cuenta de Stripe o Mercado Pago cuyos depósitos pueden llegar solos como liquidaciones. */
+export interface SettlementConnection {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "settlement_connection";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor. */
+	issuer: string;
+	/** De quién es la cuenta. */
+	origin: "stripe" | "mercado_pago";
+	/** Si el emisor tiene conectada una cuenta (se conecta en la app, en Cobros en línea). */
+	connected: boolean;
+	/** El nombre de la cuenta, si el origen lo da. */
+	account: string | null;
+	/** Si sus depósitos llegan solos. */
+	enabled: boolean;
+	/** Desde qué día se traen (AAAA-MM-DD). */
+	since: string | null;
+	/** Cuándo se leyó completa por última vez. */
+	last_read_at: string | null;
+	/** Mercado Pago está preparando el reporte. */
+	preparing: boolean;
+	/** Por qué no se está leyendo, o null. */
+	problem: {
+		/** reconnect (hay que conectar la cuenta de nuevo), account_changed (el RFC conectó otra cuenta: enciéndala otra vez), report_columns (a su reporte de Mercado Pago le faltan columnas) u origin_unavailable (el origen no respondió; se reintenta solo). */
+		code: "reconnect" | "account_changed" | "report_columns" | "origin_unavailable";
+		/** Qué pasó y cómo resolverlo. */
+		message: string;
+	} | null;
+	/** Los depósitos que no se trajeron, y por qué. */
+	skipped_deposits: {
+		/** El identificador del depósito en el origen. */
+		reference: string;
+		/** El día del depósito (AAAA-MM-DD). */
+		date: string;
+		/** Lo depositado. */
+		amount: number;
+		/** La moneda. */
+		currency: string;
+		/** manual_payout (un retiro a mano no dice qué ventas trae), unbalanced (sus operaciones no suman lo depositado), currency (una moneda que no se lee) o too_large (demasiadas operaciones: mándelas con POST /v1/settlements). */
+		reason: "manual_payout" | "unbalanced" | "currency" | "too_large";
+	}[];
 }
 
 /** Los impuestos que retuvieron las plataformas en el año, contra sus constancias. */
@@ -18886,6 +19510,17 @@ export interface SettlementOperationList {
 	url: string;
 }
 
+export interface SettlementConnectionList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: SettlementConnection[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
 export interface PurchaseReceiptList {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "list";
@@ -19034,6 +19669,61 @@ export interface RepseContractList {
 	object: "list";
 	/** Los objetos de esta página. */
 	data: RepseContract[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface RiskCaseList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: RiskCase[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface RiskPremiumList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: RiskPremium[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface StandingJobList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: StandingJob[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface EmployeeDocumentList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: EmployeeDocument[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface EmployeeDocumentTemplateList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: EmployeeDocumentTemplate[];
 	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
 	has_more: boolean;
 	/** La ruta de esta lista. */
@@ -23491,6 +24181,30 @@ export interface PostSettlementParams {
 	rebuild?: boolean;
 }
 
+/** Los parámetros de GET /v1/settlement_connections. */
+export interface ListSettlementConnectionsParams {
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+export interface EnableSettlementConnectionParams {
+	/** Emisor (iss_…). Si la llave tiene un solo emisor o la cuenta tiene uno solo, puede omitirse. */
+	issuer?: string;
+	/** Desde qué día traer los depósitos (AAAA-MM-DD), hasta 5 años atrás. Los que ya estaban no se repiten. */
+	since: string;
+}
+
+/** Los parámetros de DELETE /v1/settlement_connections/{origin}. */
+export interface DisableSettlementConnectionParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+export interface RunSettlementConnectionParams {
+	/** Emisor (iss_…). Si la llave tiene un solo emisor o la cuenta tiene uno solo, puede omitirse. */
+	issuer?: string;
+}
+
 /** Los parámetros de GET /v1/settlement_withholdings. */
 export interface GetSettlementWithholdingsParams {
 	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
@@ -24895,6 +25609,8 @@ export interface UpdateEmployeeNoticeSettingsParams {
 	survey?: boolean;
 	/** Cuando se abre un ciclo de Desempeño con evaluaciones que le toca hacer (POST /v1/review_cycles/{id}/open). */
 	review?: boolean;
+	/** Cuando se le envía un documento para firmar (POST /v1/employee_documents/{id}/send). */
+	document?: boolean;
 	/** Si un recibo sigue sin firmar de recibido estos días después de timbrarse, se le recuerda una vez. 0: nunca. */
 	sign_reminder_days?: number;
 	/** A quien no activó los avisos en su celular le llega el mismo aviso a su correo. */
@@ -25151,6 +25867,15 @@ export interface CreateExtraordinaryPayrollReceiptParams {
 	vacation_days_owed?: number;
 	/** aguinaldo y finiquito: lo que el empleado gana en comisiones por día, en promedio del último año (LFT art. 289); se suma a su salario diario en todo el cálculo. Por omisión, el promedio de las comisiones (028) de sus recibos timbrados; 0 las deja fuera. */
 	daily_commissions?: number;
+	/** finiquito: lo que se descuenta de los préstamos y anticipos que debe. Sin loans no se descuenta nada. Entre todos, hasta un mes de salario (LFT art. 110 fr. I) y sin pasar del neto; no se permite a quien gana el salario mínimo (art. 97) ni con exit_reason death. */
+	loans?: {
+		/** El préstamo o anticipo (edd_…, kind prestamo o anticipo en GET /v1/employee_deductions). */
+		deduction: string;
+		/** Lo que se le descuenta en este finiquito, en pesos. */
+		amount: number;
+	}[];
+	/** finiquito con loans: true si el empleado está de acuerdo con el descuento (LFT art. 110 fr. I). Obligatorio para timbrar, no para calcular. */
+	loans_agreed?: boolean;
 	/** true para mandar el PDF y el XML por correo al timbrar, con el diseño de Fiscalisto. Por omisión no se envía. A un cliente con «Enviar al timbrar: Nunca» no se le envía aunque sea true: warnings lo dice y POST /v1/invoices/{id}/send sí se la manda. */
 	send_email?: boolean;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
@@ -25184,6 +25909,15 @@ export interface PreviewExtraordinaryPayrollReceiptParams {
 	vacation_days_owed?: number;
 	/** aguinaldo y finiquito: lo que el empleado gana en comisiones por día, en promedio del último año (LFT art. 289); se suma a su salario diario en todo el cálculo. Por omisión, el promedio de las comisiones (028) de sus recibos timbrados; 0 las deja fuera. */
 	daily_commissions?: number;
+	/** finiquito: lo que se descuenta de los préstamos y anticipos que debe. Sin loans no se descuenta nada. Entre todos, hasta un mes de salario (LFT art. 110 fr. I) y sin pasar del neto; no se permite a quien gana el salario mínimo (art. 97) ni con exit_reason death. */
+	loans?: {
+		/** El préstamo o anticipo (edd_…, kind prestamo o anticipo en GET /v1/employee_deductions). */
+		deduction: string;
+		/** Lo que se le descuenta en este finiquito, en pesos. */
+		amount: number;
+	}[];
+	/** finiquito con loans: true si el empleado está de acuerdo con el descuento (LFT art. 110 fr. I). Obligatorio para timbrar, no para calcular. */
+	loans_agreed?: boolean;
 	/** true para mandar el PDF y el XML por correo al timbrar, con el diseño de Fiscalisto. Por omisión no se envía. A un cliente con «Enviar al timbrar: Nunca» no se le envía aunque sea true: warnings lo dice y POST /v1/invoices/{id}/send sí se la manda. */
 	send_email?: boolean;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
@@ -25897,6 +26631,515 @@ export interface UpdateRepseProfileParams {
 export interface GetRepseReturnParams {
 	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
+}
+
+export interface CreateRiskCaseParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** El empleado que lo tuvo (emp_…). De él salen el nombre, el NSS, la CURP y el registro patronal que no mande. Sin él, mande worker_name. */
+	employee?: string | null;
+	/** El nombre de quien lo tuvo, si no es un empleado de Nómina. */
+	worker_name?: string | null;
+	/** Su NSS. Por omisión, el del empleado. */
+	social_security_number?: string | null;
+	/** Su CURP. Por omisión, la del empleado. */
+	curp?: string | null;
+	/** El registro patronal donde ocurrió, de los del emisor. Por omisión, el del empleado o el principal. */
+	employer_registration?: string | null;
+	/** accidente (accidente de trabajo), enfermedad (enfermedad de trabajo) o trayecto (accidente entre su casa y el trabajo, que no cuenta para la prima: LSS art. 72). */
+	kind: "accidente" | "enfermedad" | "trayecto";
+	/** caso (uno nuevo, por omisión), recaida (solo sus días subsidiados) o revision (solo lo que aumentó el porcentaje de incapacidad permanente). RACERF art. 37. */
+	stage?: "caso" | "recaida" | "revision";
+	/** Cuándo ocurrió (AAAA-MM-DD). */
+	occurred_on: string;
+	/** Cuándo terminó: el alta, el dictamen de incapacidad permanente o la defunción. null mientras siga abierto. El caso cuenta en el año en que termina. */
+	ended_on?: string | null;
+	/** Días subsidiados por incapacidad temporal, de sus certificados. Por omisión 0. */
+	subsidized_days?: number;
+	/** Incapacidad permanente del dictamen del IMSS, en por ciento, de 0 a 100: 15 es 15%. Por omisión 0. */
+	permanent_disability_percent?: number;
+	/** true si la persona falleció por este riesgo. */
+	death?: boolean;
+	/** El folio del IMSS. */
+	folio?: string | null;
+	/** Una nota. */
+	note?: string | null;
+}
+
+/** Los parámetros de GET /v1/risk_cases. */
+export interface ListRiskCasesParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Solo los que tocan este año. */
+	year?: number;
+	/** Solo los de este registro patronal. */
+	employer_registration?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface UpdateRiskCaseParams {
+	/** El empleado que lo tuvo (emp_…). De él salen el nombre, el NSS, la CURP y el registro patronal que no mande. Sin él, mande worker_name. */
+	employee?: string | null;
+	/** El nombre de quien lo tuvo, si no es un empleado de Nómina. */
+	worker_name?: string | null;
+	/** Su NSS. Por omisión, el del empleado. */
+	social_security_number?: string | null;
+	/** Su CURP. Por omisión, la del empleado. */
+	curp?: string | null;
+	/** El registro patronal donde ocurrió, de los del emisor. Por omisión, el del empleado o el principal. */
+	employer_registration?: string | null;
+	/** accidente (accidente de trabajo), enfermedad (enfermedad de trabajo) o trayecto (accidente entre su casa y el trabajo, que no cuenta para la prima: LSS art. 72). */
+	kind?: "accidente" | "enfermedad" | "trayecto";
+	/** caso (uno nuevo, por omisión), recaida (solo sus días subsidiados) o revision (solo lo que aumentó el porcentaje de incapacidad permanente). RACERF art. 37. */
+	stage?: "caso" | "recaida" | "revision";
+	/** Cuándo ocurrió (AAAA-MM-DD). */
+	occurred_on?: string;
+	/** Cuándo terminó: el alta, el dictamen de incapacidad permanente o la defunción. null mientras siga abierto. El caso cuenta en el año en que termina. */
+	ended_on?: string | null;
+	/** Días subsidiados por incapacidad temporal, de sus certificados. Por omisión 0. */
+	subsidized_days?: number;
+	/** Incapacidad permanente del dictamen del IMSS, en por ciento, de 0 a 100: 15 es 15%. Por omisión 0. */
+	permanent_disability_percent?: number;
+	/** true si la persona falleció por este riesgo. */
+	death?: boolean;
+	/** El folio del IMSS. */
+	folio?: string | null;
+	/** Una nota. */
+	note?: string | null;
+}
+
+/** Los parámetros de GET /v1/risk_premiums/figures. */
+export interface GetRiskPremiumFiguresParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** El año que se revisa, desde 2020. Por omisión, en enero y febrero el que terminó; después, el actual. */
+	year?: number;
+	/** Solo las de este registro patronal. */
+	employer_registration?: string;
+}
+
+export interface PreviewRiskPremiumParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** El año que se revisa, de enero a diciembre. Su prima rige desde el 1 de marzo del siguiente. */
+	year: number;
+	/** El registro patronal. Los que tiene en un mismo municipio, o en la Ciudad de México, van juntos; los de otro municipio, aparte (RACERF art. 32 fr. VIII). */
+	employer_registrations: string[];
+	/** siniestralidad (por omisión: la fórmula del art. 72 de la LSS) o media (la prima media de su clase, solo con menos de 10 trabajadores). */
+	method?: "siniestralidad" | "media";
+	/** Con media: la clase de riesgo de su actividad, de 1 (clase I) a 5 (clase V). */
+	risk_class?: number | null;
+	/** true si la STPS acreditó su sistema de administración y seguridad en el trabajo: el factor de prima es 2.2 en vez de 2.3 (RACERF art. 39). */
+	accredited_safety_system?: boolean;
+	/** Días subsidiados del año. Por omisión, los de los casos que terminaron en él. */
+	subsidized_days?: number;
+	/** Suma de las incapacidades permanentes del año, en por ciento: 15 es 15%, y dos de 60% suman 120. Por omisión, la de los casos. */
+	permanent_disability_percent?: number;
+	/** Defunciones del año por riesgos de trabajo. Por omisión, las de los casos. */
+	deaths?: number;
+	/** Días cotizados en el año por todos los trabajadores, como los da el SUA. Por omisión, los de los recibos de nómina timbrados. */
+	insured_days?: number;
+	/** La prima que paga hasta febrero, como fracción: 0.0054355 es 0.54355%. Por omisión, la registrada. La nueva no puede subir ni bajar más de 0.01, un punto (LSS art. 74). */
+	previous_premium?: number;
+}
+
+export interface CreateRiskPremiumParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** El año que se revisa, de enero a diciembre. Su prima rige desde el 1 de marzo del siguiente. */
+	year: number;
+	/** El registro patronal. Los que tiene en un mismo municipio, o en la Ciudad de México, van juntos; los de otro municipio, aparte (RACERF art. 32 fr. VIII). */
+	employer_registrations: string[];
+	/** siniestralidad (por omisión: la fórmula del art. 72 de la LSS) o media (la prima media de su clase, solo con menos de 10 trabajadores). */
+	method?: "siniestralidad" | "media";
+	/** Con media: la clase de riesgo de su actividad, de 1 (clase I) a 5 (clase V). */
+	risk_class?: number | null;
+	/** true si la STPS acreditó su sistema de administración y seguridad en el trabajo: el factor de prima es 2.2 en vez de 2.3 (RACERF art. 39). */
+	accredited_safety_system?: boolean;
+	/** Días subsidiados del año. Por omisión, los de los casos que terminaron en él. */
+	subsidized_days?: number;
+	/** Suma de las incapacidades permanentes del año, en por ciento: 15 es 15%, y dos de 60% suman 120. Por omisión, la de los casos. */
+	permanent_disability_percent?: number;
+	/** Defunciones del año por riesgos de trabajo. Por omisión, las de los casos. */
+	deaths?: number;
+	/** Días cotizados en el año por todos los trabajadores, como los da el SUA. Por omisión, los de los recibos de nómina timbrados. */
+	insured_days?: number;
+	/** La prima que paga hasta febrero, como fracción: 0.0054355 es 0.54355%. Por omisión, la registrada. La nueva no puede subir ni bajar más de 0.01, un punto (LSS art. 74). */
+	previous_premium?: number;
+	/** El día en que presentó la determinación al IMSS, en IDSE o SUA. null u omitido si falta presentarla. */
+	filed_on?: string | null;
+	/** El folio del acuse del IMSS. */
+	folio?: string | null;
+}
+
+/** Los parámetros de GET /v1/risk_premiums. */
+export interface ListRiskPremiumsParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Solo las de este año. */
+	year?: number;
+	/** Solo las de este registro patronal. */
+	employer_registration?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface CreateStandingJobParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** El puesto, como en los empleados. Mayúsculas y acentos no distinguen un puesto de otro. */
+	position: string;
+	/** La sucursal (brn_…), si ahí el puesto se revisa aparte. null u omitido: todas. */
+	branch?: string | null;
+	/** Primera pregunta del anexo único: si quienes tienen el puesto trabajan de pie. Con false, las disposiciones no aplican al puesto. null mientras no se conteste. */
+	works_standing?: boolean | null;
+	/** Segunda pregunta: si pueden hacer sus actividades sentados. */
+	can_sit?: boolean | null;
+	/** Con can_sit true: si hay espacio en su puesto de trabajo para un asiento o silla con respaldo. */
+	seat_at_post?: boolean | null;
+	/** Si no pueden sentarse o no hay espacio en el puesto: si lo hay cerca. Con false se determina un lugar alejado, dentro de las mismas instalaciones. */
+	seat_nearby?: boolean | null;
+	/** true si es un grupo que trabaja de pie permanentemente en un área común: descansa por turnos (quinta, fr. II b)). */
+	group?: boolean;
+	/** Dónde está el asiento o silla con respaldo, en sus palabras. */
+	seat_place?: string | null;
+	/** La jornada. La comida cuenta como descanso y al terminar el tiempo empieza de nuevo (quinta, fr. V). */
+	workday?: {
+		/** La entrada (HH:MM). */
+		start: string;
+		/** La salida (HH:MM), con las horas extra. Si es a la misma hora de la entrada o antes, es del día siguiente. */
+		end: string;
+		/** Cuándo empieza la comida (HH:MM). Va con meal_end. */
+		meal_start?: string | null;
+		/** Cuándo termina la comida (HH:MM). */
+		meal_end?: string | null;
+	} | null;
+	/** Los descansos de la jornada, hasta 24. Se guardan como los mande: si no cumplen, break_problems dice por qué. */
+	breaks?: {
+		/** La hora en que se sientan (HH:MM). */
+		start: string;
+		/** Cuántos minutos, sin el traslado. La norma pide 10 o más (quinta, fr. III y VIII). */
+		minutes: number;
+	}[];
+	/** El día en que acordó con las personas trabajadoras el lugar y los descansos (anexo único), o null. */
+	agreed_on?: string | null;
+	/** El día en que les informó los riesgos y las medidas de prevención (quinta, fr. IX), o null. */
+	informed_on?: string | null;
+	/** true si el área de los asientos está señalizada (quinta, fr. X). */
+	signaled?: boolean;
+	/** true si las medidas ya están en el Reglamento Interior de Trabajo (quinta, fr. IV). */
+	in_work_rules?: boolean;
+	/** true si ya están en el diagnóstico de la NOM-030-STPS-2009 (quinta, fr. IV). */
+	in_safety_diagnosis?: boolean;
+	/** Las características del puesto: espacio, tipo de piso, tiempo de pie, calzado (quinta, fr. VI). */
+	note?: string | null;
+}
+
+/** Los parámetros de GET /v1/standing_jobs. */
+export interface ListStandingJobsParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+/** Los parámetros de GET /v1/standing_jobs/positions. */
+export interface ListStandingJobPositionsParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+export interface PreviewStandingJobParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** Primera pregunta del anexo único: si quienes tienen el puesto trabajan de pie. Con false, las disposiciones no aplican al puesto. null mientras no se conteste. */
+	works_standing?: boolean | null;
+	/** Segunda pregunta: si pueden hacer sus actividades sentados. */
+	can_sit?: boolean | null;
+	/** Con can_sit true: si hay espacio en su puesto de trabajo para un asiento o silla con respaldo. */
+	seat_at_post?: boolean | null;
+	/** Si no pueden sentarse o no hay espacio en el puesto: si lo hay cerca. Con false se determina un lugar alejado, dentro de las mismas instalaciones. */
+	seat_nearby?: boolean | null;
+	/** true si es un grupo que trabaja de pie permanentemente en un área común: descansa por turnos (quinta, fr. II b)). */
+	group?: boolean;
+	/** La jornada. La comida cuenta como descanso y al terminar el tiempo empieza de nuevo (quinta, fr. V). */
+	workday?: {
+		/** La entrada (HH:MM). */
+		start: string;
+		/** La salida (HH:MM), con las horas extra. Si es a la misma hora de la entrada o antes, es del día siguiente. */
+		end: string;
+		/** Cuándo empieza la comida (HH:MM). Va con meal_end. */
+		meal_start?: string | null;
+		/** Cuándo termina la comida (HH:MM). */
+		meal_end?: string | null;
+	} | null;
+	/** Los descansos que quiere revisar. Sin ellos, los propone. */
+	breaks?: {
+		/** La hora en que se sientan (HH:MM). */
+		start: string;
+		/** Cuántos minutos, sin el traslado. La norma pide 10 o más (quinta, fr. III y VIII). */
+		minutes: number;
+	}[];
+	/** Para proponerlos: cuántos minutos de pie a lo más, de 15 a 150 (el máximo de la quinta, fr. III). Por omisión, 120. */
+	interval_minutes?: number;
+	/** Para proponerlos: cuánto dura cada uno, de 10 (el mínimo de la quinta, fr. III) a 120 minutos. Por omisión, 10. */
+	break_minutes?: number;
+}
+
+export interface UpdateStandingJobParams {
+	/** El puesto, como en los empleados. Mayúsculas y acentos no distinguen un puesto de otro. */
+	position?: string;
+	/** La sucursal (brn_…), si ahí el puesto se revisa aparte. null u omitido: todas. */
+	branch?: string | null;
+	/** Primera pregunta del anexo único: si quienes tienen el puesto trabajan de pie. Con false, las disposiciones no aplican al puesto. null mientras no se conteste. */
+	works_standing?: boolean | null;
+	/** Segunda pregunta: si pueden hacer sus actividades sentados. */
+	can_sit?: boolean | null;
+	/** Con can_sit true: si hay espacio en su puesto de trabajo para un asiento o silla con respaldo. */
+	seat_at_post?: boolean | null;
+	/** Si no pueden sentarse o no hay espacio en el puesto: si lo hay cerca. Con false se determina un lugar alejado, dentro de las mismas instalaciones. */
+	seat_nearby?: boolean | null;
+	/** true si es un grupo que trabaja de pie permanentemente en un área común: descansa por turnos (quinta, fr. II b)). */
+	group?: boolean;
+	/** Dónde está el asiento o silla con respaldo, en sus palabras. */
+	seat_place?: string | null;
+	/** La jornada. La comida cuenta como descanso y al terminar el tiempo empieza de nuevo (quinta, fr. V). */
+	workday?: {
+		/** La entrada (HH:MM). */
+		start: string;
+		/** La salida (HH:MM), con las horas extra. Si es a la misma hora de la entrada o antes, es del día siguiente. */
+		end: string;
+		/** Cuándo empieza la comida (HH:MM). Va con meal_end. */
+		meal_start?: string | null;
+		/** Cuándo termina la comida (HH:MM). */
+		meal_end?: string | null;
+	} | null;
+	/** Los descansos de la jornada, hasta 24. Se guardan como los mande: si no cumplen, break_problems dice por qué. */
+	breaks?: {
+		/** La hora en que se sientan (HH:MM). */
+		start: string;
+		/** Cuántos minutos, sin el traslado. La norma pide 10 o más (quinta, fr. III y VIII). */
+		minutes: number;
+	}[];
+	/** El día en que acordó con las personas trabajadoras el lugar y los descansos (anexo único), o null. */
+	agreed_on?: string | null;
+	/** El día en que les informó los riesgos y las medidas de prevención (quinta, fr. IX), o null. */
+	informed_on?: string | null;
+	/** true si el área de los asientos está señalizada (quinta, fr. X). */
+	signaled?: boolean;
+	/** true si las medidas ya están en el Reglamento Interior de Trabajo (quinta, fr. IV). */
+	in_work_rules?: boolean;
+	/** true si ya están en el diagnóstico de la NOM-030-STPS-2009 (quinta, fr. IV). */
+	in_safety_diagnosis?: boolean;
+	/** Las características del puesto: espacio, tipo de piso, tiempo de pie, calzado (quinta, fr. VI). */
+	note?: string | null;
+}
+
+export interface CreateEmployeeDocumentParams {
+	/** El empleado (emp_…). */
+	employee: string;
+	/** Qué documento es. La renuncia no está: la escribe el trabajador en «Mi nómina». */
+	kind: "contrato" | "anexo" | "teletrabajo" | "aviso" | "convenio" | "rescision" | "constancia" | "otro";
+	/** El título del documento. null u omitido: el nombre de su tipo. */
+	title?: string | null;
+	/** El texto, en Markdown sencillo: títulos con «## », listas con «- » o «1. » y **negritas**. Los campos entre llaves, como {{empleado}}, {{puesto}} o {{salario_diario}}, toman el dato de la nómina. */
+	text?: string;
+	/** El nombre completo de quien firma por la empresa. Hace falta para enviarlo. */
+	representative?: string | null;
+	/** Quién firma, solo en aviso y otro: employee, employer o los dos (por omisión). Los demás tipos ya lo tienen definido. */
+	signers?: ("employee" | "employer")[];
+	/** Cuándo se firma o se expide (AAAA-MM-DD). Por omisión, hoy. */
+	dated_on?: string | null;
+	/** Hasta cuándo vale (AAAA-MM-DD), o null. */
+	expires_on?: string | null;
+	/** Una nota para su equipo. El empleado no la ve. */
+	note?: string | null;
+	/** Un texto guardado (edt_…) para empezar, en lugar de text. Debe ser del mismo tipo. */
+	template?: string;
+	/** El documento (edo_…) del mismo empleado que este reemplaza. */
+	replaces?: string | null;
+}
+
+/** Los parámetros de GET /v1/employee_documents. */
+export interface ListEmployeeDocumentsParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Solo los de este empleado (emp_…). */
+	employee?: string;
+	/** draft (borrador), sent (falta una firma), signed (firmado por todos), paper (firmado en papel), file (archivo del expediente) o void (retirado). */
+	status?: "draft" | "sent" | "signed" | "paper" | "file" | "void";
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
+}
+
+export interface UploadEmployeeDocumentParams {
+	/** El empleado (emp_…). */
+	employee: string;
+	/** Qué es. Un archivo del expediente (identificacion, curp, domicilio…) queda como file; un documento firmado en papel (contrato, convenio, renuncia…), como paper. */
+	kind: "identificacion" | "curp" | "constancia_fiscal" | "nss" | "domicilio" | "acta" | "cuenta" | "infonavit" | "estudios" | "licencia" | "medico" | "alta_imss" | "acuse_rescision" | "convenio_ratificado" | "aviso_pension" | "otro_archivo" | "contrato" | "anexo" | "teletrabajo" | "aviso" | "convenio" | "rescision" | "constancia" | "otro" | "renuncia";
+	/** El archivo en base64: PDF, imagen, Word o Excel. */
+	file: string;
+	/** El nombre del archivo con su extensión, por ejemplo contrato.pdf. */
+	file_name: string;
+	/** El título del documento. null u omitido: el nombre de su tipo. */
+	title?: string | null;
+	/** Cuándo se firma o se expide (AAAA-MM-DD), o null. */
+	dated_on?: string | null;
+	/** Hasta cuándo vale (AAAA-MM-DD), o null. */
+	expires_on?: string | null;
+	/** Una nota para su equipo. El empleado no la ve. */
+	note?: string | null;
+}
+
+/** Los parámetros de GET /v1/employee_documents/required_files. */
+export interface GetEmployeeRequiredFilesParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+export interface UpdateEmployeeRequiredFilesParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** Los archivos que pide a cada empleado. Reemplaza la lista; [] no pide nada. */
+	kinds: ("identificacion" | "curp" | "constancia_fiscal" | "nss" | "domicilio" | "acta" | "cuenta" | "infonavit" | "estudios" | "licencia" | "medico" | "alta_imss" | "acuse_rescision" | "convenio_ratificado" | "aviso_pension" | "otro_archivo")[];
+}
+
+export interface UpdateEmployeeDocumentParams {
+	/** Qué documento es. La renuncia no está: la escribe el trabajador en «Mi nómina». */
+	kind?: "contrato" | "anexo" | "teletrabajo" | "aviso" | "convenio" | "rescision" | "constancia" | "otro";
+	/** El título del documento. null u omitido: el nombre de su tipo. */
+	title?: string | null;
+	/** El texto, en Markdown sencillo: títulos con «## », listas con «- » o «1. » y **negritas**. Los campos entre llaves, como {{empleado}}, {{puesto}} o {{salario_diario}}, toman el dato de la nómina. */
+	text?: string;
+	/** El nombre completo de quien firma por la empresa. Hace falta para enviarlo. */
+	representative?: string | null;
+	/** Quién firma, solo en aviso y otro: employee, employer o los dos (por omisión). Los demás tipos ya lo tienen definido. */
+	signers?: ("employee" | "employer")[];
+	/** Cuándo se firma o se expide (AAAA-MM-DD). Por omisión, hoy. */
+	dated_on?: string | null;
+	/** Hasta cuándo vale (AAAA-MM-DD), o null. */
+	expires_on?: string | null;
+	/** Una nota para su equipo. El empleado no la ve. */
+	note?: string | null;
+}
+
+export interface SendEmployeeDocumentParams {
+	/** El content_hash del borrador que revisó. Si el texto o sus datos cambiaron desde entonces, no se envía. */
+	content_hash: string;
+}
+
+export interface WithdrawEmployeeDocumentParams {
+	/** Por qué se retira. Queda en la historia del documento. */
+	reason: string;
+}
+
+export interface CreateEmployeeDocumentTemplateParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** Para qué documento es. */
+	kind: "contrato" | "anexo" | "teletrabajo" | "aviso" | "convenio" | "rescision" | "constancia" | "otro";
+	/** Cómo se llama en su lista de textos. */
+	name: string;
+	/** El texto, en Markdown sencillo: títulos con «## », listas con «- » o «1. » y **negritas**. Los campos entre llaves, como {{empleado}}, {{puesto}} o {{salario_diario}}, toman el dato de la nómina. */
+	text: string;
+}
+
+/** Los parámetros de GET /v1/employee_document_templates. */
+export interface ListEmployeeDocumentTemplatesParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+}
+
+export interface UpdateEmployeeDocumentTemplateParams {
+	/** Para qué documento es. */
+	kind?: "contrato" | "anexo" | "teletrabajo" | "aviso" | "convenio" | "rescision" | "constancia" | "otro";
+	/** Cómo se llama en su lista de textos. */
+	name?: string;
+	/** El texto, en Markdown sencillo: títulos con «## », listas con «- » o «1. » y **negritas**. Los campos entre llaves, como {{empleado}}, {{puesto}} o {{salario_diario}}, toman el dato de la nómina. */
+	text?: string;
+}
+
+export interface UpdateEmployeeContractDataParams {
+	/** La nacionalidad (art. 25, fr. I). */
+	nationality?: string | null;
+	/** El estado civil (art. 25, fr. I). */
+	marital_status?: string | null;
+	/** El domicilio del trabajador (art. 25, fr. I). */
+	address?: string | null;
+	/** Su teléfono. */
+	phone?: string | null;
+	/** Los servicios que presta, con la mayor precisión posible (art. 25, fr. III). */
+	duties?: string | null;
+	/** El lugar o los lugares de trabajo (art. 25, fr. IV). */
+	work_place?: string | null;
+	/** El horario, en palabras (art. 25, fr. V). */
+	schedule?: string | null;
+	/** Las horas a la semana (art. 25, fr. V). */
+	weekly_hours?: number | null;
+	/** Los días de descanso (art. 25, fr. IX). */
+	rest_days?: string | null;
+	/** El lugar de pago (art. 25, fr. VII). */
+	pay_place?: string | null;
+	/** El día de pago (art. 25, fr. VII). */
+	pay_day?: string | null;
+	/** A quién se pagan salarios y prestaciones si el trabajador muere o desaparece (arts. 25, fr. X, y 501). Reemplaza la lista. */
+	beneficiaries?: {
+		/** El nombre del beneficiario. */
+		name: string;
+		/** El parentesco o la relación. */
+		relation?: string;
+		/** Su porcentaje, de 0 a 100. */
+		share_percent: number;
+	}[];
+	/** A quién llamar en una emergencia. */
+	emergency_name?: string | null;
+	/** El teléfono de esa persona. */
+	emergency_phone?: string | null;
 }
 
 /** Los parámetros de GET /v1/payroll_org_chart. */
@@ -37549,6 +38792,54 @@ export class SettlementsResource {
 	}
 
 	/**
+	 * Listar las conexiones automáticas de liquidaciones
+	 *
+	 * Las cuentas de Stripe y Mercado Pago que el emisor ya conectó en Cobros en línea, y si sus depósitos llegan solos. Con skipped_deposits, los que no se pudieron traer y por qué.
+	 *
+	 * GET /v1/settlement_connections
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/list-settlement-connections
+	 */
+	connections(params?: ListSettlementConnectionsParams, options?: RequestOptions): Promise<SettlementConnectionList> {
+		return this.#client.request({ method: "GET", path: "/v1/settlement_connections", query: params }, options);
+	}
+
+	/**
+	 * Encender una conexión automática
+	 *
+	 * Desde since, cada depósito de la cuenta llega como liquidación con sus ventas, comisiones e impuestos. Fiscalisto solo lee: no confirma depósitos ni registra pólizas. Sin una cuenta conectada contesta settlement_invalid. Repetirla con otro since vuelve a leer desde ese día sin duplicar.
+	 *
+	 * POST /v1/settlement_connections/{origin}
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/enable-settlement-connection
+	 */
+	enableConnection(origin: string, params: EnableSettlementConnectionParams, options?: RequestOptions): Promise<SettlementConnection> {
+		return this.#client.request({ method: "POST", path: `/v1/settlement_connections/${encodeURIComponent(origin)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Apagar una conexión automática
+	 *
+	 * Las liquidaciones que ya trajo se quedan.
+	 *
+	 * DELETE /v1/settlement_connections/{origin}
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/disable-settlement-connection
+	 */
+	disableConnection(origin: string, params?: DisableSettlementConnectionParams, options?: RequestOptions): Promise<SettlementConnection> {
+		return this.#client.request({ method: "DELETE", path: `/v1/settlement_connections/${encodeURIComponent(origin)}`, query: params }, options);
+	}
+
+	/**
+	 * Traer los depósitos ahora
+	 *
+	 * Lee la cuenta en ese momento, hasta 20 segundos; lo que falte sigue solo. Mercado Pago tarda unos minutos en preparar su reporte: mientras, preparing es true. Si ya se está leyendo contesta settlement_invalid.
+	 *
+	 * POST /v1/settlement_connections/{origin}/run
+	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/run-settlement-connection
+	 */
+	runConnection(origin: string, params?: RunSettlementConnectionParams, options?: RequestOptions): Promise<SettlementConnection> {
+		return this.#client.request({ method: "POST", path: `/v1/settlement_connections/${encodeURIComponent(origin)}/run`, body: params, idempotent: true }, options);
+	}
+
+	/**
 	 * Ver los impuestos retenidos por plataformas
 	 *
 	 * Mes por mes, el ISR y el IVA que dicen las liquidaciones contra las constancias de retenciones que recibió (clave 26). En la declaración se acredita lo que dice la constancia.
@@ -38118,6 +39409,42 @@ export class EmployeesResource {
 	 */
 	updatePortal(id: string, params: UpdateEmployeePortalParams, options?: RequestOptions): Promise<EmployeePortal> {
 		return this.#client.request({ method: "POST", path: `/v1/employees/${encodeURIComponent(id)}/portal`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver los datos del contrato de un empleado
+	 *
+	 * Lo que el artículo 25 de la Ley Federal del Trabajo pide en el contrato y la nómina no guarda: domicilio, servicios, lugar, horario, pago y beneficiarios.
+	 *
+	 * GET /v1/employees/{id}/contract_data
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-employee-contract-data
+	 */
+	getContractData(id: string, options?: RequestOptions): Promise<EmployeeContractData> {
+		return this.#client.request({ method: "GET", path: `/v1/employees/${encodeURIComponent(id)}/contract_data` }, options);
+	}
+
+	/**
+	 * Guardar los datos del contrato de un empleado
+	 *
+	 * Cambia lo que mande; null borra el dato. Los borradores toman el dato nuevo; lo ya enviado no cambia.
+	 *
+	 * POST /v1/employees/{id}/contract_data
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/update-employee-contract-data
+	 */
+	updateContractData(id: string, params?: UpdateEmployeeContractDataParams, options?: RequestOptions): Promise<EmployeeContractData> {
+		return this.#client.request({ method: "POST", path: `/v1/employees/${encodeURIComponent(id)}/contract_data`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver qué falta de la salida de un empleado
+	 *
+	 * Con end_date en el pasado o de hoy: la constancia de servicios, el aviso de rescisión, el aviso de la pensión alimenticia, la baja al IMSS, el finiquito, la renuncia y el convenio, según su caso, con su fundamento y su último día. Cada paso queda hecho cuando existe su prueba: el documento firmado, el archivo guardado, el recibo timbrado o el movimiento presentado. steps viene vacío mientras el empleado sigue activo.
+	 *
+	 * GET /v1/employees/{id}/exit_steps
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-employee-exit-steps
+	 */
+	getExitSteps(id: string, options?: RequestOptions): Promise<EmployeeExitSteps> {
+		return this.#client.request({ method: "GET", path: `/v1/employees/${encodeURIComponent(id)}/exit_steps` }, options);
 	}
 
 	/**
@@ -39158,6 +40485,454 @@ export class RepseReturnsResource {
 	 */
 	get(period: string, params?: GetRepseReturnParams, options?: RequestOptions): Promise<RepseReturn> {
 		return this.#client.request({ method: "GET", path: `/v1/repse_returns/${encodeURIComponent(period)}`, query: params }, options);
+	}
+}
+
+/** Nómina: fiscalisto.riskCases. */
+export class RiskCasesResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Registrar un riesgo de trabajo
+	 *
+	 * Un accidente o una enfermedad de trabajo, su recaída o su revisión, para el registro que el patrón lleva (RACERF art. 34), como «Nómina › Prima de riesgo › Nuevo caso» en la app. Un caso abierto va sin ended_on: complételo con POST /v1/risk_cases/{id} cuando termine. Cuenta para la prima del año en que termina, menos los de trayecto (LSS art. 72). Es de un empleado (employee) o de alguien que no está en Nómina (worker_name).
+	 *
+	 * POST /v1/risk_cases
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/create-risk-case
+	 */
+	create(params: CreateRiskCaseParams, options?: RequestOptions): Promise<RiskCase> {
+		return this.#client.request({ method: "POST", path: "/v1/risk_cases", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar riesgos de trabajo
+	 *
+	 * Los casos del emisor, el más reciente primero por la fecha en que ocurrió. Con year, solo los que tocan ese año: ocurrieron a más tardar en él y siguen abiertos o terminaron en él o después.
+	 *
+	 * GET /v1/risk_cases
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/list-risk-cases
+	 */
+	list(params?: ListRiskCasesParams, options?: RequestOptions): List<RiskCase> {
+		return this.#client.list({ path: "/v1/risk_cases", query: params }, options);
+	}
+
+	/**
+	 * Ver un riesgo de trabajo
+	 *
+	 * Un caso con sus fechas, días subsidiados e incapacidad permanente.
+	 *
+	 * GET /v1/risk_cases/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-risk-case
+	 */
+	get(id: string, options?: RequestOptions): Promise<RiskCase> {
+		return this.#client.request({ method: "GET", path: `/v1/risk_cases/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Cambiar un riesgo de trabajo
+	 *
+	 * Cambia lo que mande; lo demás queda. Al terminar el caso, mande ended_on con sus subsidized_days y, si lo hubo, permanent_disability_percent. Con otro employee, el nombre, el NSS y la CURP que no mande pasan a ser los suyos. No cambia una prima ya guardada: guárdela otra vez con POST /v1/risk_premiums.
+	 *
+	 * POST /v1/risk_cases/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/update-risk-case
+	 */
+	update(id: string, params?: UpdateRiskCaseParams, options?: RequestOptions): Promise<RiskCase> {
+		return this.#client.request({ method: "POST", path: `/v1/risk_cases/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar un riesgo de trabajo
+	 *
+	 * Lo borra del registro. No cambia una prima ya guardada.
+	 *
+	 * DELETE /v1/risk_cases/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/delete-risk-case
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/risk_cases/${encodeURIComponent(id)}` }, options);
+	}
+}
+
+/** Nómina: fiscalisto.riskPremiums. */
+export class RiskPremiumsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Cifras del año para la prima de riesgo
+	 *
+	 * Por registro patronal, lo que pide la fórmula: casos, días subsidiados, incapacidades permanentes y defunciones de los riesgos que terminaron en el año, los días cotizados de los recibos timbrados y la prima que paga hoy. También dice en qué meses faltan recibos y qué incapacidades por riesgo de trabajo de Asistencia no tienen su caso.
+	 *
+	 * GET /v1/risk_premiums/figures
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-risk-premium-figures
+	 */
+	figures(params?: GetRiskPremiumFiguresParams, options?: RequestOptions): Promise<RiskPremiumFigures> {
+		return this.#client.request({ method: "GET", path: "/v1/risk_premiums/figures", query: params }, options);
+	}
+
+	/**
+	 * Calcular la prima de riesgo sin guardarla
+	 *
+	 * Prima = [(S ÷ 365) + 28 × (I + D)] × (F ÷ N) + 0.005 (LSS art. 72): S son los días subsidiados, I la suma de incapacidades permanentes entre 100, D las defunciones, F el factor 2.3 (2.2 con el sistema de seguridad acreditado) y N los días cotizados entre 365. Luego aplica los límites del art. 74. Lo que no mande sale de los casos, de los recibos timbrados y de la prima registrada. No guarda nada, y también sirve antes de que termine el año.
+	 *
+	 * POST /v1/risk_premiums/preview
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/preview-risk-premium
+	 */
+	preview(params: PreviewRiskPremiumParams, options?: RequestOptions): Promise<RiskPremiumPreview> {
+		return this.#client.request({ method: "POST", path: "/v1/risk_premiums/preview", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Guardar la prima de riesgo del año
+	 *
+	 * Calcula como POST /v1/risk_premiums/preview y la guarda desde el 1 de enero del año siguiente. Queda como la prima de sus registros patronales: las cuotas de marzo en adelante se calculan con ella, y las de enero y febrero, con la anterior. Guardar otra vez el mismo año la reemplaza completa: mande también lo que ya había escrito, como insured_days o filed_on. Si ya hay una de un año posterior, contesta parameter_invalid en year. Fiscalisto no la presenta al IMSS: preséntela en IDSE o SUA en febrero y anote filed_on y folio.
+	 *
+	 * POST /v1/risk_premiums
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/create-risk-premium
+	 */
+	create(params: CreateRiskPremiumParams, options?: RequestOptions): Promise<RiskPremium> {
+		return this.#client.request({ method: "POST", path: "/v1/risk_premiums", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar primas de riesgo
+	 *
+	 * Las determinaciones guardadas del emisor, la del año más reciente primero.
+	 *
+	 * GET /v1/risk_premiums
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/list-risk-premiums
+	 */
+	list(params?: ListRiskPremiumsParams, options?: RequestOptions): List<RiskPremium> {
+		return this.#client.list({ path: "/v1/risk_premiums", query: params }, options);
+	}
+
+	/**
+	 * Ver una prima de riesgo
+	 *
+	 * Una determinación con las cifras con que se calculó.
+	 *
+	 * GET /v1/risk_premiums/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-risk-premium
+	 */
+	get(id: string, options?: RequestOptions): Promise<RiskPremium> {
+		return this.#client.request({ method: "GET", path: `/v1/risk_premiums/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Quitar una prima de riesgo
+	 *
+	 * Solo la más reciente de sus registros. Regresan a previous_premium, salvo que después les haya registrado otra. Las cuotas que ya registró no cambian.
+	 *
+	 * DELETE /v1/risk_premiums/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/delete-risk-premium
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/risk_premiums/${encodeURIComponent(id)}` }, options);
+	}
+}
+
+/** Nómina: fiscalisto.standingJobs. */
+export class StandingJobsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Revisar un puesto (Ley Silla)
+	 *
+	 * Guarda la revisión de un puesto con las disposiciones de la STPS sobre el trabajo de pie (DOF 3 de diciembre de 2026), como «Nómina › Ley Silla › Revisar puesto» en la app: las respuestas del anexo único, dónde está el asiento, la jornada con sus descansos y lo que ya hizo. Cada puesto se revisa una vez para todas las sucursales, y aparte en la sucursal que lo necesite. Los descansos se guardan como los mande; pruébelos antes con POST /v1/standing_jobs/preview.
+	 *
+	 * POST /v1/standing_jobs
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/create-standing-job
+	 */
+	create(params: CreateStandingJobParams, options?: RequestOptions): Promise<StandingJob> {
+		return this.#client.request({ method: "POST", path: "/v1/standing_jobs", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar puestos revisados (Ley Silla)
+	 *
+	 * Los puestos revisados del emisor, por nombre, con su resultado, sus descansos, cuántos empleados activos los tienen y qué falta en missing.
+	 *
+	 * GET /v1/standing_jobs
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/list-standing-jobs
+	 */
+	list(params?: ListStandingJobsParams, options?: RequestOptions): List<StandingJob> {
+		return this.#client.list({ path: "/v1/standing_jobs", query: params }, options);
+	}
+
+	/**
+	 * Ver los puestos sin revisar (Ley Silla)
+	 *
+	 * Los puestos de los empleados activos del emisor que ninguna revisión cubre, con cuántas personas los tienen, y cuántos empleados no tienen puesto en su expediente.
+	 *
+	 * GET /v1/standing_jobs/positions
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/list-standing-job-positions
+	 */
+	positions(params?: ListStandingJobPositionsParams, options?: RequestOptions): Promise<StandingJobPositions> {
+		return this.#client.request({ method: "GET", path: "/v1/standing_jobs/positions", query: params }, options);
+	}
+
+	/**
+	 * Probar las respuestas y los descansos sin guardar (Ley Silla)
+	 *
+	 * Con las respuestas dice el resultado del anexo único, o en next_question la pregunta que sigue, y las obligaciones con su fundamento. Si el puesto necesita descansos y manda workday, los propone: los menos posibles para que nadie pase más de interval_minutes de pie. Si manda breaks, los revisa: break_problems dice qué tramo pasa de 150 minutos o qué descanso dura menos de 10 (quinta, fr. III).
+	 *
+	 * POST /v1/standing_jobs/preview
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/preview-standing-job
+	 */
+	preview(params?: PreviewStandingJobParams, options?: RequestOptions): Promise<StandingJobPreview> {
+		return this.#client.request({ method: "POST", path: "/v1/standing_jobs/preview", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver un puesto revisado (Ley Silla)
+	 *
+	 * Un puesto con sus respuestas, su resultado, sus descansos y lo que falta.
+	 *
+	 * GET /v1/standing_jobs/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-standing-job
+	 */
+	get(id: string, options?: RequestOptions): Promise<StandingJob> {
+		return this.#client.request({ method: "GET", path: `/v1/standing_jobs/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Cambiar un puesto revisado (Ley Silla)
+	 *
+	 * Cambia lo que mande; lo demás queda. workday y breaks se reemplazan completos. Si cambia una respuesta, se quitan las que ya no siguen en el diagrama del anexo único.
+	 *
+	 * POST /v1/standing_jobs/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/update-standing-job
+	 */
+	update(id: string, params?: UpdateStandingJobParams, options?: RequestOptions): Promise<StandingJob> {
+		return this.#client.request({ method: "POST", path: `/v1/standing_jobs/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar la revisión de un puesto (Ley Silla)
+	 *
+	 * Borra la revisión. Los empleados y su puesto no cambian.
+	 *
+	 * DELETE /v1/standing_jobs/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/delete-standing-job
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/standing_jobs/${encodeURIComponent(id)}` }, options);
+	}
+}
+
+/** Nómina: fiscalisto.employeeDocuments. */
+export class EmployeeDocumentsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Preparar un documento de un empleado
+	 *
+	 * Hace un borrador, como «Nómina › Documentos › Nuevo documento» en la app: un contrato, un anexo, un aviso, un convenio. Parte de text o de un texto guardado en template, y sus campos toman los datos de la nómina. missing_fields dice los que faltan. El empleado no lo ve hasta que lo envíe. Por la API nadie firma: cada parte lo hace en su propia sesión.
+	 *
+	 * POST /v1/employee_documents
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/create-employee-document
+	 */
+	create(params: CreateEmployeeDocumentParams, options?: RequestOptions): Promise<EmployeeDocument> {
+		return this.#client.request({ method: "POST", path: "/v1/employee_documents", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar documentos de los empleados
+	 *
+	 * Los documentos y archivos del expediente, los más recientes primero y sin su texto: para leerlo, pida cada uno.
+	 *
+	 * GET /v1/employee_documents
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/list-employee-documents
+	 */
+	list(params?: ListEmployeeDocumentsParams, options?: RequestOptions): List<EmployeeDocument> {
+		return this.#client.list({ path: "/v1/employee_documents", query: params }, options);
+	}
+
+	/**
+	 * Subir un archivo al expediente
+	 *
+	 * Guarda un archivo del empleado, como su identificación, o un documento que ya se firmó en papel. Uno en papel queda con el estado paper, nunca como firmado en Fiscalisto.
+	 *
+	 * POST /v1/employee_documents/upload
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/upload-employee-document
+	 */
+	upload(params: UploadEmployeeDocumentParams, options?: RequestOptions): Promise<EmployeeDocument> {
+		return this.#client.request({ method: "POST", path: "/v1/employee_documents/upload", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver qué archivos faltan de cada empleado
+	 *
+	 * Los archivos que pide a todos y, por empleado, cuáles faltan, el estado de su contrato y cuántos documentos esperan una firma.
+	 *
+	 * GET /v1/employee_documents/required_files
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-employee-required-files
+	 */
+	getRequiredFiles(params?: GetEmployeeRequiredFilesParams, options?: RequestOptions): Promise<EmployeeRequiredFiles> {
+		return this.#client.request({ method: "GET", path: "/v1/employee_documents/required_files", query: params }, options);
+	}
+
+	/**
+	 * Elegir qué archivos pide a los empleados
+	 *
+	 * Reemplaza la lista de archivos que pide a todos los empleados del emisor. Los que ya tiene no se borran.
+	 *
+	 * POST /v1/employee_documents/required_files
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/update-employee-required-files
+	 */
+	updateRequiredFiles(params: UpdateEmployeeRequiredFilesParams, options?: RequestOptions): Promise<EmployeeRequiredFiles> {
+		return this.#client.request({ method: "POST", path: "/v1/employee_documents/required_files", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver un documento de un empleado
+	 *
+	 * El documento con su texto, quién lo firmó y cuándo. Mientras es borrador, el texto lleva los datos de hoy.
+	 *
+	 * GET /v1/employee_documents/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-employee-document
+	 */
+	get(id: string, options?: RequestOptions): Promise<EmployeeDocument> {
+		return this.#client.request({ method: "GET", path: `/v1/employee_documents/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Cambiar un borrador
+	 *
+	 * Cambia lo que mande; lo demás queda. Solo mientras es borrador: lo enviado no cambia. Para corregirlo, retírelo y haga otro con replaces.
+	 *
+	 * POST /v1/employee_documents/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/update-employee-document
+	 */
+	update(id: string, params?: UpdateEmployeeDocumentParams, options?: RequestOptions): Promise<EmployeeDocument> {
+		return this.#client.request({ method: "POST", path: `/v1/employee_documents/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar un borrador o un archivo
+	 *
+	 * Borra un borrador o un archivo del expediente. Lo que se envió, o se firmó en papel, se retira en lugar de borrarse.
+	 *
+	 * DELETE /v1/employee_documents/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/delete-employee-document
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/employee_documents/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Enviar un documento a firmar
+	 *
+	 * Fija el texto y lo manda a «Mi nómina», donde el empleado lo lee y lo firma. Mande el content_hash del borrador que revisó: si cambió, no se envía. No se envía con datos por llenar ni sin el nombre de quien firma por la empresa.
+	 *
+	 * POST /v1/employee_documents/{id}/send
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/send-employee-document
+	 */
+	send(id: string, params: SendEmployeeDocumentParams, options?: RequestOptions): Promise<EmployeeDocument> {
+		return this.#client.request({ method: "POST", path: `/v1/employee_documents/${encodeURIComponent(id)}/send`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Retirar un documento
+	 *
+	 * Retira un documento al que le falta una firma, o uno en papel, con su motivo. Ya no se puede firmar y queda en la historia. Uno firmado por todos no se retira: haga otro que lo reemplace.
+	 *
+	 * POST /v1/employee_documents/{id}/withdraw
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/withdraw-employee-document
+	 */
+	withdraw(id: string, params: WithdrawEmployeeDocumentParams, options?: RequestOptions): Promise<EmployeeDocument> {
+		return this.#client.request({ method: "POST", path: `/v1/employee_documents/${encodeURIComponent(id)}/withdraw`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Descargar un documento
+	 *
+	 * El PDF con las firmas y la huella del texto, el mismo que descarga el empleado. De un archivo subido, ese archivo.
+	 *
+	 * GET /v1/employee_documents/{id}/file
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/download-employee-document
+	 */
+	download(id: string, options?: RequestOptions): Promise<string> {
+		return this.#client.request({ method: "GET", path: `/v1/employee_documents/${encodeURIComponent(id)}/file`, as: "text" }, options);
+	}
+}
+
+/** Nómina: fiscalisto.employeeDocumentTemplates. */
+export class EmployeeDocumentTemplatesResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Guardar un texto para documentos
+	 *
+	 * Guarda un texto de su empresa para hacer documentos con él. Sus campos, como {{empleado}}, se llenan con los datos de cada empleado.
+	 *
+	 * POST /v1/employee_document_templates
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/create-employee-document-template
+	 */
+	create(params: CreateEmployeeDocumentTemplateParams, options?: RequestOptions): Promise<EmployeeDocumentTemplate> {
+		return this.#client.request({ method: "POST", path: "/v1/employee_document_templates", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar los textos para documentos
+	 *
+	 * Los textos que guardó para hacer documentos, por nombre.
+	 *
+	 * GET /v1/employee_document_templates
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/list-employee-document-templates
+	 */
+	list(params?: ListEmployeeDocumentTemplatesParams, options?: RequestOptions): List<EmployeeDocumentTemplate> {
+		return this.#client.list({ path: "/v1/employee_document_templates", query: params }, options);
+	}
+
+	/**
+	 * Ver un texto para documentos
+	 *
+	 * Un texto con sus campos entre llaves.
+	 *
+	 * GET /v1/employee_document_templates/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-employee-document-template
+	 */
+	get(id: string, options?: RequestOptions): Promise<EmployeeDocumentTemplate> {
+		return this.#client.request({ method: "GET", path: `/v1/employee_document_templates/${encodeURIComponent(id)}` }, options);
+	}
+
+	/**
+	 * Cambiar un texto para documentos
+	 *
+	 * Cambia lo que mande. Los documentos ya hechos con él quedan como están.
+	 *
+	 * POST /v1/employee_document_templates/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/update-employee-document-template
+	 */
+	update(id: string, params?: UpdateEmployeeDocumentTemplateParams, options?: RequestOptions): Promise<EmployeeDocumentTemplate> {
+		return this.#client.request({ method: "POST", path: `/v1/employee_document_templates/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar un texto para documentos
+	 *
+	 * Lo quita de la lista. Los documentos hechos con él quedan como están.
+	 *
+	 * DELETE /v1/employee_document_templates/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/delete-employee-document-template
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/employee_document_templates/${encodeURIComponent(id)}` }, options);
 	}
 }
 
@@ -48249,6 +50024,11 @@ export class FiscalistoApi extends Core {
 	readonly repseContracts = new RepseContractsResource(this);
 	readonly repseProfile = new RepseProfileResource(this);
 	readonly repseReturns = new RepseReturnsResource(this);
+	readonly riskCases = new RiskCasesResource(this);
+	readonly riskPremiums = new RiskPremiumsResource(this);
+	readonly standingJobs = new StandingJobsResource(this);
+	readonly employeeDocuments = new EmployeeDocumentsResource(this);
+	readonly employeeDocumentTemplates = new EmployeeDocumentTemplatesResource(this);
 	readonly payrollOrgChart = new PayrollOrgChartResource(this);
 	readonly hiring = new HiringResource(this);
 	readonly candidates = new CandidatesResource(this);
