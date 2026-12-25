@@ -111,6 +111,8 @@ export const ErrorCode = {
 	EfirmaRequired: "efirma_required",
 	/** No se pudo mandar el correo; lo demás sí se hizo: el comprobante está timbrado o la cotización quedó enviada (su url funciona). Repita el envío con su ruta /send. */
 	EmailFailed: "email_failed",
+	/** Ya hay un empleado con ese RFC o ese número en el emisor. employee es su id (emp_…): úselo, o cámbielo con POST /v1/employees/{id}. */
+	EmployeeExists: "employee_exists",
 	/** Ese webhook está apagado, así que no se le puede reenviar un evento. Enciéndalo con disabled: false y reenvíe. */
 	EndpointDisabled: "endpoint_disabled",
 	/** Ya hay un webhook con esa dirección en este modo; el mensaje dice cuál. Cámbielo en vez de crear otro. */
@@ -137,6 +139,10 @@ export const ErrorCode = {
 	FeatureNotInPlan: "feature_not_in_plan",
 	/** El hallazgo ya no aplica: lo que lo causó cambió (status resolved). No hay nada que revisar. */
 	FindingResolved: "finding_resolved",
+	/** La factura global no se timbró: el mensaje dice por qué. Sus tickets siguen pendientes; corrija y genérela de nuevo. */
+	GlobalInvoiceFailed: "global_invoice_failed",
+	/** La factura global no se puede generar: el periodo no ha terminado, no tiene tickets sin facturar, o la que quiere reintentar no está pendiente. El mensaje dice cuál. */
+	GlobalInvoiceInvalid: "global_invoice_invalid",
 	/** Idempotency-Key es de 1 a 255 caracteres ASCII, sin acentos ni ñ: el id de su pedido o un UUID. Lo que timbra o prepara un pago pide 8 o más: el mensaje dice cuántos llegaron. */
 	IdempotencyKeyInvalid: "idempotency_key_invalid",
 	/** Lo que timbra exige el encabezado Idempotency-Key (8 a 255 caracteres, uno nuevo por comprobante). Así un reintento nunca timbra dos veces. */

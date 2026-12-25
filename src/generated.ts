@@ -1241,7 +1241,7 @@ export interface AttendanceSite {
 		/** Hacia dónde se redondea: nearest (al más cercano), company (a favor de la empresa: entrada hacia arriba, salida hacia abajo) o employee (a favor del empleado). */
 		round_mode: "nearest" | "company" | "employee";
 	};
-	/** El enlace de su checador (tableta), o null si no tiene. */
+	/** El enlace de su checador (tableta), o null si no tiene o si quien creó la llave no puede editar Nómina. */
 	kiosk_url: string | null;
 	/** true si está archivado. */
 	archived: boolean;
@@ -1801,7 +1801,7 @@ export interface Usage {
 export interface RuleMatch {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "rule_match";
-	/** Siempre true: las reglas son de producción. */
+	/** true en las reglas de la app y de emisores de producción; false en las de un emisor de pruebas. */
 	livemode: boolean;
 	/** La regla que se cumplió. */
 	rule: {
@@ -2181,7 +2181,7 @@ export interface Invoice {
 		/** Si es extranjero: su país de residencia (ResidenciaFiscal, c_Pais) y su número de registro tributario (NumRegIdTrib), con el RFC genérico XEXX010101000. */
 		foreign?: Record<string, unknown>;
 	};
-	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 con régimen 616. */
+	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 si el régimen del cliente no lo admite, como 605 y 616. */
 	use: string | null;
 	/** Forma de pago (FormaPago), clave de c_FormaPago: 01 efectivo, 03 transferencia, 04 tarjeta de crédito, 28 débito, 99 por definir… Obligatoria con PUE; con PPD es 99. */
 	payment_form: string | null;
@@ -2617,7 +2617,7 @@ export interface Customer {
 	zip: string;
 	/** Correo del cliente (varios separados por comas), a donde van sus facturas. */
 	email: string | null;
-	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 con régimen 616. */
+	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 si el régimen del cliente no lo admite, como 605 y 616. */
 	use: string | null;
 	/** Si es extranjero: su país de residencia (ResidenciaFiscal, c_Pais) y su número de registro tributario (NumRegIdTrib), con el RFC genérico XEXX010101000. */
 	foreign: {
@@ -2630,6 +2630,8 @@ export interface Customer {
 	ieps_taxpayer: boolean;
 	/** Días de crédito que se le dan, de 0 a 365, o null para no cambiar los del cliente. */
 	credit_days: number | null;
+	/** Su límite de crédito, en pesos; null: sin límite. */
+	credit_limit: number | null;
 	/** Días que vale una cotización nueva (1 a 366). En un cliente o grupo, null usa los de su grupo o los de la empresa (Ajustes › Horarios). */
 	quote_valid_days: number | null;
 	/** Condiciones de pago (CondicionesDePago), hasta 1,000 caracteres sin «|»: «Crédito a 30 días», «50 % anticipo». Van en el XML y en el PDF; solo en ingresos y egresos. No cambian cuándo vence (due_date). */
@@ -2646,6 +2648,22 @@ export interface Customer {
 	created_at: string;
 	/** Cuándo cambió por última vez, ISO 8601 (-06:00). */
 	updated_at: string | null;
+}
+
+/** La addenda que pide un cliente, con sus datos fijos. */
+export interface CustomerAddenda {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "customer_addenda";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor. */
+	issuer: string;
+	/** El cliente (cus_…). */
+	customer: string;
+	/** Qué addenda pide (walmart, soriana, pemex…); null: ninguna. */
+	type: string | null;
+	/** Sus datos fijos, como el número de proveedor. */
+	values: Record<string, string>;
 }
 
 /** Un producto o servicio del catálogo de un emisor. */
@@ -3017,6 +3035,13 @@ export interface ExtraordinaryPayrollReceiptPreview {
 	confirmation_token: string;
 	/** true si se calculó con un end_date supuesto (simulación): el empleado no se dio de baja y este cálculo no se puede timbrar. */
 	simulation: boolean;
+	/** Lo que conviene saber antes de timbrarlo; no impide hacerlo. Vacío si no hay nada. */
+	warnings: {
+		/** payroll_rates_pending: se paga con la tarifa del ISR o el subsidio que la ley mantiene en vigor, aún sin confirmar en el DOF para su fecha de pago. */
+		code: "payroll_rates_pending";
+		/** Qué pasó y cómo corregirlo, para una persona. */
+		message: string;
+	}[];
 	/** El empleado (emp_…). */
 	employee: string;
 	/** Qué paga: aguinaldo, ptu o finiquito. */
@@ -3231,7 +3256,7 @@ export interface InvoicePreview {
 		/** Si es extranjero: su país de residencia (ResidenciaFiscal, c_Pais) y su número de registro tributario (NumRegIdTrib), con el RFC genérico XEXX010101000. */
 		foreign?: Record<string, unknown>;
 	};
-	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 con régimen 616. */
+	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 si el régimen del cliente no lo admite, como 605 y 616. */
 	use: string | null;
 	/** Forma de pago (FormaPago), clave de c_FormaPago: 01 efectivo, 03 transferencia, 04 tarjeta de crédito, 28 débito, 99 por definir… Obligatoria con PUE; con PPD es 99. */
 	payment_form: string | null;
@@ -3340,6 +3365,106 @@ export interface InvoicePreview {
 	};
 }
 
+/** Un complemento de pago revisado y sin timbrar: lo que se timbraría ahora con POST /v1/payments y el mismo cuerpo. */
+export interface PaymentPreview {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "payment_preview";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor (iss_…). */
+	issuer: string;
+	/** Sucursal (brn_…) desde donde se factura: su código postal va en LugarExpedicion, su dirección en el PDF y, si las tiene, sus series. Sin ella, el domicilio fiscal del emisor (la Matriz). */
+	branch: string | null;
+	/** Cliente (Receptor): el id de uno de su catálogo (cus_…) o sus datos en un objeto. */
+	customer: {
+		/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+		tax_id: string;
+		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
+		legal_name: string;
+		/** Régimen fiscal (RegimenFiscal), clave de c_RegimenFiscal: 601, 612, 626… Obligatorio salvo con XEXX010101000, que lleva 616 si lo omite. */
+		tax_system: string | null;
+		/** Código postal del domicilio fiscal del cliente (DomicilioFiscalReceptor), 5 dígitos. Obligatorio salvo con XEXX010101000, que lleva el del lugar de expedición si lo omite. */
+		zip: string | null;
+	};
+	/** Fecha de emisión (Fecha), hora de la Ciudad de México. */
+	date: string;
+	/** Forma de pago (FormaPago), clave de c_FormaPago: 01 efectivo, 03 transferencia, 04 tarjeta de crédito, 28 débito, 99 por definir… Obligatoria con PUE; con PPD es 99. */
+	payment_form: string;
+	/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
+	currency: string;
+	/** Tipo de cambio a pesos (TipoCambio). Obligatorio si la moneda no es MXN; use el del DOF del día anterior. */
+	exchange_rate: number | null;
+	/** Importe. */
+	amount: number;
+	/** Número de operación del pago (NumOperacion), como el rastreo SPEI. */
+	operation_number: string | null;
+	/** El UUID del complemento que sustituye, si mandó `replaces`. */
+	replaces: string | null;
+	/** Las facturas que paga (DoctoRelacionado). */
+	documents: {
+		/** Folio fiscal que asigna el SAT (UUID del Timbre Fiscal Digital), en mayúsculas. */
+		uuid: string;
+		/** Serie de la factura pagada. */
+		series: string | null;
+		/** Folio de la factura pagada. */
+		folio: string | null;
+		/** Moneda de la factura pagada (MonedaDR). */
+		currency: string;
+		/** Número de parcialidad (NumParcialidad). */
+		partiality: number;
+		/** Saldo anterior de la factura (ImpSaldoAnt). */
+		previous_balance: number;
+		/** Lo que se paga de esa factura (ImpPagado), en la moneda de la factura. */
+		amount: number;
+		/** Saldo insoluto después de este pago (ImpSaldoInsoluto). */
+		remaining: number;
+		/** Unidades de la moneda de la factura por una de la del pago (EquivalenciaDR); 1 si es la misma. */
+		equivalence: number;
+		/** Los impuestos de la factura que cubre este pago (ImpuestosDR). rate null: exento. */
+		taxes: {
+			/** Impuesto: isr, iva o ieps (ImpuestoRet 001, 002, 003). */
+			tax: "iva" | "isr" | "ieps";
+			/** Total retenido (MontoTotRet). */
+			withheld: boolean;
+			/** Tasa en por ciento (TasadeTraslado o TasadeRetencion). */
+			rate: number | null;
+			/** Base del impuesto retenido (BaseRet). */
+			base: number;
+			/** Monto retenido (MontoRet). */
+			amount: number;
+		}[];
+	}[];
+	/** Lo que conviene revisar antes de timbrar, como un tipo de cambio lejos del oficial; no impide timbrar. */
+	warnings: string[];
+}
+
+/** La devolución de un cliente en Compras y gastos › Por recibir: lo que regresa una nota de crédito relacionada 03. */
+export interface Restock {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "restock";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** La nota de crédito (inv_…). */
+	credit_note: string;
+	/** El almacén (whs_…) al que entra si no manda otro. */
+	warehouse: string | null;
+	/** pending: nada ha entrado; partially_received: falta algo; received: entró todo; canceled: la nota se canceló; closed: se cerró en la app sin recibir más. */
+	status: "pending" | "partially_received" | "received" | "canceled" | "closed";
+	/** Los productos con existencias que regresan. */
+	items: {
+		/** La línea, para `items` al recibirla: 0 es la primera. */
+		line: number;
+		/** El producto (prd_…). */
+		product: string | null;
+		/** Descripción del concepto (Descripcion), hasta 1,000 caracteres. */
+		description: string | null;
+		/** Las unidades que regresa la nota. Si la nota es por importe, las que vendió la factura. */
+		quantity: number;
+		/** Las que ya entraron al almacén. */
+		quantity_received: number;
+	}[];
+}
+
 /** Las facturas de un emisor en un periodo, en un ZIP o en Excel. */
 export interface Export {
 	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
@@ -3360,6 +3485,8 @@ export interface Export {
 	from: string | null;
 	/** Hasta qué día (incluido), por la fecha de emisión. */
 	to: string | null;
+	/** El RFC del proveedor, en un expediente de materialidad (POST /v1/materiality_dossiers); null en las demás. */
+	materiality_supplier: string | null;
 	/** Tipo de comprobante (TipoDeComprobante): I ingreso, E egreso, P pago, T traslado, N nómina. */
 	type: "I" | "E" | "P" | "T" | "N" | null;
 	/** processing: se está generando. completed: listo para descargar. failed: falló (ver error); pídala otra vez. expired: pasaron 30 días y el archivo se borró. */
@@ -3551,14 +3678,18 @@ export interface InvoiceBatch {
 		reference: string | null;
 		/** processing, valid (timbrada) o failed (no se timbró; ver error). */
 		status: "processing" | "valid" | "failed";
-		/** La factura timbrada (inv_…). */
+		/** La factura (inv_…): la timbrada, o la que el SAT rechazó (status dice cuál). */
 		invoice: string | null;
 		/** Folio fiscal que asigna el SAT (UUID del Timbre Fiscal Digital), en mayúsculas. */
 		uuid: string | null;
 		/** Total en la moneda del comprobante (Total). */
 		total: number;
-		/** Por qué no se timbró. */
+		/** Por qué no se timbró, en español. */
 		error: string | null;
+		/** El código con que el SAT o el PAC la rechazó (CFDI40145…); null si no la rechazaron ellos. */
+		sat_code: string | null;
+		/** El dato de esa factura que hay que corregir (customer, use, items, issuer), si el código lo dice. */
+		param: string | null;
 		/** Solo en la respuesta de POST /v1/invoice_batches: los avisos de esta factura antes de timbrarla, los mismos que daría POST /v1/invoices. Se timbra como se mandó. */
 		warnings?: string[];
 	}[];
@@ -3578,7 +3709,7 @@ export interface PayrollBatch {
 	name: string;
 	/** fiscalisto: Fiscalisto calculó cada recibo (receipts); external: se timbraron los importes de su sistema (external_receipts). */
 	calculation: "fiscalisto" | "external";
-	/** processing: timbrando. completed: ya no queda ningún recibo por timbrar. */
+	/** processing: timbrando. completed: ya se intentaron todos los recibos; alguno puede seguir esperando la respuesta del PAC (processing mayor que 0). */
 	status: "processing" | "completed";
 	/** Cuántos recibos tiene el lote. */
 	total: number;
@@ -3586,7 +3717,7 @@ export interface PayrollBatch {
 	stamped: number;
 	/** Cuántos no se timbraron (cada uno con su error). */
 	failed: number;
-	/** Cuántos faltan por timbrar. */
+	/** Cuántos faltan: los que no se han mandado a timbrar y los que esperan la respuesta del PAC. Con el lote completed, cada uno de estos termina con su invoice.stamped o invoice.failed. */
 	processing: number;
 	/** Cuándo se creó, ISO 8601 con la hora de la Ciudad de México (-06:00). */
 	created_at: string | null;
@@ -3606,7 +3737,7 @@ export interface PayrollBatch {
 		name: string | null;
 		/** Estado del objeto. */
 		status: "processing" | "valid" | "failed";
-		/** El recibo (inv_…, una factura tipo N); también el que el SAT rechazó. */
+		/** El recibo (inv_…, una factura tipo N): el timbrado, el que el SAT rechazó o el que espera la respuesta del PAC. null si todavía no se manda a timbrar o no llegó a ser factura. */
 		invoice: string | null;
 		/** Folio fiscal que asigna el SAT (UUID del Timbre Fiscal Digital), en mayúsculas. */
 		uuid: string | null;
@@ -3716,6 +3847,8 @@ export interface PayrollBankFile {
 		amount: number;
 		/** La CLABE a donde se paga. */
 		clabe: string;
+		/** true si la CLABE del empleado cambió desde su última nómina pagada: confírmela con la persona antes de subir el archivo. */
+		clabe_changed: boolean;
 		/** true: a otro banco por SPEI; false: a una cuenta del mismo banco. */
 		spei: boolean;
 		/** Serie y folio de los recibos que paga. */
@@ -4079,7 +4212,7 @@ export interface EmployeePortal {
 	livemode: boolean;
 	/** El empleado (emp_…). */
 	employee: string;
-	/** Su enlace personal (sin cuenta) para ver, descargar y firmar de recibido sus recibos y pedir vacaciones; null si está apagado. */
+	/** Su enlace personal (sin cuenta) para ver, descargar y firmar de recibido sus recibos y pedir vacaciones; null si está apagado o si quien creó la llave no puede editar Nómina. */
 	url: string | null;
 	/** Cuándo se hizo el enlace. */
 	enabled_at: string | null;
@@ -4153,7 +4286,7 @@ export interface VacationRequest {
 	from: string;
 	/** El último día (AAAA-MM-DD). */
 	to: string;
-	/** Los días que descuenta de sus vacaciones: los laborables entre las fechas (sin domingos ni días de descanso obligatorio), o los que se aprobaron. */
+	/** Los días que descuenta de sus vacaciones: los laborables entre las fechas (sin sus descansos en Asistencia, o los domingos si no tiene horario ahí, ni días de descanso obligatorio), o los que se aprobaron. */
 	days: number;
 	/** La nota del empleado. */
 	note: string | null;
@@ -4305,6 +4438,86 @@ export interface EmployeeRaise {
 	}[];
 }
 
+/** Una importación de empleados: qué pasó con cada uno. */
+export interface EmployeeImport {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "employee_import";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** iss_… */
+	issuer: string;
+	/** Cuántos empleados se dieron de alta. */
+	created: number;
+	/** Cuántos ya existían y se cambiaron (update_existing). */
+	updated: number;
+	/** Cuántos se dejaron como estaban: ya existían o venían repetidos. */
+	skipped: number;
+	/** Cuántos no se guardaron (cada uno con su error). */
+	failed: number;
+	/** Cuántos saldos de vacaciones se guardaron. */
+	vacation_balances_saved: number;
+	/** Qué pasó con cada empleado, en el orden en que los mandó. */
+	employees: {
+		/** Su posición en employees, desde 0. */
+		index: number;
+		/** El RFC que mandó. */
+		tax_id: string;
+		/** created (nuevo), updated (ya existía y se cambió), skipped (ya existía o venía repetido) o failed (no se guardó). */
+		status: "created" | "updated" | "skipped" | "failed";
+		/** El empleado (emp_…), también el que ya existía, o null. */
+		employee: string | null;
+		/** Por qué no se guardó, o qué parte suya no se guardó (su saldo de vacaciones). */
+		error: string | null;
+	}[];
+}
+
+/** El reparto de la PTU de un año entre los empleados del emisor (LFT arts. 123 a 127). No guarda ni timbra nada. */
+export interface PtuDistribution {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "ptu_distribution";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** iss_… */
+	issuer: string;
+	/** El año de las utilidades. */
+	year: number;
+	/** El día de pago con que se calculó. */
+	payment_date: string;
+	/** La PTU a repartir que mandó. */
+	amount: number;
+	/** Lo que suman las partes de los empleados. */
+	distributed: number;
+	/** Lo que no se reparte por los topes, más los centavos del redondeo (puede ser negativo por centavos). */
+	remaining: number;
+	/** Los empleados que trabajaron ese año. */
+	employees: {
+		/** emp_… */
+		employee: string;
+		/** Su número de empleado. */
+		number: string;
+		/** Su nombre. */
+		name: string;
+		/** false: no participa (excluded, sin días trabajados, o eventual con menos de 60 días). */
+		participates: boolean;
+		/** Los días del año que se le contaron. */
+		days_worked: number;
+		/** Días de incapacidad de sus recibos de ese año, que siguen contados en days_worked: si fueron por enfermedad general, réstelos y mande days_worked (LFT art. 127 fr. IV). */
+		disability_days: number;
+		/** El salario del año que se le contó. */
+		salary: number;
+		/** Su parte de la mitad que va por días. */
+		by_days: number;
+		/** Su parte de la mitad que va por salario. */
+		by_salary: number;
+		/** El tope que se le aplicó (LFT art. 127 fr. VIII), o null si no lo alcanza. */
+		cap: number | null;
+		/** Lo que le toca: el ptu_amount de su recibo extraordinario con kind ptu. */
+		ptu_amount: number;
+		/** true: su contrato es por hora (07) y se contó como de planta. Si es eventual, mande temporary true. */
+		confirm_contract: boolean;
+	}[];
+}
+
 /** Una prenómina pedida para aprobación: con ella aprobada se timbran sus recibos, con esos importes. */
 export interface PayrollApproval {
 	/** pap_… */
@@ -4383,7 +4596,7 @@ export interface PayrollCost {
 	issuer: string;
 	/** Año (Ejercicio). */
 	year: number;
-	/** Si las cuotas del patrón y el ISN del año se pueden calcular. */
+	/** Si las cuotas del patrón y el ISN se pueden calcular en todos los meses del reporte; en los que no, van en null. */
 	rates_loaded: boolean;
 	/** Cada mes con recibos, del más antiguo al más reciente. */
 	months: {
@@ -5173,7 +5386,7 @@ export interface ClimateSurvey {
 		answered: number;
 		/** Cuántas respuestas hacen falta para mostrar resultados (5). */
 		min_group: number;
-		/** true con menos de min_group respuestas: no se muestra nada, para que no se distinga lo que contestó cada quien. */
+		/** true mientras la encuesta sigue abierta o con menos de min_group respuestas: no se muestra nada, para que no se distinga lo que contestó cada quien. */
 		hidden: boolean;
 		/** La calificación final, por categoría y por dominio (Guías II y III). */
 		nom035: {
@@ -5227,7 +5440,7 @@ export interface ClimateSurvey {
 				/** Nivel educativo (nivelEducativo). */
 				level: string;
 			}[];
-			/** Departamentos con menos de min_group respuestas, que no se muestran. */
+			/** Departamentos que no se muestran: con menos de min_group respuestas, o los que harían deducir por resta lo que contestaron los demás. */
 			hidden_departments: number;
 		} | null;
 		/** Encuesta de clima: cada pregunta. */
@@ -5249,7 +5462,7 @@ export interface ClimateSurvey {
 			/** text: las respuestas, en orden alfabético y sin nombre. */
 			texts: string[] | null;
 		}[] | null;
-		/** Guía I: cuántos dijeron «Sí» (los nombres, en traumatic_events). */
+		/** Guía I: cuántos dijeron «Sí» (los nombres, en traumatic_events); null si la encuesta no la lleva o, si quien creó la llave no puede editar Nómina, hasta que se cierra con min_group respuestas o más. */
 		traumatic: {
 			/** Quienes dijeron haber vivido un acontecimiento traumático severo. */
 			yes: number;
@@ -5577,7 +5790,7 @@ export interface ReviewResult {
 		answers: number;
 		/** Su promedio. */
 		score: number | null;
-		/** Menos respuestas que anonymous_min: no cuenta ni se muestra. */
+		/** Con el ciclo abierto, falta alguno de ellos por contestar, o son menos respuestas que anonymous_min: no cuentan ni se muestran. */
 		hidden: boolean;
 	}[];
 	/** La calificación de cada competencia. */
@@ -6396,6 +6609,15 @@ export interface TestClock {
 		quotes_expired: number;
 		/** Facturas globales de tickets timbradas en el camino. */
 		global_invoices: number;
+		/** Lo que tocaba timbrar y no se timbró, con su último error. Una factura global de un año que todavía no empieza en la hora real siempre sale aquí: el SAT no acepta ese año. */
+		failed: {
+			/** Tipo de comprobante (TipoDeComprobante): I ingreso, E egreso, P pago, T traslado, N nómina. */
+			type: "recurring_invoice" | "global_invoice";
+			/** La factura recurrente (rin_…) o la factura global (glb_…), si llegó a existir. */
+			id: string | null;
+			/** Por qué no se timbró. */
+			error: string;
+		}[];
 	};
 	/** true si se detuvo antes de requested_time porque ya timbró 25 comprobantes en esta solicitud: adelántelo otra vez para seguir. */
 	stopped_early?: boolean;
@@ -6554,6 +6776,19 @@ export interface SatInvoice {
 	};
 	/** Su estado en el SAT cuando se revisó: active (vigente) o canceled. null si aún no se revisa. */
 	sat_status: "active" | "canceled" | null;
+	/** Solo emitidas: cómo va su cancelación. Null si nadie la ha pedido o si ya se canceló (sat_status canceled). */
+	cancellation: {
+		/** processing: se está pidiendo en el portal del SAT (uno o dos minutos, o más si el portal falla); pending: el SAT la tiene y el cliente debe aceptarla; rejected: el cliente la rechazó; expired: venció el plazo sin cancelarse; failed: no se pudo pedir (error dice por qué). En las tres últimas la factura sigue vigente y puede pedirse de nuevo. */
+		status: "processing" | "pending" | "rejected" | "expired" | "failed";
+		/** El motivo con que se pidió en Fiscalisto, o null si se pidió en otro lado. */
+		motive: string | null;
+		/** Con motivo 01, el UUID de la factura que la sustituye. */
+		substitution: string | null;
+		/** Con failed, por qué no se canceló. */
+		error: string | null;
+		/** Cuándo se pidió. */
+		requested_at: string | null;
+	} | null;
 	/** Solo recibidas, marcadas con mark_paid, en la app o por una regla: without_complement true en una PPD pagada sin complemento de pago (el SAT la sigue viendo sin pagar); false en una PUE, donde solo se anotó de dónde salió el dinero. */
 	paid_otherwise: {
 		/** true: una PPD pagada sin complemento, fuera de Por pagar. false: una PUE, ya pagada, con su origen del dinero. */
@@ -6575,6 +6810,8 @@ export interface SatInvoice {
 	cost_center: string | null;
 	/** El número de cuenta de su catálogo en que se registra su ingreso o gasto en vez de la de su categoría (en la app, en una regla de Ajustes › Reglas o con account). Null: la de su categoría. */
 	account: string | null;
+	/** Solo recibidas: su categoría de gasto, que da su cuenta contable (la pone la IA, una regla, su proveedor o una persona; se cambia con category). Null si aún no tiene o es emitida. */
+	category: string | null;
 	/** Sus etiquetas, por nombre. automatic: true en las que puso una regla (la orden de compra a la que se vinculó o una regla de Ajustes › Reglas). Cámbielas con POST /v1/sat_invoices/{id}. */
 	tags: {
 		/** La etiqueta (tag_…). */
@@ -6585,6 +6822,13 @@ export interface SatInvoice {
 		color: string;
 		/** true si la puso una regla (su orden de compra o Ajustes › Reglas), no una persona. */
 		automatic: boolean;
+	}[];
+	/** Lo que Fiscalisto encontró en ella. Se marcan con POST /v1/sat_invoices/{id}/review_findings. */
+	findings: {
+		/** El tipo de hallazgo (code de GET /v1/sat_findings). */
+		code: string;
+		/** Cuándo alguien lo marcó como revisado; null sin revisar. */
+		reviewed_at: string | null;
 	}[];
 	/** La descarga (sdl_…) que la trajo, o null. */
 	sat_download: string | null;
@@ -7698,7 +7942,7 @@ export interface ExpenseItem {
 	foreign_amount: number | null;
 	/** Su moneda (USD, EUR…), o null. */
 	foreign_currency: string | null;
-	/** Cuántas personas comieron (en alimentos el tope es por persona). */
+	/** Cuántas personas comieron, noches de hospedaje o días de renta de auto (el tope es por cada una). */
 	people: number;
 	/** Cómo se pagó: tarjeta_empresa, tarjeta_propia, efectivo, transferencia u otro, o null. */
 	payment: "tarjeta_empresa" | "tarjeta_propia" | "efectivo" | "transferencia" | "otro" | null;
@@ -9261,14 +9505,14 @@ export interface CompanyReport {
 		paid_share: number | null;
 		/** Días promedio de la factura al pago. */
 		days_to_pay: number | null;
-		/** Nómina que timbró: lo que percibieron sus trabajadores, antes de deducciones. */
-		payroll_paid: number;
+		/** Nómina que timbró: lo que percibieron sus trabajadores, antes de deducciones. null si quien pregunta no tiene permiso de ver Nómina. */
+		payroll_paid: number | null;
 		/** Sueldos que recibió de sus patrones (recibos de nómina a su RFC), antes de deducciones: lo que gana una persona física asalariada. */
 		payroll_received: number;
 		/** Lo que de verdad recibió de esos sueldos: el total de los recibos, después del ISR retenido y las deducciones. */
 		payroll_received_net: number;
-		/** Ingresos menos gastos y nómina. */
-		profit: number;
+		/** Ingresos menos gastos y nómina. null si payroll_paid es null. */
+		profit: number | null;
 		/** Lo que queda, por ciento de ingresos. */
 		margin: number | null;
 	}[];
@@ -9738,6 +9982,8 @@ export interface Ticket {
 	invoice: string | null;
 	/** La factura global (inv_…) en que entró, o null. */
 	global_invoice: string | null;
+	/** true: su factura global se canceló y el ticket no entra solo en otra. Factúrelo a su cliente o genere la global de su periodo otra vez con POST /v1/global_invoices. */
+	global_on_hold: boolean;
 	/** Lo que ya cubren las facturas de un ticket dividido en varias (la autofactura lo permite con `split_max`), con impuestos. 0 si no se ha dividido; un ticket `pending` con más de 0 tiene `total - invoiced_amount` por facturar con el mismo código, y un ticket `invoiced` dividido tiene `invoice` null. */
 	invoiced_amount: number;
 	/** A quién se facturó, o null. */
@@ -9759,6 +10005,40 @@ export interface Ticket {
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata: Record<string, string>;
 	/** Cuándo se registró. */
+	created_at: string | null;
+}
+
+/** Una factura global de tickets: el CFDI a público en general con las ventas de un periodo que nadie facturó. */
+export interface GlobalInvoice {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "global_invoice";
+	/** El emisor de los tickets. */
+	issuer: string;
+	/** stamping (se está timbrando), stamped, failed (el SAT la rechazó: vea error; sus tickets siguen pendientes), unknown (no llegó la respuesta: reintente) o canceled. */
+	status: "stamping" | "stamped" | "failed" | "unknown" | "canceled";
+	/** El primer día de su periodo (AAAA-MM-DD). */
+	period_start: string;
+	/** El último día de su periodo (AAAA-MM-DD). */
+	period_end: string;
+	/** c_Periodicidad: 01 diaria, 02 semanal o 04 mensual. */
+	periodicity: string;
+	/** La moneda de sus tickets (c_Moneda). */
+	currency: string;
+	/** La sucursal de la frontera que la expide; null, la Matriz. */
+	branch: string | null;
+	/** Cuántos tickets tomó. */
+	ticket_count: number;
+	/** Lo que suman, impuestos incluidos. */
+	total: number;
+	/** Su CFDI (inv_…), o null si no se timbró. */
+	invoice: string | null;
+	/** Por qué no se timbró, o null. */
+	error: string | null;
+	/** Cuándo se generó. */
 	created_at: string | null;
 }
 
@@ -10331,6 +10611,209 @@ export interface AccountingSettings {
 	party_subaccounts: boolean;
 }
 
+/** Lo que el ISR de un ejercicio necesita y los CFDI no dicen, como «Ajustes del cálculo» en Impuestos. */
+export interface IncomeTaxSettings {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "income_tax_settings";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor. */
+	issuer: string;
+	/** El ejercicio. */
+	year: number;
+	/** El régimen con que se calcula; null si aún no se sabe (no hay constancia ni se ha guardado). */
+	regime: "corporation" | "business_activity" | "rental" | "resico" | "resico_corporation" | "primary_sector" | "transport_coordinator" | null;
+	/** Coeficiente de utilidad (persona moral). */
+	profit_coefficient: number;
+	/** PTU pagada en el año. */
+	profit_sharing_paid: number;
+	/** Pérdidas fiscales por amortizar. */
+	tax_losses: number;
+	/** Primer ejercicio de una persona moral. */
+	first_year: boolean;
+	/** true: las prestaciones exentas no bajaron, y se deduce el 53% de ellas. */
+	payroll_exemptions_not_reduced: boolean;
+	/** El ISR provisional ya pagado, por mes (1 a 12). */
+	payments: Record<string, number>;
+	/** Solo con regime rental; null en los demás. */
+	rental: {
+		/** flat_35, actual o null si aún no la elige. */
+		deduction: "flat_35" | "actual" | null;
+		/** Paga cada trimestre. */
+		quarterly: boolean;
+		/** El predial pagado, por mes. */
+		property_tax: Record<string, number>;
+	} | null;
+	/** RESICO persona física que vive solo de actividades del campo o la pesca. */
+	agricultural_only: boolean;
+	/** primary_sector: paga ISR, IVA y retenciones por semestre. */
+	semiannual_payments: boolean;
+	/** Dictamina sus estados financieros ese ejercicio. */
+	audited_statements: boolean;
+	/** El porcentaje de ingresos en la región fronteriza, o null sin el estímulo. */
+	border_region_percent: number | null;
+	/** Si las deducciones de su última declaración anual pasaron de 96.67% de sus ingresos, o null. */
+	deductions_limit: "up_to_limit" | "over_limit" | null;
+	/** Si acredita el IEPS que le trasladan; null: se presume. */
+	ieps_creditable: boolean | null;
+	/** Lo mismo por clase de bien (A, beer, B, C, D, F, G, H, I, J). */
+	ieps_creditable_classes: Record<string, boolean>;
+	/** La actividad en que usa su otra maquinaria y equipo, o null. */
+	machinery_activity: string | null;
+}
+
+/** El resultado de importar un catálogo. */
+export interface LedgerAccountImport {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "ledger_account_import";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor. */
+	issuer: string;
+	/** Cuántas cuentas se agregaron. */
+	added: number;
+	/** Cuántas no. */
+	skipped: number;
+	/** Cada cuenta que mandó, en su orden. */
+	data: {
+		/** El número de cuenta que mandó. */
+		number: string;
+		/** added (se agregó) o skipped (no). */
+		status: "added" | "skipped";
+		/** Por qué no se agregó; null si se agregó. */
+		reason: string | null;
+	}[];
+}
+
+/** Un proveedor del extranjero, sin CFDI, de los de la DIOT (tipo de tercero 05). */
+export interface ForeignSupplier {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "foreign_supplier";
+	/** El emisor. */
+	issuer: string;
+	/** Su número de identificación fiscal en su país. */
+	tax_number: string;
+	/** Su nombre o razón social. */
+	name: string;
+	/** Su país, con la clave de tres letras de la DIOT. */
+	country: string;
+	/** Su jurisdicción fiscal, solo con country ZZZ. */
+	jurisdiction: string | null;
+	/** El tipo de operación de la DIOT: goods_sale (02), professional_services (03) o import (07). */
+	operation: "goods_sale" | "professional_services" | "import";
+	/** Su RFC en México, o null. */
+	rfc: string | null;
+	/** Plataforma de servicios digitales inscrita en el RFC: el IVA de su comprobante se acredita. */
+	digital_services: boolean;
+	/** La cuenta en que se registran sus operaciones; null: Gastos sin categoría. */
+	account: string | null;
+}
+
+/** Lo que un emisor pagó en un mes a un proveedor extranjero: entra a su DIOT, su IVA, su ISR y su contabilidad. */
+export interface ForeignOperation {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "foreign_operation";
+	/** El emisor que la pagó y la declara. */
+	issuer: string;
+	/** El proveedor extranjero (fsu_…). */
+	supplier: string;
+	/** El mes en que se pagó (AAAA-MM). */
+	month: string;
+	/** Bienes tangibles importados. */
+	goods: {
+		/** El valor, sin IVA. */
+		value: number;
+		/** Devoluciones, descuentos y bonificaciones. */
+		returns: number;
+		/** El IVA pagado. */
+		iva: number;
+		/** La parte de ese IVA que no se acredita. */
+		iva_not_creditable: number;
+	};
+	/** Servicios e intangibles. */
+	services: {
+		/** El valor, sin IVA. */
+		value: number;
+		/** Devoluciones, descuentos y bonificaciones. */
+		returns: number;
+		/** El IVA pagado. */
+		iva: number;
+		/** La parte de ese IVA que no se acredita. */
+		iva_not_creditable: number;
+	};
+	/** Importaciones exentas. */
+	exempt: number;
+	/** Actos no objeto del IVA. */
+	not_subject: number;
+	/** La moneda en que se capturó. Los importes de arriba siempre son pesos. */
+	currency: string;
+	/** Pesos por unidad; null en pesos. */
+	exchange_rate: number | null;
+	/** El día en que se pagó; null en pesos. */
+	paid_on: string | null;
+	/** Los importes en su moneda, como se capturaron; null en pesos. */
+	original_amounts: {
+		/** Bienes tangibles importados. */
+		goods: {
+			/** El valor, sin IVA. */
+			value: number;
+			/** Devoluciones, descuentos y bonificaciones. */
+			returns: number;
+			/** El IVA pagado. */
+			iva: number;
+			/** La parte de ese IVA que no se acredita. */
+			iva_not_creditable: number;
+		};
+		/** Servicios e intangibles. */
+		services: {
+			/** El valor, sin IVA. */
+			value: number;
+			/** Devoluciones, descuentos y bonificaciones. */
+			returns: number;
+			/** El IVA pagado. */
+			iva: number;
+			/** La parte de ese IVA que no se acredita. */
+			iva_not_creditable: number;
+		};
+		/** Importaciones exentas. */
+		exempt: number;
+		/** Actos no objeto del IVA. */
+		not_subject: number;
+	} | null;
+	/** Su nota, o null. */
+	note: string | null;
+}
+
+/** Una solicitud de evidencia a un proveedor, que la contesta en su portal. */
+export interface MaterialityEvidenceRequest {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "materiality_evidence_request";
+	/** El emisor que recibió las facturas. */
+	issuer: string;
+	/** El RFC del proveedor. */
+	supplier_tax_id: string;
+	/** Los UUID de las facturas. */
+	invoices: string[];
+	/** Qué se le pidió: contract, delivery, photo o payment. */
+	kinds: ("contract" | "delivery" | "photo" | "payment")[];
+	/** El mensaje al proveedor, o null. */
+	note: string | null;
+	/** true: también salió por correo. false: solo está en su portal (no tiene correo registrado, o es de pruebas). */
+	emailed: boolean;
+}
+
 /** La revaluación cambiaria de un mes (NIF B-15): las facturas PPD en otra moneda que seguían pendientes al cierre, lo que se debe por moneda con el tipo de cambio de cierre que sugerimos (el FIX del DOF) y la póliza de ajuste que registra la diferencia, si ya se registró. */
 export interface FxRevaluation {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
@@ -10392,6 +10875,8 @@ export interface FxRevaluation {
 	}[];
 	/** La póliza de revaluación (mje_…) si ya se registró, o null. Es una póliza a mano de tipo adjustment con reverse_next_month. */
 	manual_entry: string | null;
+	/** true si la póliza registrada ya no coincide con las facturas pendientes y los saldos de banco al cierre, por ejemplo porque después se canceló una factura. Regístrela de nuevo, o quítela si ya no queda nada que revaluar. */
+	outdated: boolean;
 }
 
 /** Las cuotas patronales de un mes en la contabilidad: lo que la empresa debe al IMSS, al SAR y al Infonavit por los días del mes según sus recibos de nómina timbrados, el impuesto sobre nómina del mes y la póliza de provisión que los registra, si ya se registró. */
@@ -11024,6 +11509,8 @@ export interface AnnualReturn {
 	taxable_income: number;
 	/** Los ingresos nominales del artículo 14: los acumulables sin el ajuste anual por inflación acumulable. */
 	nominal_income: number;
+	/** Las notas de crédito emitidas en el ejercicio, sin las que aplican un anticipo: no bajan `taxable_income` y ya están en `deductions` (artículo 25, fracción I). */
+	credit_notes: number;
 	/** Las deducciones autorizadas, después del límite del artículo 78-B. */
 	deductions: number;
 	/** true si le aplican los límites del Capítulo X (desde 2027: más de $50 millones de ingresos, con utilidad fiscal y sin excepción del artículo 78-E). */
@@ -11046,7 +11533,7 @@ export interface AnnualReturn {
 			amount: number;
 			/** AAAA-MM de su última actualización. */
 			updated_to: string;
-			/** El factor de actualización hasta junio del año (artículo 57, cuarto párrafo; CFF 17-A), al diezmilésimo y nunca menor que 1; 1 si el año no aplica nada. */
+			/** El factor de actualización hasta junio del año (artículo 57, cuarto párrafo, o 109, fracción I; CFF 17-A), al diezmilésimo y nunca menor que 1; 1 si el año no aplica nada. */
 			factor: number;
 			/** amount por factor. */
 			updated_amount: number;
@@ -11114,7 +11601,7 @@ export interface AnnualReturn {
 			amount: number;
 			/** AAAA-MM de su última actualización. */
 			updated_to: string;
-			/** El factor de actualización hasta junio del año (artículo 57, cuarto párrafo; CFF 17-A), al diezmilésimo y nunca menor que 1; 1 si el año no aplica nada. */
+			/** El factor de actualización hasta junio del año (artículo 57, cuarto párrafo, o 109, fracción I; CFF 17-A), al diezmilésimo y nunca menor que 1; 1 si el año no aplica nada. */
 			factor: number;
 			/** amount por factor. */
 			updated_amount: number;
@@ -11144,6 +11631,8 @@ export interface AnnualReturn {
 	withheld_tax: number;
 	/** Positivo: ISR a cargo. Negativo: saldo a favor. */
 	balance: number;
+	/** Lo que sus libros sugieren revisar antes de declarar, en español: compras deducidas sin inventario final, ISR retenido por el banco sin constancia, anticipos a socios sin capturar, donativos o activos fijos vendidos. No cambia ningún importe. Vacío si no hay nada. */
+	notices: string[];
 	/** El coeficiente de utilidad para los pagos provisionales del año siguiente (artículo 14), al diezmilésimo. null sin utilidad fiscal: se usa el del último ejercicio que la tuvo, de hasta cinco años atrás. De 2027 a 2030 la utilidad fiscal con que se calcula suma la deducción inmediata del Plan México (immediate_deduction). */
 	profit_ratio: number | null;
 	/** La deducción inmediata del Plan México de bienes nuevos de activo fijo del ejercicio, actualizada (disposiciones transitorias de la Ley del ISR, DOF 13-11-2026, Artículo Tercero A fr. I inciso b): ya está en deductions. 0 sin ella. */
@@ -11159,17 +11648,106 @@ export interface AnnualReturn {
 	};
 	/** El ISR del artículo 10 (dividendos que no salieron de la CUFIN, de este año y los dos anteriores) acreditado contra el ISR del ejercicio; ya restado en balance. */
 	dividend_tax_credited: number;
+	/** El ISR pagado en el extranjero (artículo 5), capturado con foreign_tax. */
+	foreign_tax: {
+		/** Lo acreditado contra el ISR del ejercicio, con lo pendiente de años anteriores; ya restado en balance. */
+		credited: number;
+		/** Lo que pasa de los límites: no se acredita ni se deduce, y resta de la utilidad fiscal neta (artículo 77). */
+		not_creditable: number;
+		/** Un renglón por país: el límite de uno no se usa en otro. */
+		countries: {
+			/** El país. */
+			country: string;
+			/** Los ingresos de ese país. */
+			income: number;
+			/** Las deducciones de ese ingreso, con la parte proporcional de las comunes. */
+			deductions: number;
+			/** income menos deductions. */
+			tax_profit: number;
+			/** El ISR retenido o pagado allá. */
+			tax_paid: number;
+			/** El 30% de tax_profit: hasta ahí se acredita tax_paid (artículo 5, sexto párrafo). */
+			limit: number;
+			/** El ISR de las sociedades extranjeras que corresponde a sus dividendos, que también es ingreso acumulable. */
+			corporate_tax: number;
+			/** El límite de corporate_tax: el 30% del dividendo más ese ISR, menos lo acreditable de tax_paid (artículo 5, séptimo párrafo). */
+			corporate_tax_limit: number;
+			/** Lo que queda dentro de los límites. */
+			creditable: number;
+			/** Lo que pasa de los límites. */
+			not_creditable: number;
+		}[];
+		/** Lo pendiente de los diez ejercicios anteriores. */
+		pending: {
+			/** El ejercicio en que nació. */
+			year: number;
+			/** Lo que quedaba, actualizado hasta updated_to. */
+			amount: number;
+			/** AAAA-MM de su última actualización. */
+			updated_to: string;
+			/** El factor de actualización hasta junio del año (artículo 57, cuarto párrafo, o 109, fracción I; CFF 17-A), al diezmilésimo y nunca menor que 1; 1 si el año no aplica nada. */
+			factor: number;
+			/** amount por factor. */
+			updated_amount: number;
+			/** Lo aplicado este año. */
+			applied: number;
+			/** Lo que queda para los años siguientes. */
+			remaining: number;
+			/** AAAA-MM hasta el que está remaining. */
+			remaining_updated_to: string;
+			/** El último ejercicio en que se puede aplicar. */
+			last_year: number;
+			/** true si pasó su plazo: se perdió. */
+			expired: boolean;
+			/** true si algún INPC aún no se publica. */
+			estimated: boolean;
+		}[];
+		/** Los requisitos y lo que revisar. */
+		notices: string[];
+	};
+	/** Si es una declaración complementaria (CFF, artículo 32), la diferencia con lo ya pagado; null si es la normal. */
+	amendment: {
+		/** El ISR ya pagado con las declaraciones anteriores. */
+		paid: number;
+		/** El saldo a favor ya devuelto o compensado. */
+		refunded: number;
+		/** balance menos paid más refunded. Positivo: por pagar, más actualización y recargos desde el vencimiento de la anual (CFF, artículos 17-A y 21). Negativo: a favor. */
+		difference: number;
+	} | null;
+	/** Lo que se paga el día payment_date si la anual ya venció; null sin payment_date, a tiempo o sin saldo a cargo. Es un estimado: el portal del SAT da la cifra final. */
+	late_payment: {
+		/** El día en que venció la anual (AAAA-MM-DD). */
+		due_date: string;
+		/** El payment_date que mandó. */
+		payment_date: string;
+		/** El impuesto que falta pagar; en una complementaria, la diferencia contra lo ya pagado. */
+		amount: number;
+		/** INPC del mes anterior al del pago entre el del mes anterior al del vencimiento, al diezmilésimo y nunca menor que 1 (artículo 17-A del CFF). Si ese INPC no se ha publicado, el último publicado. */
+		inflation_factor: number;
+		/** La actualización de amount. */
+		inflation_adjustment: number;
+		/** Los meses o fracciones de retraso, hasta 60 (cinco años). */
+		months: number;
+		/** La suma de las tasas de cada mes: 0.0147 hasta 2025 y 0.0207 desde 2026 (artículo 21 del CFF y Ley de Ingresos). */
+		surcharge_rate: number;
+		/** Los recargos sobre el monto actualizado. */
+		surcharges: number;
+		/** amount más la actualización y los recargos. */
+		total: number;
+		/** En una complementaria, lo que le devolvieron o compensó de más. No está en total: sus recargos corren desde el día de esa devolución (artículo 22 del CFF). */
+		refund_to_return: number;
+	} | null;
 	/** Los estímulos fiscales capturados con tax_incentives: deducciones adicionales (LISR art. 186, Plan México, LIF 2026 art. 20 apartado A fr. VIII), estímulos de la LIF acreditables contra el ISR del ejercicio y créditos del Título VII. */
 	tax_incentives: {
 		/** Deducciones adicionales aplicadas antes de la PTU. */
 		additional_deductions: {
-			/** Hasta cuánto se aplican: los ingresos acumulables menos las deducciones autorizadas (0 si no hay utilidad). */
+			/** Hasta cuánto se aplican las de Plan México (training, innovation): los ingresos acumulables menos las deducciones autorizadas y las demás de esta lista, que no tienen tope (0 si no queda diferencia). */
 			cap: number;
 			/** Total en la moneda del comprobante (Total). */
 			total: number;
 			/** Lo restado de la utilidad antes de la PTU. */
 			applied: number;
-			/** Lo que no cupo; no pasa a otros ejercicios. */
+			/** Lo de Plan México que no cupo en cap; no pasa a otros ejercicios. */
 			not_applied: number;
 			/** Cada deducción adicional capturada. */
 			rows: {
@@ -11393,6 +11971,15 @@ export interface AnnualReturn {
 			/** AAAA-MM de su última actualización. */
 			updated_to: string;
 		}[];
+		/** El ISR del extranjero dentro del límite que queda por acreditar, hasta diez ejercicios. */
+		foreign_tax: {
+			/** El ejercicio en que nació. */
+			year: number;
+			/** Lo que queda por aplicar, actualizado hasta updated_to. */
+			amount: number;
+			/** AAAA-MM de su última actualización. */
+			updated_to: string;
+		}[];
 		/** Lo que queda de los créditos del Título VII. */
 		tax_credits: {
 			/** El artículo de la LISR: 189 (cine), 190 (teatro, artes, música, obras literarias), 202 (investigación y desarrollo de tecnología), 203 (deporte de alto rendimiento) o 204 (equipos de alimentación para vehículos eléctricos). */
@@ -11533,6 +12120,40 @@ export interface AnnualReturn {
 			/** ISR causado del ejercicio inmediato anterior, tope del 10% para los créditos de los artículos 189, 190 y 203. */
 			prior_year_income_tax: number | null;
 		};
+		/** El ISR pagado en el extranjero capturado. */
+		foreign_tax: {
+			/** Los renglones capturados. */
+			countries: {
+				/** El país. */
+				country: string;
+				/** Los ingresos de ese país. */
+				income: number;
+				/** Las deducciones solo de ese ingreso. */
+				deductions: number;
+				/** Las deducciones comunes con otros ingresos. */
+				shared_deductions: number;
+				/** El ISR retenido o pagado allá. */
+				tax_paid: number;
+				/** El ISR de las sociedades extranjeras que corresponde a sus dividendos, que también es ingreso acumulable. */
+				corporate_tax: number;
+			}[];
+			/** Lo pendiente de años anteriores. */
+			pending: {
+				/** El ejercicio en que nació. */
+				year: number;
+				/** Lo que queda por aplicar, actualizado hasta updated_to. */
+				amount: number;
+				/** AAAA-MM de su última actualización. */
+				updated_to: string;
+			}[];
+		};
+		/** Lo capturado de las declaraciones anteriores del ejercicio; null si es la normal. */
+		amendment: {
+			/** El ISR ya pagado con las declaraciones anteriores. */
+			paid: number;
+			/** El saldo a favor ya devuelto o compensado. */
+			refunded: number;
+		} | null;
 	};
 }
 
@@ -11623,6 +12244,100 @@ export interface IndividualAnnualReturn {
 			app_path: string | null;
 		}[];
 	}[];
+	/** El cálculo de cada venta de asset_sales, en el mismo orden; null en la que no lleva calculation. gain y years_held capturados se usan en lugar de los calculados. */
+	asset_sale_calculations: ({
+		/** La parte del precio exenta: la casa habitación, hasta 700,000 UDIS (artículo 93, fracción XIX, inciso a). */
+		exempt: number;
+		/** La parte gravada del precio. */
+		taxable_price: number;
+		/** El costo de adquisición actualizado; si es un inmueble, al menos el 10% del precio. */
+		updated_cost: number;
+		/** Se usó el mínimo del 10% del precio. */
+		minimum_cost_applied: boolean;
+		/** Mejoras y construcción posterior a la compra, actualizadas. */
+		updated_improvements: number;
+		/** Gastos de compra, actualizados, y gastos de venta. */
+		updated_expenses: number;
+		/** La parte de lo anterior que se resta del precio gravado. */
+		deductions: number;
+		/** La ganancia; negativa si es pérdida. */
+		gain: number;
+		/** Años completos entre la compra y la venta, al menos 1. */
+		years_held: number;
+		/** Terreno y construcción por separado, si se construyó después de comprar (artículo 200 del Reglamento); null si no. */
+		parts: {
+			/** El terreno. */
+			land: {
+				/** Su ganancia; negativa si es pérdida. */
+				gain: number;
+				/** Años completos, al menos 1. */
+				years_held: number;
+			};
+			/** La construcción, con las mejoras. */
+			construction: {
+				/** Su ganancia; negativa si es pérdida. */
+				gain: number;
+				/** Años completos, al menos 1. */
+				years_held: number;
+			};
+		} | null;
+		/** Lo que se suma a los demás ingresos del año: la ganancia entre los años, hasta 20 (artículo 120). */
+		accumulable: number;
+		/** El factor de actualización desde el mes de compra. */
+		inflation_factor: number;
+		/** Lo que hay que revisar, en español. */
+		notices: string[];
+	} | null)[];
+	/** Las pérdidas fiscales de la actividad empresarial y profesional (artículo 109, fracción I). */
+	business_losses: {
+		/** Lo que se restó este año. */
+		applied: number;
+		/** Lo que queda de los años anteriores después de este. */
+		remaining: number;
+		/** Cada pérdida de prior_losses_by_year y lo que este año hizo con ella; vacío si solo hay un monto sin año. */
+		rows: {
+			/** El ejercicio en que nació. */
+			year: number;
+			/** Lo que quedaba, actualizado hasta updated_to. */
+			amount: number;
+			/** AAAA-MM de su última actualización. */
+			updated_to: string;
+			/** El factor de actualización hasta junio del año (artículo 57, cuarto párrafo, o 109, fracción I; CFF 17-A), al diezmilésimo y nunca menor que 1; 1 si el año no aplica nada. */
+			factor: number;
+			/** amount por factor. */
+			updated_amount: number;
+			/** Lo aplicado este año. */
+			applied: number;
+			/** Lo que queda para los años siguientes. */
+			remaining: number;
+			/** AAAA-MM hasta el que está remaining. */
+			remaining_updated_to: string;
+			/** El último ejercicio en que se puede aplicar. */
+			last_year: number;
+			/** true si pasó su plazo: se perdió. */
+			expired: boolean;
+			/** true si algún INPC aún no se publica. */
+			estimated: boolean;
+		}[];
+		/** La pérdida de este año, actualizada de julio a diciembre; null si no hubo. */
+		new_loss: {
+			/** El ejercicio en que nació. */
+			year: number;
+			/** Lo que queda por aplicar, actualizado hasta updated_to. */
+			amount: number;
+			/** AAAA-MM de su última actualización. */
+			updated_to: string;
+		} | null;
+		/** Con lo que empieza el año siguiente, sin las que ya vencen. carry_forward lo pone ahí. */
+		next_year: {
+			/** El ejercicio en que nació. */
+			year: number;
+			/** Lo que queda por aplicar, actualizado hasta updated_to. */
+			amount: number;
+			/** AAAA-MM de su última actualización. */
+			updated_to: string;
+		}[];
+	};
 	/** Todos los ingresos, exentos incluidos: la base del tope de 15% del artículo 151. */
 	total_income: number;
 	/** Los ingresos acumulables, después de restar las pérdidas por intereses y por enajenación y las deducciones de arrendamiento mayores a sus ingresos (artículo 195 del Reglamento). */
@@ -11693,6 +12408,42 @@ export interface IndividualAnnualReturn {
 		/** El factor de la regla 3.17.3. */
 		factor: number;
 	} | null;
+	/** La complementaria contra la declaración que corrige (artículo 32 del CFF), si capturó lo ya pagado o devuelto. balance_due y balance_in_favor no cambian. */
+	amended_return: {
+		/** El ISR que ya pagó con la declaración que corrige. */
+		previously_paid: number;
+		/** El saldo a favor de esa declaración que ya le devolvieron o compensó. */
+		previously_refunded: number;
+		/** Lo que falta pagar, antes de actualización y recargos: balance_due más el ISR definitivo que se paga con la anual y lo devuelto de más, menos previously_paid. */
+		remaining_due: number;
+		/** Lo que pagó de más, que puede pedir como pago de lo indebido (artículo 22 del CFF). */
+		overpaid: number;
+		/** De balance_in_favor, lo que aún no le devuelven ni ha compensado. */
+		remaining_in_favor: number;
+	} | null;
+	/** Lo que se paga el día payment_date si la anual ya venció; null sin payment_date, a tiempo o sin saldo a cargo. Es un estimado: el portal del SAT da la cifra final. */
+	late_payment: {
+		/** El día en que venció la anual (AAAA-MM-DD). */
+		due_date: string;
+		/** El payment_date que mandó. */
+		payment_date: string;
+		/** El impuesto que falta pagar; en una complementaria, la diferencia contra lo ya pagado. */
+		amount: number;
+		/** INPC del mes anterior al del pago entre el del mes anterior al del vencimiento, al diezmilésimo y nunca menor que 1 (artículo 17-A del CFF). Si ese INPC no se ha publicado, el último publicado. */
+		inflation_factor: number;
+		/** La actualización de amount. */
+		inflation_adjustment: number;
+		/** Los meses o fracciones de retraso, hasta 60 (cinco años). */
+		months: number;
+		/** La suma de las tasas de cada mes: 0.0147 hasta 2025 y 0.0207 desde 2026 (artículo 21 del CFF y Ley de Ingresos). */
+		surcharge_rate: number;
+		/** Los recargos sobre el monto actualizado. */
+		surcharges: number;
+		/** amount más la actualización y los recargos. */
+		total: number;
+		/** En una complementaria, lo que le devolvieron o compensó de más. No está en total: sus recargos corren desde el día de esa devolución (artículo 22 del CFF). */
+		refund_to_return: number;
+	} | null;
 	/** Acciones vendidas en bolsa o mercado reconocido (art. 129), si las capturó o hay constancia. */
 	stock_exchange: {
 		/** La ganancia neta del año en bolsa. */
@@ -11758,6 +12509,29 @@ export interface IndividualAnnualReturn {
 		exit_month: number | null;
 		/** Al salir de RESICO: true si los pagos de los meses en RESICO quedan definitivos (regla 3.13.5, fr. I; ley desde 2027); false si se recalcula el año completo acreditando lo pagado (fr. II). */
 		prior_months_final: boolean;
+		/** Lo que se paga el día payment_date si la anual ya venció; null sin payment_date, a tiempo o sin saldo a cargo. Es un estimado: el portal del SAT da la cifra final. */
+		late_payment: {
+			/** El día en que venció la anual (AAAA-MM-DD). */
+			due_date: string;
+			/** El payment_date que mandó. */
+			payment_date: string;
+			/** El impuesto que falta pagar; en una complementaria, la diferencia contra lo ya pagado. */
+			amount: number;
+			/** INPC del mes anterior al del pago entre el del mes anterior al del vencimiento, al diezmilésimo y nunca menor que 1 (artículo 17-A del CFF). Si ese INPC no se ha publicado, el último publicado. */
+			inflation_factor: number;
+			/** La actualización de amount. */
+			inflation_adjustment: number;
+			/** Los meses o fracciones de retraso, hasta 60 (cinco años). */
+			months: number;
+			/** La suma de las tasas de cada mes: 0.0147 hasta 2025 y 0.0207 desde 2026 (artículo 21 del CFF y Ley de Ingresos). */
+			surcharge_rate: number;
+			/** Los recargos sobre el monto actualizado. */
+			surcharges: number;
+			/** amount más la actualización y los recargos. */
+			total: number;
+			/** En una complementaria, lo que le devolvieron o compensó de más. No está en total: sus recargos corren desde el día de esa devolución (artículo 22 del CFF). */
+			refund_to_return: number;
+		} | null;
 		/** De dónde sale cada cifra. */
 		sources: {
 			/** Descripción. */
@@ -11803,6 +12577,33 @@ export interface IndividualAnnualReturn {
 	captured: IndividualAnnualReturnCapture;
 }
 
+/** Lo que pasó al año siguiente de la declaración anual de una persona física. */
+export interface IndividualAnnualReturnCarryForward {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "individual_annual_return_carry_forward";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor. */
+	issuer: string;
+	/** El ejercicio del que salen. */
+	year: number;
+	/** El ejercicio al que pasan. */
+	to_year: number;
+	/** Las pérdidas que pasaron. */
+	losses: {
+		/** El ejercicio en que nació. */
+		year: number;
+		/** Lo que queda por aplicar, actualizado hasta updated_to. */
+		amount: number;
+		/** AAAA-MM de su última actualización. */
+		updated_to: string;
+	}[];
+	/** La suma de las pérdidas que pasaron. */
+	total_losses: number;
+	/** true si se pusieron en los pagos provisionales del año siguiente (no tenían pérdidas en Impuestos). */
+	provisional_payments_updated: boolean;
+}
+
 /** El borrador de la declaración anual de una persona moral del RESICO (artículos 206 a 215 de la Ley del ISR). */
 export interface ResicoAnnualReturn {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
@@ -11821,14 +12622,57 @@ export interface ResicoAnnualReturn {
 	income: number;
 	/** Las deducciones autorizadas pagadas en el año, las inversiones con los porcientos del artículo 209 (artículos 208 a 210). */
 	deductions: number;
+	/** El inventario que traía del régimen general y se deduce conforme se vende (transitorio 2022, fracción V, y regla 3.13.35 de la RMF 2026). */
+	general_regime_inventory: {
+		/** Lo pendiente de deducir al empezar el año. */
+		pending: number;
+		/** Lo que se dedujo este año por lo vendido, ya sumado en deductions. */
+		deducted: number;
+		/** Lo que pasa al año siguiente. */
+		remaining: number;
+	};
 	/** La PTU pagada en el año (artículos 9 y 211). */
 	profit_sharing_paid: number;
 	/** La utilidad fiscal: ingresos menos deducciones menos la PTU pagada, no menos de cero (artículo 212). */
 	tax_profit: number;
 	/** La pérdida fiscal del año: solo cuando las deducciones pasan los ingresos, más la PTU pagada (artículo 212). Se resta, actualizada, de la utilidad de los diez años siguientes (artículo 57). */
 	loss: number;
-	/** Las pérdidas de años anteriores aplicadas, las capturadas en Impuestos › ISR (artículos 57 y 212). */
+	/** Las pérdidas de años anteriores aplicadas (artículos 57 y 212): las de prior_losses o, sin ellas, el monto capturado en Impuestos › ISR, sin actualizar. */
 	prior_losses_applied: number;
+	/** Cada pérdida capturada por ejercicio con losses, actualizada y aplicada (artículo 57); vacío sin ellas. */
+	prior_losses: {
+		/** El ejercicio en que nació. */
+		year: number;
+		/** Lo que quedaba, actualizado hasta updated_to. */
+		amount: number;
+		/** AAAA-MM de su última actualización. */
+		updated_to: string;
+		/** El factor de actualización hasta junio del año (artículo 57, cuarto párrafo, o 109, fracción I; CFF 17-A), al diezmilésimo y nunca menor que 1; 1 si el año no aplica nada. */
+		factor: number;
+		/** amount por factor. */
+		updated_amount: number;
+		/** Lo aplicado este año. */
+		applied: number;
+		/** Lo que queda para los años siguientes. */
+		remaining: number;
+		/** AAAA-MM hasta el que está remaining. */
+		remaining_updated_to: string;
+		/** El último ejercicio en que se puede aplicar. */
+		last_year: number;
+		/** true si pasó su plazo: se perdió. */
+		expired: boolean;
+		/** true si algún INPC aún no se publica. */
+		estimated: boolean;
+	}[];
+	/** La pérdida de este año actualizada al último mes del ejercicio (artículo 57), lista para el siguiente. */
+	new_loss: {
+		/** El ejercicio en que nació. */
+		year: number;
+		/** Lo que queda por aplicar, actualizado hasta updated_to. */
+		amount: number;
+		/** AAAA-MM de su última actualización. */
+		updated_to: string;
+	} | null;
 	/** El resultado fiscal: utilidad fiscal menos pérdidas aplicadas. */
 	tax_result: number;
 	/** El ISR del ejercicio: 30% del resultado fiscal (artículos 9 y 212). */
@@ -11843,12 +12687,160 @@ export interface ResicoAnnualReturn {
 	withholdings: number;
 	/** El ISR del ejercicio menos acreditamientos (artículo 212, fracción II), pagos provisionales y retenciones: positivo a cargo, negativo a favor. */
 	balance: number;
+	/** Lo que se paga el día payment_date si la anual ya venció; null sin payment_date, a tiempo o sin saldo a cargo. Es un estimado: el portal del SAT da la cifra final. */
+	late_payment: {
+		/** El día en que venció la anual (AAAA-MM-DD). */
+		due_date: string;
+		/** El payment_date que mandó. */
+		payment_date: string;
+		/** El impuesto que falta pagar; en una complementaria, la diferencia contra lo ya pagado. */
+		amount: number;
+		/** INPC del mes anterior al del pago entre el del mes anterior al del vencimiento, al diezmilésimo y nunca menor que 1 (artículo 17-A del CFF). Si ese INPC no se ha publicado, el último publicado. */
+		inflation_factor: number;
+		/** La actualización de amount. */
+		inflation_adjustment: number;
+		/** Los meses o fracciones de retraso, hasta 60 (cinco años). */
+		months: number;
+		/** La suma de las tasas de cada mes: 0.0147 hasta 2025 y 0.0207 desde 2026 (artículo 21 del CFF y Ley de Ingresos). */
+		surcharge_rate: number;
+		/** Los recargos sobre el monto actualizado. */
+		surcharges: number;
+		/** amount más la actualización y los recargos. */
+		total: number;
+		/** En una complementaria, lo que le devolvieron o compensó de más. No está en total: sus recargos corren desde el día de esa devolución (artículo 22 del CFF). */
+		refund_to_return: number;
+	} | null;
 	/** La renta gravable para la PTU: ingresos menos deducciones, sin restar la PTU pagada ni las pérdidas, y menos la nómina exenta no deducible por la fracción XXX del artículo 28 (artículos 9 y 212). */
 	profit_sharing_base: number;
+	/** La utilidad fiscal neta del ejercicio (artículo 77, vía artículo 213). */
+	net_tax_profit: {
+		/** La nómina exenta no deducible más non_deductible_expenses. */
+		non_deductibles: number;
+		/** Lo que resta por el ISR de dividendos acreditado (artículo 10, segundo párrafo). */
+		dividend_tax_reduction: number;
+		/** La utilidad fiscal neta; negativa, disminuye la CUFIN. */
+		amount: number;
+	};
+	/** La CUFIN (artículo 77) y la CUCA (artículo 78) del año, con sus dividendos y movimientos de capital. */
+	tax_accounts: {
+		/** true si no se han capturado los saldos al cierre del año anterior: se calcula desde cero. */
+		opening_missing: boolean;
+		/** Los saldos al inicio del año. */
+		opening: {
+			/** La CUFIN de 2014 en adelante. */
+			cufin: number;
+			/** La CUFIN hasta 2013. */
+			cufin_2013: number;
+			/** La cuenta de capital de aportación. */
+			cuca: number;
+			/** AAAA-MM de la última actualización de la CUFIN. */
+			cufin_updated_to: string;
+			/** AAAA-MM de la última actualización de la CUCA. */
+			cuca_updated_to: string;
+		};
+		/** Cada movimiento del año, en orden de fecha. */
+		movements: {
+			/** El día del movimiento. */
+			date: string;
+			/** El tipo de movimiento. */
+			type: "dividend_paid" | "dividend_received" | "capital_contribution" | "capital_reduction";
+			/** Lo pagado, recibido o aportado. */
+			amount: number;
+			/** De qué CUFIN sale primero. */
+			account: "cufin" | "cufin_2013";
+			/** true si es a una persona física o del extranjero. */
+			individual: boolean;
+			/** capital_reduction: las acciones reembolsadas capturadas. */
+			shares: number | null;
+			/** capital_reduction: el total de acciones capturado a la fecha del movimiento. */
+			total_shares: number | null;
+			/** capital_reduction: el capital contable actualizado capturado (artículo 78, fracción II). */
+			equity: number | null;
+			/** El factor con que se actualizó la cuenta al mes del movimiento (artículos 77 y 78). */
+			factor: number;
+			/** true si algún INPC aún no se publica. */
+			estimated: boolean;
+			/** La utilidad distribuida: el dividendo, o la del artículo 78 en un reembolso. */
+			distributed_profit: number;
+			/** Lo que sale de la CUFIN de 2014 en adelante. */
+			from_cufin: number;
+			/** Lo que sale de la CUFIN hasta 2013. */
+			from_cufin_2013: number;
+			/** Lo que no sale de la CUFIN: paga el ISR del artículo 10. */
+			not_from_cufin: number;
+			/** El ISR del artículo 10: not_from_cufin × 1.4286 × 30%. */
+			dividend_tax: number;
+			/** El día 17 del mes siguiente, cuando se entera (artículo 10). */
+			dividend_tax_due: string | null;
+			/** Fecha en que efectivamente se pagó el ISR del artículo 10, si se capturó distinta a date. */
+			dividend_tax_paid_on: string | null;
+			/** Ejercicio en que se pagó el ISR del artículo 10 y a partir del cual es acreditable (artículo 10, fracción I). */
+			dividend_tax_payment_year: number | null;
+			/** El 10% a retener a una persona física (artículo 140), sobre lo de 2014 en adelante. */
+			withholding: number;
+			/** capital_reduction: la CUCA por acción a esa fecha. */
+			cuca_per_share: number | null;
+			/** capital_reduction: lo que sale de la CUCA. */
+			from_cuca: number;
+			/** capital_reduction: la utilidad distribuida de la fracción I. */
+			distributed_profit_fraction_i: number;
+			/** capital_reduction: la de la fracción II, que después cuenta como aportación. */
+			distributed_profit_fraction_ii: number;
+			/** Los saldos después del movimiento. */
+			balances: {
+				/** La CUFIN de 2014 en adelante. */
+				cufin: number;
+				/** La CUFIN hasta 2013. */
+				cufin_2013: number;
+				/** La cuenta de capital de aportación. */
+				cuca: number;
+				/** AAAA-MM de la última actualización de la CUFIN. */
+				cufin_updated_to: string;
+				/** AAAA-MM de la última actualización de la CUCA. */
+				cuca_updated_to: string;
+			};
+		}[];
+		/** El ISR del artículo 10 de los movimientos del año. */
+		dividend_tax: number;
+		/** El ISR del artículo 10 pagado en este ejercicio y acreditable contra el ISR del año (artículo 10, fracción I). */
+		dividend_tax_paid_in_year: number;
+		/** Los saldos al 31 de diciembre, actualizados y con la utilidad fiscal neta del año. */
+		year_end: {
+			/** La CUFIN de 2014 en adelante. */
+			cufin: number;
+			/** La CUFIN hasta 2013. */
+			cufin_2013: number;
+			/** La cuenta de capital de aportación. */
+			cuca: number;
+			/** AAAA-MM de la última actualización de la CUFIN. */
+			cufin_updated_to: string;
+			/** AAAA-MM de la última actualización de la CUCA. */
+			cuca_updated_to: string;
+		};
+		/** Lo que una utilidad fiscal neta negativa de años anteriores restó a la de este año. */
+		negative_net_tax_profit_applied: number;
+		/** Lo que pasa al año siguiente además de los saldos. */
+		next_year: {
+			/** El ISR del artículo 10 que se acredita en los años siguientes (fracción I). */
+			pending_dividend_tax: {
+				/** El año en que se pagó. */
+				year: number;
+				/** Lo que falta acreditar. */
+				amount: number;
+			}[];
+			/** Una utilidad fiscal neta negativa que la CUFIN no alcanzó (artículo 77, quinto párrafo). */
+			negative_net_tax_profit: {
+				/** Lo que falta disminuir. */
+				amount: number;
+				/** AAAA-MM de su última actualización. */
+				updated_to: string;
+			} | null;
+		};
+	};
 	/** El cálculo renglón por renglón. */
 	lines: {
 		/** El archivo .key en base64 (puede traer el prefijo data:). */
-		key: "income" | "deductions" | "profit_sharing" | "tax_profit" | "prior_losses_applied" | "tax_result" | "income_tax" | "dividend_tax_credit" | "foreign_tax_credit" | "provisional_payments" | "withholdings";
+		key: "income" | "deductions" | "general_regime_inventory" | "profit_sharing" | "tax_profit" | "prior_losses_applied" | "tax_result" | "income_tax" | "dividend_tax_credit" | "foreign_tax_credit" | "provisional_payments" | "withholdings";
 		/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
 		concept: string;
 		/** Lo que se resta va negativo. */
@@ -11864,6 +12856,291 @@ export interface ResicoAnnualReturn {
 		dividend_tax_credit: number;
 		/** ISR acreditable pagado en el extranjero capturado (artículo 5). */
 		foreign_tax_credit: number;
+		/** Las pérdidas capturadas. */
+		losses: {
+			/** El ejercicio en que nació. */
+			year: number;
+			/** Lo que queda por aplicar, actualizado hasta updated_to. */
+			amount: number;
+			/** AAAA-MM de su última actualización. */
+			updated_to: string;
+		}[];
+		/** El inventario pendiente capturado. */
+		pending_inventory: number;
+		/** Lo vendido este año de ese inventario. */
+		inventory_sold: number;
+		/** Los gastos no deducibles capturados. */
+		non_deductible_expenses: number;
+		/** La captura guardada de cuentas fiscales (CUFIN, CUCA, movimientos e ISR del artículo 10 pendiente). */
+		tax_accounts: {
+			/** Los saldos iniciales de CUFIN y CUCA capturados; null si aún no se capturan. */
+			opening: {
+				/** La CUFIN de 2014 en adelante. */
+				cufin: number;
+				/** La CUFIN hasta 2013. */
+				cufin_2013: number;
+				/** La cuenta de capital de aportación. */
+				cuca: number;
+				/** AAAA-MM de la última actualización de la CUFIN. */
+				cufin_updated_to: string;
+				/** AAAA-MM de la última actualización de la CUCA. */
+				cuca_updated_to: string;
+			} | null;
+			/** Los movimientos de CUFIN y CUCA capturados para el ejercicio. */
+			movements: {
+				/** Fecha de emisión (Fecha), hora de la Ciudad de México. */
+				date: string;
+				/** Tipo de comprobante (TipoDeComprobante): I ingreso, E egreso, P pago, T traslado, N nómina. */
+				type: "dividend_paid" | "dividend_received" | "capital_contribution" | "capital_reduction";
+				/** Importe. */
+				amount: number;
+				/** De qué CUFIN sale primero. */
+				account: "cufin" | "cufin_2013";
+				/** true si es a una persona física o del extranjero. */
+				individual: boolean;
+				/** capital_reduction: las acciones reembolsadas capturadas. */
+				shares: number | null;
+				/** capital_reduction: el total de acciones capturado a la fecha del movimiento. */
+				total_shares: number | null;
+				/** capital_reduction: el capital contable actualizado capturado (artículo 78, fracción II). */
+				equity: number | null;
+				/** Fecha en que efectivamente se pagó el ISR del artículo 10, si se capturó distinta a date. */
+				tax_paid_on: string | null;
+			}[];
+			/** El ISR del artículo 10 pendiente de acreditar capturado. */
+			pending_dividend_tax: {
+				/** Año (Ejercicio). */
+				year: number;
+				/** Importe. */
+				amount: number;
+			}[];
+		};
+	};
+}
+
+/** El borrador de la declaración anual de una persona moral del sector primario (622), un coordinado (624) o una cooperativa de producción (620), con flujo de efectivo. */
+export interface CashFlowAnnualReturn {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "cash_flow_annual_return";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor. */
+	issuer: string;
+	/** El ejercicio. */
+	year: number;
+	/** primary_sector (régimen 622, artículo 74), transport_coordinator (624, artículos 72 y 73) o production_cooperative (620, artículos 194 y 195). */
+	activity: "primary_sector" | "transport_coordinator" | "production_cooperative";
+	/** Hasta qué mes van las cifras: 12 en un año cerrado; en el año en curso, el mes actual o el de through_month. */
+	through_month: number;
+	/** true si el ejercicio no está completo (through_month menor a 12): es una estimación de enero a ese mes, no la anual. */
+	estimated: boolean;
+	/** Los ingresos cobrados en el año, sin IVA, con other_income. */
+	income: number;
+	/** 622: los ingresos exentos, 20 UMA anuales por socio hasta 200 (artículo 74, décimo primer párrafo). */
+	exempt_income: number;
+	/** 622: hasta dónde llega la exención con sus socios. */
+	exemption_limit: number;
+	/** Las deducciones autorizadas pagadas en el año, con las inversiones. */
+	deductions: number;
+	/** 622: la parte de las deducciones de los ingresos exentos, que no se resta (reglas 3.8.1 y 3.8.2 de la RMF). */
+	exempt_income_deductions: number;
+	/** La deducción de inversiones. */
+	investments: {
+		/** Las inversiones que van en deductions. */
+		amount: number;
+		/** 622: true si se restan completas como gasto, por no pasar del límite de ingresos de la reducción (artículo 74, fracción II, último párrafo). */
+		expensed: boolean;
+	};
+	/** Lo que se dedujo sin requisitos fiscales, por la Resolución de Facilidades Administrativas 2026. */
+	unreceipted_deduction: number;
+	/** 622: la facilidad de la regla 1.2; null si no la capturó. */
+	primary_sector_unreceipted: {
+		/** Lo capturado de los tres conceptos. */
+		expenses: number;
+		/** El 10% de los ingresos propios, hasta $800,000. */
+		limit: number;
+		/** Lo que se dedujo. */
+		deducted: number;
+		/** De deducted, los gastos menores. */
+		deducted_minor_expenses: number;
+		/** De deducted, la mano de obra de eventuales y la alimentación de ganado. */
+		deducted_labor_and_feed: number;
+	} | null;
+	/** 624: la facilidad de las reglas 2.2, 3.3 y 4.2; null si no la capturó. */
+	transport_unreceipted: {
+		/** Los gastos capturados. */
+		expenses: number;
+		/** El 8% de los ingresos propios, hasta $1,000,000. */
+		limit: number;
+		/** Lo que se dedujo. */
+		deducted: number;
+		/** El ISR definitivo del 16%, que no se acredita ni se deduce. */
+		income_tax: number;
+		/** Los estímulos de la LIF acreditados contra ese 16%. */
+		tax_incentives: number;
+		/** Los pagos provisionales de ese 16%. */
+		provisional_payments: number;
+		/** Lo que falta pagar de ese 16% (negativo si pagó de más). Va aparte del balance del ISR. */
+		balance: number;
+	} | null;
+	/** La utilidad fiscal: ingresos gravados menos deducciones, no menos de cero (artículo 109). */
+	tax_profit: number;
+	/** La pérdida fiscal del año, con la PTU pagada sumada (artículo 109). */
+	loss: number;
+	/** La pérdida de este año actualizada al último mes del ejercicio, lista para el siguiente. */
+	new_loss: {
+		/** El ejercicio en que nació. */
+		year: number;
+		/** Lo que queda por aplicar, actualizado hasta updated_to. */
+		amount: number;
+		/** AAAA-MM de su última actualización. */
+		updated_to: string;
+	} | null;
+	/** La PTU pagada en el año. */
+	profit_sharing_paid: number;
+	/** Las pérdidas de años anteriores aplicadas. */
+	prior_losses_applied: number;
+	/** Cada pérdida capturada, actualizada y aplicada (artículo 109). */
+	prior_losses: {
+		/** El ejercicio en que nació. */
+		year: number;
+		/** Lo que quedaba, actualizado hasta updated_to. */
+		amount: number;
+		/** AAAA-MM de su última actualización. */
+		updated_to: string;
+		/** El factor de actualización hasta junio del año (artículo 57, cuarto párrafo, o 109, fracción I; CFF 17-A), al diezmilésimo y nunca menor que 1; 1 si el año no aplica nada. */
+		factor: number;
+		/** amount por factor. */
+		updated_amount: number;
+		/** Lo aplicado este año. */
+		applied: number;
+		/** Lo que queda para los años siguientes. */
+		remaining: number;
+		/** AAAA-MM hasta el que está remaining. */
+		remaining_updated_to: string;
+		/** El último ejercicio en que se puede aplicar. */
+		last_year: number;
+		/** true si pasó su plazo: se perdió. */
+		expired: boolean;
+		/** true si algún INPC aún no se publica. */
+		estimated: boolean;
+	}[];
+	/** La utilidad gravable: tax_profit menos la PTU y las pérdidas. */
+	taxable_profit: number;
+	/** false si el ISR no se calcula: en una cooperativa es de cada socio (artículo 194), o cumple por sus integrantes y sus partes no suman 100. Las cifras de ISR van en 0. */
+	income_tax_determined: boolean;
+	/** El ISR antes de la reducción: 30%, o la suma del de sus integrantes. */
+	income_tax_before_reduction: number;
+	/** 622: la reducción del 30% del ISR (artículo 74, párrafos décimo segundo a décimo cuarto). */
+	reduction: number;
+	/** 622: hasta qué ingresos llega la reducción, 423 UMA anuales o 4,230 en una sociedad de productores. */
+	reduction_income_limit: number;
+	/** El ISR del ejercicio. */
+	income_tax: number;
+	/** Con files_for_members, el ISR de cada integrante (artículos 72 y 74, fracción II). */
+	members: {
+		/** Su nombre, si lo capturó. */
+		name: string | null;
+		/** Persona física o moral. */
+		type: "individual" | "legal_entity";
+		/** Su parte de la utilidad, en porcentaje. */
+		share: number;
+		/** 624: true si eligió la tasa máxima de la tarifa (artículo 72, fracción II). */
+		maximum_rate: boolean;
+		/** Su parte de la utilidad gravable. */
+		taxable_profit: number;
+		/** Su ISR antes de la reducción. */
+		income_tax_before_reduction: number;
+		/** 622: su reducción. */
+		reduction: number;
+		/** Su ISR. */
+		income_tax: number;
+	}[];
+	/** Los estímulos de diésel y peajes acreditados contra income_tax (artículo 20, apartado A de la LIF 2026). */
+	tax_incentives: number;
+	/** Los pagos provisionales de ISR del año. */
+	provisional_payments: number;
+	/** El ISR que le retuvieron. */
+	withholdings: number;
+	/** income_tax menos estímulos, pagos provisionales y retenciones: positivo a cargo, negativo a favor. */
+	balance: number;
+	/** AAAA-MM-DD en que vence: marzo, o abril si todos sus integrantes son personas físicas y cumple por ellos. null en una cooperativa. */
+	due_date: string | null;
+	/** El cálculo renglón por renglón. */
+	lines: {
+		/** El archivo .key en base64 (puede traer el prefijo data:). */
+		key: "income" | "exempt_income" | "deductions" | "exempt_income_deductions" | "unreceipted_deduction" | "tax_profit" | "profit_sharing" | "prior_losses_applied" | "taxable_profit" | "income_tax_before_reduction" | "reduction" | "tax_incentives" | "provisional_payments" | "withholdings";
+		/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
+		concept: string;
+		/** Lo que se resta va negativo. */
+		amount: number;
+		/** El artículo o la regla. */
+		legal_basis: string;
+	}[];
+	/** Avisos: datos que faltan, topes aplicados y requisitos que revisar. */
+	warnings: string[];
+	/** Lo capturado con POST /v1/accounting/cash_flow_annual_returns/{year}; null en lo que no se capturó. */
+	captured: {
+		/** Los socios capturados. */
+		members_count: number | null;
+		/** true si es ejido o comunidad. */
+		ejido: boolean;
+		/** true si es sociedad o asociación de productores. */
+		producers_association: boolean;
+		/** true si cumple por cuenta de sus integrantes. */
+		files_for_members: boolean;
+		/** true si marcó que todos son personas físicas. */
+		all_members_individuals: boolean;
+		/** Los integrantes capturados. */
+		members: {
+			/** Su nombre, si lo capturó. */
+			name: string | null;
+			/** Persona física o moral. */
+			type: "individual" | "legal_entity";
+			/** Su parte de la utilidad, en porcentaje. */
+			share: number;
+			/** 624: true si eligió la tasa máxima de la tarifa (artículo 72, fracción II). */
+			maximum_rate: boolean;
+		}[];
+		/** Los ingresos sin CFDI. */
+		other_income: number | null;
+		/** Las deducciones sin CFDI. */
+		other_deductions: number | null;
+		/** Los ingresos que no son de la actividad. */
+		unrelated_income: number | null;
+		/** Las deducciones de esos ingresos. */
+		unrelated_deductions: number | null;
+		/** La PTU capturada. */
+		profit_sharing_paid: number | null;
+		/** Los pagos provisionales capturados. */
+		provisional_payments: number | null;
+		/** 624: los gastos sin requisitos fiscales. */
+		transport_unreceipted_expenses: number | null;
+		/** 624: los pagos provisionales del 16%. */
+		transport_unreceipted_payments: number | null;
+		/** 622: la mano de obra de eventuales del campo. */
+		casual_field_labor: number | null;
+		/** 622: la alimentación de ganado. */
+		livestock_feed: number | null;
+		/** 622: los gastos menores. */
+		minor_expenses: number | null;
+		/** 622: el porcentaje de gastos menores del año pasado. */
+		prior_minor_expenses_share: number | null;
+		/** El estímulo de diésel en maquinaria. */
+		diesel_machinery: number | null;
+		/** El estímulo de diésel en transporte. */
+		diesel_transport: number | null;
+		/** Los peajes pagados. */
+		tolls: number | null;
+		/** Las pérdidas capturadas. */
+		losses: {
+			/** El ejercicio en que nació. */
+			year: number;
+			/** Lo que queda por aplicar, actualizado hasta updated_to. */
+			amount: number;
+			/** AAAA-MM de su última actualización. */
+			updated_to: string;
+		}[];
 	};
 }
 
@@ -12125,7 +13402,7 @@ export interface IndividualAnnualReturnCapture {
 		deductions?: number;
 		/** PTU pagada en el año. */
 		profit_sharing_paid?: number;
-		/** Pérdidas de ejercicios anteriores por amortizar. */
+		/** Pérdidas de ejercicios anteriores por amortizar en un solo monto, que se resta tal como está; con prior_losses_by_year no se usa. */
 		prior_losses?: number;
 		/** Pagos provisionales hechos. */
 		provisional_payments?: number;
@@ -12141,6 +13418,15 @@ export interface IndividualAnnualReturnCapture {
 		transport_unreceipted_expenses?: number;
 		/** Pagos provisionales efectuados a la tasa del 16% por la facilidad de autotransporte (RFA 2026 reglas 2.2, 3.3 y 4.2, fr. IV). */
 		transport_provisional_16?: number;
+		/** Las pérdidas de ejercicios anteriores, una por ejercicio (artículo 109, fracción I): se actualizan a junio del año, se aplica la más antigua primero y vencen a los diez ejercicios. Reemplazan prior_losses y la cifra de sus pagos provisionales. */
+		prior_losses_by_year?: {
+			/** El ejercicio en que ocurrió la pérdida. */
+			year: number;
+			/** Lo que queda por aplicar, actualizado hasta updated_to. */
+			amount: number;
+			/** AAAA-MM de su última actualización: diciembre de su ejercicio si aún no se aplica nada, o junio del último ejercicio en que se aplicó. */
+			updated_to: string;
+		}[];
 	};
 	/** Arrendamiento (capítulo III). */
 	rental?: {
@@ -12348,6 +13634,13 @@ export interface IndividualAnnualReturnCapture {
 		/** Ingresos netos (después de la retención a la tasa máxima del artículo 152) como condómino o fideicomisario de inmueble destinado a hospedaje administrado por un tercero, si opta por acumularlos: se multiplican por 1.4286 y se acredita esa tasa máxima sobre la base acumulada (artículo 142, fracción XIII; artículo 145, noveno y décimo párrafos). */
 		lodging_trust_net?: number;
 	};
+	/** Si ya presentó la anual de este año y la va a corregir (artículo 32 del CFF): lo que ya pagó o ya le devolvieron, para saber cuánto falta. */
+	amended_return?: {
+		/** ISR que ya pagó con la declaración que corrige, sin actualización, recargos ni financiamiento de parcialidades; incluye el 10% de acciones en bolsa y el 16% de autotransporte que pagó con ella, y no el de la anual de RESICO. Es el campo «Monto pagado con anterioridad» del SAT. */
+		previously_paid?: number;
+		/** Saldo a favor de la declaración que corrige que ya le devolvieron o ya compensó, sin actualización ni intereses. */
+		previously_refunded?: number;
+	};
 	/** Ventas de bienes: inmuebles, acciones fuera de bolsa (capítulo IV). */
 	asset_sales?: {
 		/** Descripción. */
@@ -12356,10 +13649,10 @@ export interface IndividualAnnualReturnCapture {
 		asset_type?: "real_estate" | "shares" | "other";
 		/** El ingreso por la venta. */
 		sale_price: number;
-		/** Precio menos las deducciones del artículo 121 (costo actualizado, mejoras, gastos notariales, impuestos y derechos, avalúo y comisiones); negativo si fue pérdida (artículo 122, solo inmuebles o acciones). */
-		gain: number;
-		/** Años completos que tuvo el bien, para el artículo 120. */
-		years_held: number;
+		/** Sin gain, la de calculation. Precio menos las deducciones del artículo 121 (costo actualizado, mejoras, gastos notariales, impuestos y derechos, avalúo y comisiones); negativo si fue pérdida (artículo 122, solo inmuebles o acciones). */
+		gain?: number;
+		/** Años completos que tuvo el bien, para el artículo 120. Sin years_held, los de calculation. */
+		years_held?: number;
 		/** El pago provisional que hizo el notario (artículo 126), con el 5% que enteró a la entidad federativa (artículo 127): ese 5% se acredita contra él. */
 		provisional_payment: number;
 		/** Tasa promedio de los últimos cinco ejercicios, incluido el de la venta, en decimal (0.2135 = 21.35%) (artículo 120, fracción III, inciso b). */
@@ -12376,6 +13669,49 @@ export interface IndividualAnnualReturnCapture {
 		tax_interest_guaranteed?: boolean;
 		/** Plazo pactado para cobrar el precio, en meses. El ISR de la parte no acumulable solo se difiere a los años de cobro si el plazo es mayor a 18 meses y se garantizó el interés fiscal; si no, se paga completo en el año de la venta (artículo 120, último párrafo). */
 		term_months?: number;
+		/** Lo que se sabe de la venta, para calcular la parte exenta, el costo actualizado, la ganancia y los años (artículos 93, 121, 123 y 124). Lo que mande en gain o years_held se queda. Para inmuebles y acciones. */
+		calculation?: {
+			/** El día de la compra (AAAA-MM-DD). Si lo heredó o se lo donaron, el día en que lo compró quien se lo dejó (artículo 124). */
+			acquired_on: string;
+			/** El día de la venta (AAAA-MM-DD). */
+			sold_on: string;
+			/** Lo que se pagó por el bien, sin intereses. En acciones, su costo promedio ajustado (artículo 22), ya actualizado. Con later_construction, solo el terreno. */
+			cost: number;
+			/** De cost, lo del terreno: de la escritura, del avalúo o del valor catastral de la compra. Sin él, 20% (artículo 124, fracción I; artículo 209 del Reglamento). */
+			land_cost?: number;
+			/** Vendió solo un terreno: no baja 3% por año. */
+			land_only?: boolean;
+			/** Si construyó después de comprar el terreno: la ganancia de cada uno va por separado, con sus años (artículo 200 del Reglamento). */
+			later_construction?: {
+				/** El día en que terminó la construcción. */
+				built_on: string;
+				/** Lo que costó construir, con comprobantes. */
+				cost: number;
+				/** Del precio de venta, lo que es de la construcción. */
+				sale_price: number;
+			};
+			/** Construcciones, mejoras y ampliaciones; no el mantenimiento (artículo 121, fracción II). */
+			improvements?: {
+				/** Lo que costó. */
+				amount: number;
+				/** El día en que se hizo. */
+				date: string;
+			}[];
+			/** Notario, impuestos, derechos, avalúo y comisiones de la compra (artículo 121, fracciones III y IV). */
+			purchase_expenses?: number;
+			/** Los mismos gastos, de la venta, que pagó quien vende. */
+			sale_expenses?: number;
+			/** Era su casa habitación y la venta es ante notario: exento hasta 700,000 UDIS (artículo 93, fracción XIX, inciso a). Necesita udi_value. */
+			was_home?: boolean;
+			/** Del precio, el porcentaje de la casa; el resto es un local o terreno de más de tres veces lo construido (artículo 154 del Reglamento). Por omisión 100. */
+			home_percent?: number;
+			/** Ya usó esa exención en los tres años anteriores a la venta: no se aplica otra vez. */
+			exemption_used?: boolean;
+			/** El valor de la UDI del día de la venta, que publica Banxico. */
+			udi_value?: number;
+			/** El INPC del mes de compra si fue antes de 2000, en la base actual del INEGI. Sin él, ese costo no se actualiza. */
+			acquisition_inpc?: number;
+		};
 	}[];
 	/** Ingresos del extranjero por país: el ISR pagado allá se acredita hasta el impuesto mexicano sobre ese ingreso (artículo 5). */
 	foreign_income?: {
@@ -12876,7 +14212,7 @@ export interface CashFlow {
 	net_income: number;
 	/** Actividades de operación. */
 	operating: {
-		/** Lo que se suma porque no salió efectivo: depreciación (171), deterioro (172) y amortización (183). */
+		/** Lo que se suma porque no salió efectivo: depreciación (171), deterioro (172) y amortización (183); y los intereses (701, 702) y el resultado de vender activos (703, 704), que van en su actividad. */
 		non_cash: {
 			/** El código agrupador del SAT (su primer nivel, o 202.01 a 202.12). */
 			grouping_code: string;
@@ -13174,22 +14510,47 @@ export interface TaxDetermination {
 	date: string;
 	/** El IVA trasladado cobrado en el mes, según sus pólizas. */
 	vat_collected: number;
-	/** El IVA acreditable pagado en el mes, según sus pólizas. */
+	/** El IVA acreditable pagado en el mes, según sus pólizas, más el que retuvo el mes anterior y ya enteró (LIVA art. 5 fr. IV) y sin la parte que no se acredita por sus ventas exentas (fr. V). */
 	vat_creditable: number;
 	/** El IVA que le retuvieron sus clientes en el mes. */
 	vat_withheld_by_customers: number;
-	/** vat_collected − vat_creditable − vat_withheld_by_customers: positivo, IVA por pagar; negativo, IVA a favor. */
+	/** Solo con la opción del 7% de RESICO (desde 2027, Ley de Ingresos art. 25 fr. XVIII): el IVA que cobró de más sobre lo que paga, que se queda y no es ingreso para ISR. null sin la opción. */
+	vat_option_difference: number | null;
+	/** vat_collected − vat_creditable − vat_withheld_by_customers − vat_option_difference: positivo, IVA a cargo; negativo, IVA a favor. Por pagar queda vat − vat_balance_applied. */
 	vat: number;
+	/** Cuánto del IVA a cargo pagan los saldos a favor de meses anteriores (artículo 6 de la Ley del IVA): lo que acreditó su declaración del mes si ya se leyó, o lo que calcula Impuestos. No cuenta un saldo pedido en devolución. */
+	suggested_vat_balance: number;
+	/** Lo que acreditó la póliza registrada de saldos a favor de meses anteriores, o null si no se ha registrado. */
+	vat_balance_applied: number | null;
 	/** El IEPS trasladado cobrado en el mes, según sus pólizas (el de una factura PPD, con cada pago). */
 	ieps_collected: number;
 	/** El IEPS acreditable pagado en el mes, según sus pólizas: el que le trasladaron sus proveedores, si lo acredita (artículo 4 de la Ley del IEPS). */
 	ieps_creditable: number;
-	/** ieps_collected − ieps_creditable: positivo, IEPS por pagar; negativo, IEPS a favor. */
+	/** ieps_collected − ieps_creditable, de todas las clases de bienes. Lo que debe o tiene a favor cada una está en ieps_by_class: lo de una no paga lo de otra. */
 	ieps: number;
-	/** El pago provisional de ISR que calcula Impuestos con su configuración, o null si no está configurado. */
+	/** El IEPS del mes de cada clase de bienes, que es un impuesto distinto con su propio saldo a favor (artículos 4 fracción IV y 5 de la Ley del IEPS). Vacío si el mes no tiene IEPS. */
+	ieps_by_class: {
+		/** La clase de bienes: alcoholic_beverages (bebidas alcohólicas), beer (cerveza), alcohol_and_molasses (alcohol y mieles incristalizables), tobacco (tabacos), motor_fuels (combustibles automotrices), energy_drinks (bebidas energetizantes), flavored_drinks (bebidas saborizadas), fossil_fuels (combustibles fósiles), pesticides (plaguicidas) o high_calorie_foods (alimentos de alta densidad calórica). null: sus facturas no dicen la clase, y el emisor tiene varias. */
+		class: "alcoholic_beverages" | "beer" | "alcohol_and_molasses" | "tobacco" | "motor_fuels" | "energy_drinks" | "flavored_drinks" | "fossil_fuels" | "pesticides" | "high_calorie_foods" | null;
+		/** El IEPS trasladado cobrado de la clase. */
+		collected: number;
+		/** El IEPS acreditable pagado de la clase: solo se acredita contra el de la misma (artículo 4 fracción IV de la Ley del IEPS). */
+		creditable: number;
+		/** collected − creditable: positivo, a cargo; negativo, a favor. Por pagar queda ieps − balance_applied. */
+		ieps: number;
+		/** El IEPS a favor de la clase que tienen sus libros hasta el mes, sin contar la póliza de este. */
+		balance: number;
+		/** Cuánto del IEPS a cargo paga ese saldo. 0 sin clase identificada: diga usted de cuál es. */
+		suggested_balance: number;
+		/** Lo que compensó la póliza registrada con IEPS a favor de meses anteriores, o null si no se ha registrado. */
+		balance_applied: number | null;
+	}[];
+	/** El pago provisional de ISR que calcula Impuestos con su configuración, o null si le falta un dato, como el coeficiente de utilidad de una persona moral (artículo 14 de la Ley del ISR). null no significa que sea cero. */
 	suggested_isr: number | null;
 	/** La póliza de determinación (mje_…) si ya se registró, o null. Es una póliza a mano de tipo adjustment. */
 	manual_entry: string | null;
+	/** true si la póliza registrada ya no coincide con el IVA o el IEPS del mes, por ejemplo porque después llegó o se canceló una factura. Regístrela de nuevo. */
+	outdated: boolean;
 }
 
 /** El costo de ventas de un mes en la contabilidad (sistema de inventarios periódico): las compras del mes, el inventario en libros y al cierre, y la póliza que lleva la diferencia a Costo de ventas, si ya se registró. */
@@ -13989,7 +15350,7 @@ export interface TaxDeadlines {
 		title: string;
 		/** Su fecha límite. Un pago que cae en viernes o día inhábil pasa al siguiente día hábil (CFF 12). */
 		due_on: string;
-		/** Con la prórroga por el sexto dígito del RFC, o null. */
+		/** Con la prórroga por el sexto dígito del RFC (en el Régimen de Incorporación Fiscal, el último día del mes siguiente al bimestre), o null. */
 		due_extended_on: string | null;
 		/** Días hábiles hasta due_on; negativo si venció. */
 		business_days_left: number;
@@ -14289,6 +15650,8 @@ export interface Quote {
 		/** El cliente (cus_…) en su catálogo, o null si no está en él. */
 		catalog_id: string | null;
 	};
+	/** La sucursal que vende (brn_…), o null si es la Matriz. */
+	branch: string | null;
 	/** La moneda. */
 	currency: string;
 	/** Los conceptos, como los de una factura. */
@@ -14574,6 +15937,10 @@ export interface SalesOrder {
 	customer_po: string | null;
 	/** La cotización (quo_…) de donde salió, o null. */
 	quote: string | null;
+	/** La sucursal que vende (brn_…), o null si es la Matriz. */
+	branch: string | null;
+	/** El almacén del que sale (whs_…), o null si es el de su sucursal. */
+	warehouse: string | null;
 	/** La moneda. */
 	currency: string;
 	/** Los conceptos: id (para entregar o facturar una parte), lo pedido, lo entregado, lo facturado y lo que ya no se entregará (canceled). goods es true cuando sale del almacén. */
@@ -15165,6 +16532,8 @@ export interface SalesOrderDelivery {
 	status: "delivered" | "canceled";
 	/** El día en que salió (AAAA-MM-DD). */
 	delivered_on: string;
+	/** El almacén del que salió (whs_…). */
+	warehouse: string | null;
 	/** El transporte, o null. */
 	carrier: string | null;
 	/** El número de guía, o null. */
@@ -15325,7 +16694,7 @@ export interface CashForecast {
 	} | null;
 	/** Lo menos que quiere tener; cada semana debajo trae un aviso. 0 si no lo dio. */
 	minimum_balance: number;
-	/** El saldo de sus últimos estados de cuenta en Conciliación (60 días), solo como sugerencia; null sin ellos. */
+	/** El saldo de sus últimos estados de cuenta en Conciliación (60 días), solo como sugerencia; null sin ellos o si quien creó la llave no puede ver los movimientos del banco. */
 	suggested_starting_balance: {
 		/** La suma de los saldos, en pesos. */
 		amount: number;
@@ -15514,7 +16883,7 @@ export interface BankTransaction {
 	created_at: string | null;
 }
 
-/** Los depósitos que se agregaron. */
+/** Los depósitos que se agregaron (data) y los retiros (withdrawals). */
 export interface BankImport {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "bank_import";
@@ -15526,6 +16895,12 @@ export interface BankImport {
 	added: number;
 	/** Cuántos ya estaban (se omitieron). */
 	duplicates: number;
+	/** Cuántos retiros se agregaron. */
+	withdrawals_added: number;
+	/** Cuántos retiros ya estaban y se omitieron. */
+	withdrawals_duplicates: number;
+	/** Los retiros que se agregaron (bwd_…): se ven y se registran en /v1/accounting/bank_movements. */
+	withdrawals: string[];
 	/** Los depósitos agregados. */
 	data: BankTransaction[];
 }
@@ -16018,8 +17393,38 @@ export interface PosRegister {
 	name: string;
 	/** Giro preconfigurado (retail, restaurant, etc.). */
 	preset: string;
+	/** Su sucursal (brn_…), o null en la Matriz. */
+	branch: string | null;
+	/** El almacén (whs_…) del que sale lo que vende, o null. */
+	warehouse: string | null;
 	/** Modo de corte (`open`, `blind_reveal`, `blind_strict`). */
 	close_mode: string;
+	/** Si pide NIP de cajero. */
+	cashier_pin: "off" | "optional" | "required";
+	/** Las formas de pago que acepta. */
+	payment_methods: string[];
+	/** El fondo inicial que propone al abrir turno, en pesos. */
+	default_opening_cash: number;
+	/** La diferencia de corte, en pesos, que no se avisa. */
+	variance_tolerance: number;
+	/** El descuento máximo (%) que da un cajero sin un supervisor. */
+	max_cashier_discount_pct: number;
+	/** Si acepta propinas. */
+	tips_enabled: boolean;
+	/** Si una venta se puede pagar con varias formas. */
+	split_payments_enabled: boolean;
+	/** Si vende conceptos libres, fuera del catálogo. */
+	free_items_enabled: boolean;
+	/** Si permite descuentos por renglón. */
+	line_discounts_enabled: boolean;
+	/** Si permite un descuento a toda la venta. */
+	global_discounts_enabled: boolean;
+	/** Si vende fiado. */
+	credit_sales_enabled: boolean;
+	/** Si hace apartados. */
+	layaways_enabled: boolean;
+	/** Si acepta ventas cobradas sin internet, con su `sold_at`. */
+	offline_enabled: boolean;
 	/** Si envía comandas a la pantalla de cocina (KDS). */
 	kds_enabled: boolean;
 	/** Si acumula y canjea puntos de lealtad. */
@@ -16343,7 +17748,12 @@ export interface PosSale {
 	lines: {
 		/** Su número de renglón: el que se manda al devolverlo. */
 		line_index: number;
-		/** El producto del catálogo, o null en un concepto libre. */
+		/** El producto (prd_…) del catálogo, o null en un concepto libre. */
+		product: string | null;
+		/**
+		 * Use `product`. El número interno del producto.
+		 * @deprecated Se conserva por compatibilidad.
+		 */
 		product_id: number | null;
 		/** Descripción. */
 		description: string;
@@ -16423,7 +17833,12 @@ export interface PosReturn {
 	items: {
 		/** El renglón de la venta. */
 		line_index: number;
-		/** El producto, o null. */
+		/** El producto (prd_…) del catálogo, o null en un concepto libre. */
+		product: string | null;
+		/**
+		 * Use `product`. El número interno del producto.
+		 * @deprecated Se conserva por compatibilidad.
+		 */
 		product_id: number | null;
 		/** Descripción. */
 		description: string;
@@ -17631,6 +19046,17 @@ export interface TicketList {
 	url: string;
 }
 
+export interface GlobalInvoiceList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: GlobalInvoice[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
 export interface PosRegisterList {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "list";
@@ -17713,6 +19139,28 @@ export interface LedgerAccountList {
 	object: "list";
 	/** Los objetos de esta página. */
 	data: LedgerAccount[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface ForeignSupplierList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: ForeignSupplier[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface ForeignOperationList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: ForeignOperation[];
 	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
 	has_more: boolean;
 	/** La ruta de esta lista. */
@@ -18120,7 +19568,11 @@ export interface InvoiceCreate {
 		};
 		/** Addenda del receptor (Walmart, Soriana…), con sus propios campos. */
 		addenda?: Record<string, string>;
+		/** unit_price y discount van con IVA incluido: el concepto suma exactamente cantidad × unit_price − discount, y Fiscalisto calcula el precio sin impuestos y el IVA que van en el CFDI. Con un product que lleva ISH, también lo incluye. No va en un concepto con IEPS. */
+		price_includes_tax?: boolean;
 	}[];
+	/** true: los conceptos con product y sin unit_price toman el precio del cliente (su lista de precios o la de su grupo, a esa cantidad) y su descuento, como en la app. Por omisión false: el precio del catálogo. No va en lotes ni en facturas recurrentes. */
+	use_price_list?: boolean;
 	/** I ingreso (por omisión; con global, factura global) o T traslado. Notas de crédito: POST /v1/credit_notes. Pagos: POST /v1/payments. */
 	type?: "I" | "T";
 	/** Complemento Carta Porte 3.1 (traslado de mercancías). */
@@ -18960,7 +20412,7 @@ export interface InvoiceCreate {
 		/** Solo emisores con régimen 603 (donatarias y asociaciones): true conserva la descripción, claves, unidad y cantidad de cada concepto en vez de «Venta», 01010101, ACT. */
 		keep_concepts?: boolean;
 	};
-	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 con régimen 616. */
+	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 si el régimen del cliente no lo admite, como 605 y 616. */
 	use?: string;
 	/** Forma de pago (FormaPago), clave de c_FormaPago: 01 efectivo, 03 transferencia, 04 tarjeta de crédito, 28 débito, 99 por definir… Obligatoria con PUE; con PPD es 99. */
 	payment_form?: string;
@@ -19025,11 +20477,11 @@ export interface ExternalPayrollReceiptCreate {
 	periodicity: string;
 	/** FechaInicialPago, FechaFinalPago y FechaPago. */
 	period: {
-		/** Primer día del periodo (FechaInicialPago), AAAA-MM-DD. */
+		/** Primer día del periodo pagado (FechaInicialPago). */
 		start: string;
-		/** Último día del periodo (FechaFinalPago), AAAA-MM-DD. */
+		/** Último día del periodo pagado (FechaFinalPago). */
 		end: string;
-		/** Fecha de pago (FechaPago), AAAA-MM-DD. Por omisión el último día del periodo. */
+		/** Día en que se pagó (FechaPago). */
 		payment_date: string;
 	};
 	/** NumDiasPagados: de 0.001 a 36160, hasta 3 decimales. */
@@ -19040,7 +20492,7 @@ export interface ExternalPayrollReceiptCreate {
 	absences?: number;
 	/** Días de incapacidad del periodo, aunque los pague el IMSS. Solo se imprimen en el PDF; no van en el XML (el nodo Incapacidades es solo con la percepción 014 o la deducción 006: use disabilities). */
 	disability_days?: number;
-	/** El patrón (Emisor del complemento): registro patronal y CURP si es persona física. */
+	/** Datos del patrón en el complemento (Emisor). */
 	employer?: {
 		/** Registro patronal. Sin el campo: el del emisor cuando el contrato es 01–08. null: sin registro patronal. */
 		registration?: string | null;
@@ -19060,35 +20512,35 @@ export interface ExternalPayrollReceiptCreate {
 	employee: {
 		/** RFC del empleado. XAXX010101000 si falleció: con su nombre y su CURP. */
 		tax_id: string;
-		/** Nombre. */
+		/** Nombre como sale en su Constancia de Situación Fiscal. */
 		name: string;
-		/** Código postal del domicilio fiscal, 5 dígitos, como en la constancia de situación fiscal. El de un emisor es el lugar de expedición (LugarExpedicion) de sus comprobantes. */
+		/** Código postal de su domicilio fiscal. */
 		zip: string;
-		/** CURP, 18 caracteres. */
+		/** CURP del empleado (18 caracteres). */
 		curp: string;
 		/** NumEmpleado. */
 		number: string;
 		/** Para send_email; no va en el XML. */
 		email?: string | null;
-		/** Número de seguridad social (NumSeguridadSocial), 11 dígitos. */
+		/** Número de seguridad social del IMSS (NumSeguridadSocial). */
 		social_security_number?: string;
 		/** FechaInicioRelLaboral. */
 		start_date?: string;
 		/** Antigüedad (P52W o P1Y2M3D). Sin el campo y con registro patronal: semanas desde start_date hasta el fin del periodo (días si es menos de una semana, P3D). */
 		seniority?: string;
-		/** Tipo de contrato (TipoContrato), c_TipoContrato. Por omisión 01, por tiempo indeterminado. */
+		/** TipoContrato (c_TipoContrato): 01 tiempo indeterminado… */
 		contract_type: string;
-		/** Tipo de régimen (TipoRegimen): 02 sueldos y salarios. */
+		/** TipoRegimen (c_TipoRegimen): 02 sueldos, 09 asimilados honorarios… */
 		regime_type: string;
-		/** true si es sindicalizado (Sindicalizado). */
+		/** Si es trabajador sindicalizado (Sindicalizado). */
 		unionized?: boolean;
-		/** Tipo de jornada (TipoJornada), c_TipoJornada. Por omisión 01, diurna. */
+		/** TipoJornada (c_TipoJornada): 01 diurna… */
 		workday_type?: string;
-		/** Clase de riesgo del puesto ante el IMSS (RiesgoPuesto), 1 a 5. Por omisión 1. */
+		/** RiesgoPuesto (c_RiesgoPuesto): 1 clase I a 5 clase V, 99 no aplica. */
 		risk_class?: string;
-		/** Departamento (Departamento). */
+		/** Departamento. */
 		department?: string;
-		/** Puesto (Puesto). */
+		/** Puesto. */
 		position?: string;
 		/** SalarioBaseCotApor. */
 		contribution_base_salary?: number;
@@ -19102,19 +20554,19 @@ export interface ExternalPayrollReceiptCreate {
 		bank_account?: string;
 		/** SubContratacion: el porcentaje suma 100. */
 		subcontracting?: {
-			/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+			/** RFC de la persona a quien le prestó el servicio (RfcLabora). */
 			tax_id: string;
 			/** PorcentajeTiempo. */
 			percentage: number;
 		}[];
 	};
-	/** Percepciones (Percepcion): sueldo y demás, gravado y exento. */
+	/** Percepciones, tal como se timbran. */
 	perceptions?: {
 		/** TipoPercepcion (c_TipoPercepcion): 001 sueldos, 002 aguinaldo… */
 		type: string;
 		/** Clave del patrón (3 a 15 caracteres). */
 		key: string;
-		/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
+		/** Concepto de la percepción, como sale en el recibo. */
 		concept: string;
 		/** ImporteGravado. */
 		taxed: number;
@@ -19167,24 +20619,24 @@ export interface ExternalPayrollReceiptCreate {
 		/** Pesos con hasta 2 decimales, como se timbran: Fiscalisto no los redondea. */
 		non_accumulable_income: number;
 	};
-	/** Deducciones (Deduccion): ISR, cuotas IMSS y demás. */
+	/** Deducciones, tal como se timbran. */
 	deductions?: {
 		/** TipoDeduccion (c_TipoDeduccion): 001 IMSS, 002 ISR, 010 Infonavit… */
 		type: string;
-		/** El archivo .key en base64 (puede traer el prefijo data:). */
+		/** Clave del patrón (3 a 15 caracteres). */
 		key: string;
-		/** Concepto de los egresos (IntegracEgresos/ConceptoS), hasta 100 caracteres. */
+		/** Concepto de la deducción, como sale en el recibo. */
 		concept: string;
 		/** Pesos con hasta 2 decimales, como se timbran: Fiscalisto no los redondea. */
 		amount: number;
 	}[];
-	/** Otros pagos (OtroPago): subsidio para el empleo. */
+	/** Otros pagos (OtrosPagos), tal como se timbran. */
 	other_payments?: {
 		/** TipoOtroPago (c_TipoOtroPago): 002 subsidio para el empleo… */
 		type: string;
-		/** El archivo .key en base64 (puede traer el prefijo data:). */
+		/** Clave del patrón (3 a 15 caracteres). */
 		key: string;
-		/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
+		/** Concepto del otro pago, como sale en el recibo. */
 		concept: string;
 		/** Pesos con hasta 2 decimales, como se timbran: Fiscalisto no los redondea. */
 		amount: number;
@@ -19194,7 +20646,7 @@ export interface ExternalPayrollReceiptCreate {
 		balance_compensation?: {
 			/** Pesos con hasta 2 decimales, como se timbran: Fiscalisto no los redondea. */
 			balance: number;
-			/** Año (Ejercicio). */
+			/** Año del saldo a favor (Año). */
 			year: number;
 			/** Pesos con hasta 2 decimales, como se timbran: Fiscalisto no los redondea. */
 			remaining: number;
@@ -19202,9 +20654,9 @@ export interface ExternalPayrollReceiptCreate {
 	}[];
 	/** Incapacidades: con la percepción 014 o la deducción 006. */
 	disabilities?: {
-		/** Días pagados (NumDiasPagados). Por omisión, todos los del periodo que le tocan. */
+		/** Días de la incapacidad (DiasIncapacidad). */
 		days: number;
-		/** Tipo de comprobante (TipoDeComprobante): I ingreso, E egreso, P pago, T traslado, N nómina. */
+		/** TipoIncapacidad (c_TipoIncapacidad): 01 riesgo de trabajo, 02 enfermedad en general, 03 maternidad, 04 licencia por cuidados médicos de hijos con cáncer. */
 		type: string;
 		/** Pesos con hasta 2 decimales, como se timbran: Fiscalisto no los redondea. */
 		amount?: number;
@@ -19243,7 +20695,7 @@ export interface ExternalPayrollReceiptCreate {
 	};
 	/** El recibo vigente (inv_… o UUID) que este sustituye: relación 04 y se cancela con motivo 01. */
 	replaces?: string;
-	/** true para mandar el PDF y el XML por correo al timbrar, con el diseño de Fiscalisto. Por omisión no se envía. A un cliente con «Enviar al timbrar: Nunca» no se le envía aunque sea true: warnings lo dice y POST /v1/invoices/{id}/send sí se la manda. */
+	/** true manda el recibo a employee.email al timbrarse. */
 	send_email?: boolean;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string>;
@@ -19277,7 +20729,7 @@ export interface ListSandboxesParams {
 }
 
 export interface CreateTestClockParams {
-	/** Dónde empieza el reloj; si no la manda, ahora. */
+	/** Dónde empieza el reloj: la hora real o después, no el pasado. Si no la manda, ahora. */
 	frozen_time?: string;
 }
 
@@ -19305,7 +20757,7 @@ export interface CreateIssuerParams {
 		label?: string | null;
 		/** Guía de 5 dígitos de su subdelegación del IMSS. */
 		imss_guide?: string | null;
-		/** Prima de riesgo de trabajo de este registro (como fracción). */
+		/** Prima de riesgo de trabajo de este registro, como fracción: 0.5% es 0.005. De 0.005 a 0.15. */
 		risk_premium?: number | null;
 		/** true si es el registro patronal principal del emisor. */
 		is_default?: boolean;
@@ -19362,7 +20814,7 @@ export interface UpdateIssuerParams {
 		label?: string | null;
 		/** Guía de 5 dígitos de su subdelegación del IMSS. */
 		imss_guide?: string | null;
-		/** Prima de riesgo de trabajo de este registro (como fracción). */
+		/** Prima de riesgo de trabajo de este registro, como fracción: 0.5% es 0.005. De 0.005 a 0.15. */
 		risk_premium?: number | null;
 		/** true si es el registro patronal principal del emisor. */
 		is_default?: boolean;
@@ -19424,7 +20876,7 @@ export interface UpdateIssuerBankAccountsParams {
 
 /** Los parámetros de GET /v1/schedule_settings. */
 export interface GetScheduleSettingsParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -19508,6 +20960,8 @@ export interface ListInvoicesParams {
 	"date[lte]"?: string;
 	/** Con fecha del CFDI antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
 	"date[lt]"?: string;
+	/** Los CFDI timbrados sobre esta factura (inv_… o su UUID): sus notas de crédito (con type=E), la que la sustituyó o los complementos que la pagan primero. */
+	related_to?: string;
 	/** Solo las de este centro de costo (ccn_…), o none para las que no tienen. */
 	cost_center?: string;
 	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
@@ -19693,7 +21147,11 @@ export interface UpdateInvoiceParams {
 		};
 		/** Addenda del receptor (Walmart, Soriana…), con sus propios campos. */
 		addenda?: Record<string, string>;
+		/** unit_price y discount van con IVA incluido: el concepto suma exactamente cantidad × unit_price − discount, y Fiscalisto calcula el precio sin impuestos y el IVA que van en el CFDI. Con un product que lleva ISH, también lo incluye. No va en un concepto con IEPS. */
+		price_includes_tax?: boolean;
 	}[];
+	/** true: los conceptos con product y sin unit_price toman el precio del cliente (su lista de precios o la de su grupo, a esa cantidad) y su descuento, como en la app. Por omisión false: el precio del catálogo. No va en lotes ni en facturas recurrentes. */
+	use_price_list?: boolean;
 	/** I ingreso (por omisión; con global, factura global) o T traslado. Notas de crédito: POST /v1/credit_notes. Pagos: POST /v1/payments. */
 	type?: "I" | "T";
 	/** Complemento Carta Porte 3.1 (traslado de mercancías). */
@@ -20533,7 +21991,7 @@ export interface UpdateInvoiceParams {
 		/** Solo emisores con régimen 603 (donatarias y asociaciones): true conserva la descripción, claves, unidad y cantidad de cada concepto en vez de «Venta», 01010101, ACT. */
 		keep_concepts?: boolean;
 	};
-	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 con régimen 616. */
+	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 si el régimen del cliente no lo admite, como 605 y 616. */
 	use?: string;
 	/** Forma de pago (FormaPago), clave de c_FormaPago: 01 efectivo, 03 transferencia, 04 tarjeta de crédito, 28 débito, 99 por definir… Obligatoria con PUE; con PPD es 99. */
 	payment_form?: string;
@@ -20820,7 +22278,7 @@ export interface SetInvoiceOnlinePaymentParams {
 
 /** Los parámetros de GET /v1/cash_forecast. */
 export interface GetCashForecastParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** Escenario: sus clientes le pagan estos días después (0 a 120). */
 	customers_pay_days_later?: number;
@@ -20902,17 +22360,19 @@ export interface CreateBankTransactionsParams {
 	issuer?: string;
 	/** La cuenta (CLABE o número; se guardan sus últimos 4 dígitos). */
 	account?: string;
-	/** Los depósitos, hasta 1,000 por solicitud. */
+	/** Los movimientos, hasta 1,000 por solicitud. */
 	transactions: {
-		/** El día del depósito (AAAA-MM-DD). */
+		/** El día del movimiento (AAAA-MM-DD). */
 		date: string;
-		/** Lo depositado, en pesos. Los retiros no se mandan. */
+		/** El importe, en pesos y siempre positivo. */
 		amount: number;
+		/** deposit (por omisión) o withdrawal: un retiro, que va a los movimientos de banco de la contabilidad (GET /v1/accounting/bank_movements). */
+		direction?: "deposit" | "withdrawal";
 		/** El concepto del banco, como viene (SPEI, nombre del ordenante…). */
 		description: string;
 		/** La referencia o clave de rastreo. */
 		reference?: string;
-		/** El RFC de quien depositó, si lo sabe (ayuda a sugerir la factura). */
+		/** El RFC de quien depositó, si lo sabe (ayuda a sugerir la factura); en un retiro, el de quien lo recibió. */
 		payer_tax_id?: string;
 	}[];
 }
@@ -21082,6 +22542,46 @@ export interface CreatePaymentParams {
 	exchange_rate?: number | null;
 	/** Serie (Serie), hasta 25 caracteres. Cada serie lleva sus propios folios. */
 	series?: string;
+	/** El complemento de pago que este sustituye (inv_… o su UUID): se timbra el corregido relacionado 04, con su parcialidad y el saldo de antes, y después se cancela el anterior con motivo 01. */
+	replaces?: string;
+	/** Las facturas que paga (DoctoRelacionado). */
+	documents: {
+		/** La factura (inv_… o su UUID). */
+		invoice: string;
+		/** Lo que se paga de esa factura (ImpPagado), en la moneda de la factura. */
+		amount: number;
+		/** Solo si la factura es de otra moneda que el pago: lo que recibió por ella en la moneda del pago. Fiscalisto calcula la equivalencia (EquivalenciaDR). */
+		received?: number | null;
+	}[];
+	/** true para mandar el PDF y el XML por correo al timbrar, con el diseño de Fiscalisto. Por omisión no se envía. A un cliente con «Enviar al timbrar: Nunca» no se le envía aunque sea true: warnings lo dice y POST /v1/invoices/{id}/send sí se la manda. */
+	send_email?: boolean;
+	/** Correo a donde se envía (varios separados por comas). Solo se usa si se pide enviarlo. */
+	email?: string;
+	/** Correos con copia, separados por comas. */
+	email_cc?: string | null;
+	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
+	metadata?: Record<string, string>;
+	/** El depósito (btx_…) con que le pagaron: queda conciliado con este complemento, y date es su día si no manda otra. */
+	bank_transaction?: string;
+}
+
+export interface PreviewPaymentParams {
+	/** Emisor (iss_…). Si la llave tiene un solo emisor o la cuenta tiene uno solo, puede omitirse. */
+	issuer?: string;
+	/** Fecha en que le pagaron (FechaPago), AAAA-MM-DD. Por omisión hoy. */
+	date?: string;
+	/** Forma de pago (FormaPago), clave de c_FormaPago: 01 efectivo, 03 transferencia, 04 tarjeta de crédito, 28 débito, 99 por definir… Obligatoria con PUE; con PPD es 99. */
+	payment_form: string;
+	/** Número de operación del pago (NumOperacion), como el rastreo SPEI. */
+	operation_number?: string | null;
+	/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
+	currency?: string;
+	/** Tipo de cambio a pesos (TipoCambio). Obligatorio si la moneda no es MXN; use el del DOF del día anterior. */
+	exchange_rate?: number | null;
+	/** Serie (Serie), hasta 25 caracteres. Cada serie lleva sus propios folios. */
+	series?: string;
+	/** El complemento de pago que este sustituye (inv_… o su UUID): se timbra el corregido relacionado 04, con su parcialidad y el saldo de antes, y después se cancela el anterior con motivo 01. */
+	replaces?: string;
 	/** Las facturas que paga (DoctoRelacionado). */
 	documents: {
 		/** La factura (inv_… o su UUID). */
@@ -21126,6 +22626,24 @@ export interface CreateCreditNoteParams {
 	metadata?: Record<string, string>;
 }
 
+export interface RestockCreditNoteParams {
+	/** El almacén (whs_…) al que entra. Por omisión, el de la sucursal de la nota (`warehouse`). */
+	warehouse?: string;
+	/** Lo que regresó. Sin items, todo lo que falta por recibir. */
+	items?: {
+		/** La línea de la devolución (`line`): 0 es la primera. */
+		line: number;
+		/** Cuántas unidades regresaron. Por omisión, las que faltan. */
+		quantity?: number;
+		/** El lote, si el producto lleva lotes. */
+		lot?: string;
+		/** La caducidad de ese lote (AAAA-MM-DD). */
+		expires_on?: string;
+		/** Los números de serie, si el producto lleva series: uno por pieza. */
+		serials?: string[];
+	}[];
+}
+
 export interface CreateAdvanceParams {
 	/** Emisor (iss_…). Si la llave tiene un solo emisor o la cuenta tiene uno solo, puede omitirse. */
 	issuer?: string;
@@ -21151,7 +22669,7 @@ export interface CreateAdvanceParams {
 		/** true si el cliente es contribuyente de IEPS: el IEPS va desglosado en vez de sumado al precio, salvo el del alcohol, tabacos y nicotina (tasas 0.5, 2, 0.32 y 1), que va en el precio siempre (LIEPS art. 19 fr. II). */
 		ieps_taxpayer?: boolean;
 	};
-	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 con régimen 616. */
+	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 si el régimen del cliente no lo admite, como 605 y 616. */
 	use?: string;
 	/** Lo que pagó el cliente, con IVA incluido. */
 	amount: number;
@@ -21321,7 +22839,7 @@ export interface CreateRetentionParams {
 			contribution?: {
 				/** Importe. */
 				amount: number;
-				/** Entidad federativa donde trabaja (ClaveEntFed): JAL, CMX, NLE… */
+				/** Entidad federativa de la contribución (catRetenciones): 01 Aguascalientes a 32 Zacatecas, en orden alfabético. */
 				state: string;
 			} | null;
 		}[];
@@ -21627,7 +23145,7 @@ export interface CreateRetentionBatchParams {
 				contribution?: {
 					/** Importe. */
 					amount: number;
-					/** Entidad federativa donde trabaja (ClaveEntFed): JAL, CMX, NLE… */
+					/** Entidad federativa de la contribución (catRetenciones): 01 Aguascalientes a 32 Zacatecas, en orden alfabético. */
 					state: string;
 				} | null;
 			}[];
@@ -21957,6 +23475,12 @@ export interface ListEmployeesParams {
 	starting_after?: string;
 	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
 	issuer?: string;
+	/** El empleado con este RFC, completo. */
+	tax_id?: string;
+	/** El empleado con esta CURP, completa. */
+	curp?: string;
+	/** El empleado con este número de empleado. */
+	number?: string;
 	/** Filtrar por registro patronal ante el IMSS (11 caracteres). */
 	employer_registration?: string;
 	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
@@ -21969,6 +23493,90 @@ export interface ListEmployeesParams {
 	"created[lt]"?: string;
 	/** Solo los que tienen este valor en esta llave de su metadata: metadata[pedido]=A-1042. Hasta 10 llaves, todas deben coincidir. */
 	metadata?: Record<string, string>;
+}
+
+export interface CreateEmployeeImportParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** Los empleados, con los campos de POST /v1/employees (sin end_date ni exit_reason). */
+	employees: {
+		/** Nombre completo del empleado, como en su constancia de situación fiscal. */
+		name: string;
+		/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+		tax_id: string;
+		/** CURP, 18 caracteres. */
+		curp: string;
+		/** Número de seguridad social (NumSeguridadSocial), 11 dígitos. */
+		social_security_number: string;
+		/** Código postal del domicilio fiscal, 5 dígitos, como en la constancia de situación fiscal. El de un emisor es el lugar de expedición (LugarExpedicion) de sus comprobantes. */
+		zip: string;
+		/** Correo del empleado, a donde van sus recibos con send_email. */
+		email?: string | null;
+		/** Fecha de inicio de la relación laboral (FechaInicioRelLaboral), AAAA-MM-DD. */
+		start_date: string;
+		/** Salario diario. */
+		daily_salary: number;
+		/** Salario diario integrado (SalarioDiarioIntegrado): no menor al salario diario. */
+		integrated_daily_salary: number;
+		/** Días de aguinaldo al año: al menos 15 (LFT art. 87), que es el valor por omisión. */
+		aguinaldo_days?: number;
+		/** Prima vacacional como fracción del salario de sus vacaciones: al menos 0.25 (LFT art. 80), el valor por omisión. */
+		vacation_premium?: number;
+		/** Vales de despensa al mes (percepción 029), por los días pagados de cada recibo ordinario: exentos como previsión social con el límite del artículo 93 de la LISR. 0 por omisión. */
+		pantry_vouchers?: number;
+		/** Fondo de ahorro: fracción del sueldo de cada recibo que aporta la empresa y el trabajador por igual, hasta 0.13 (LISR art. 27 fr. XI). Va como percepción 005 y como deducciones 004 (claves FAT y FAE) de ambas aportaciones. 0 por omisión. */
+		savings_fund_rate?: number;
+		/** Tipo de contrato (TipoContrato), c_TipoContrato. Por omisión 01, por tiempo indeterminado. */
+		contract_type?: "01" | "02" | "03" | "04" | "05" | "06" | "07" | "08";
+		/** Tipo de jornada (TipoJornada), c_TipoJornada. Por omisión 01, diurna. */
+		workday_type?: string;
+		/** Periodicidad del pago (PeriodicidadPago): 02 semanal, 03 catorcenal, 04 quincenal (por omisión), 05 mensual. */
+		periodicity?: string;
+		/** Clase de riesgo del puesto ante el IMSS (RiesgoPuesto), 1 a 5. Por omisión 1. */
+		risk_class?: string;
+		/** Entidad federativa donde trabaja (ClaveEntFed): JAL, CMX, NLE… */
+		state: string;
+		/** true si trabaja en la zona libre de la frontera norte (salario mínimo de frontera). */
+		border_zone?: boolean;
+		/** true si es sindicalizado (Sindicalizado). */
+		unionized?: boolean;
+		/** Departamento (Departamento). */
+		department?: string | null;
+		/** Puesto (Puesto). */
+		position?: string | null;
+		/** CLABE de 18 dígitos de la cuenta del empleado: a donde le paga el archivo para el banco (POST /v1/payroll_bank_files). */
+		clabe?: string | null;
+		/** Nombre(s), como en su CURP. Con first_surname y second_surname, los archivos del IMSS (IDSE y SUA) escriben el nombre en sus tres partes; sin ellos, Fiscalisto lo separa con la CURP. */
+		given_names?: string | null;
+		/** Primer apellido, como en su CURP. */
+		first_surname?: string | null;
+		/** Segundo apellido (vacío si tiene uno). */
+		second_surname?: string | null;
+		/** Tipo de trabajador del IMSS: 1 permanente, 2 eventual de la ciudad, 3 eventual de la construcción, 4 eventual del campo. Por omisión 1. */
+		imss_worker_type?: "1" | "2" | "3" | "4";
+		/** Tipo de salario del IMSS: 0 fijo, 1 variable, 2 mixto. Por omisión 0. */
+		imss_salary_type?: "0" | "1" | "2";
+		/** Semana o jornada reducida: 0 normal, 1 a 5 los días que trabaja a la semana, 6 jornada de menos de 8 horas. Por omisión 0. */
+		imss_reduced_week?: "0" | "1" | "2" | "3" | "4" | "5" | "6";
+		/** Unidad de medicina familiar (UMF) del IMSS, opcional. */
+		family_medicine_unit?: string | null;
+		/** Registro patronal del IMSS al que pertenece el empleado (11 caracteres). Si se omite o es null, usa el registro patronal principal del emisor. */
+		employer_registration?: string | null;
+		/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
+		metadata?: Record<string, string>;
+		/** Su número de empleado; sin él, el que ya tenía o el siguiente disponible. */
+		number?: string;
+		/** Días de vacaciones de años cumplidos que tenía pendientes en vacation_as_of. */
+		vacation_balance_days?: number;
+		/** Si no es el record_imss_alta de la importación. */
+		record_imss_alta?: boolean;
+	}[];
+	/** true: a quien ya existe (mismo RFC o CURP) le cambia los campos que mande; false: lo deja como está. */
+	update_existing?: boolean;
+	/** true: deja por presentar el alta ante el IMSS de cada empleado nuevo, como POST /v1/employees. Por omisión false: el personal que viene de otro sistema ya está dado de alta. */
+	record_imss_alta?: boolean;
+	/** El día de los vacation_balance_days; por omisión, hoy. */
+	vacation_as_of?: string;
 }
 
 export interface CreateEmployeeRaiseParams {
@@ -22105,7 +23713,7 @@ export interface UpdateEmployeePortalParams {
 
 /** Los parámetros de GET /v1/employee_notice_settings. */
 export interface GetEmployeeNoticeSettingsParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -22182,7 +23790,7 @@ export interface CreatePayrollReceiptParams {
 	absences?: number;
 	/** Días de incapacidad que expidió el IMSS en el periodo, de 0 a 31: no se pagan (salen de days) y no causan cuotas obreras del IMSS (LSS art. 31 fr. IV). */
 	disability_days?: number;
-	/** Incidencias del periodo, como en Nómina › Emitir recibos: horas extra, domingos, descansos y festivos trabajados, vacaciones, premios y comisiones. Fiscalisto calcula sus importes, su parte exenta y el ISR con el sueldo. */
+	/** Incidencias del periodo, como en Nómina › Emitir recibos: horas extra, domingos, descansos y festivos trabajados, vacaciones, incapacidad que paga la empresa, retroactivo, premios y comisiones. Fiscalisto calcula sus importes, su parte exenta y el ISR con el sueldo. */
 	incidents?: {
 		/** Horas extra dobles (pagadas al doble), horas completas: hasta 9 por semana en 2026 y 2027, 10 en 2028, 11 en 2029 y 12 desde 2030 (LFT arts. 66 y transitorio cuarto del decreto DOF 01-05-2026). Exentas la mitad, hasta 5 UMA por semana; todas si gana el salario mínimo (LISR art. 93 fr. I). */
 		double_hours?: number;
@@ -22209,7 +23817,7 @@ export interface CreatePayrollReceiptParams {
 		retroactive?: {
 			/** Día desde el que rige el aumento (YYYY-MM-DD), antes del periodo y hasta un año antes. */
 			from: string;
-			/** Salario diario que tenía el empleado antes del aumento. El de ahora es el del empleado: cámbielo antes con PATCH /v1/employees/{id}. */
+			/** Salario diario que tenía el empleado antes del aumento. El de ahora es el del empleado: cámbielo antes con POST /v1/employees/{id}. */
 			previous_salary: number;
 			/** Días que se pagaron con el salario anterior desde from. Si no lo manda, los de los periodos ya pagados desde ese día. */
 			days?: number;
@@ -22255,6 +23863,36 @@ export interface NetToGrossParams {
 	savings_fund_rate?: number;
 }
 
+export interface DistributePtuParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** La PTU a repartir, en pesos: el 10% de la renta gravable de la declaración anual (LFT arts. 117 y 120). */
+	amount: number;
+	/** El año de las utilidades; por omisión, el anterior a payment_date. */
+	year?: number;
+	/** El día en que se pagará; por omisión, hoy. */
+	payment_date?: string;
+	/** true: los ingresos del patrón vienen solo de su trabajo, o se dedica a cuidar bienes que dan rentas o a cobrar créditos e intereses. A nadie le toca más de un mes de salario (LFT art. 127 fr. III). */
+	one_month_cap?: boolean;
+	/** Solo a quienes hay que corregirles algo: los demás participan con los días y el salario de sus recibos de ese año. */
+	employees?: {
+		/** El empleado (emp_…) del emisor. */
+		employee: string;
+		/** Días que trabajó en el año, si no son los de sus recibos. Cuentan como trabajados los de maternidad y los de riesgo de trabajo, no los de enfermedad general (LFT art. 127 fr. IV). */
+		days_worked?: number;
+		/** Salario del año en cuota diaria, sin horas extra, gratificaciones ni otras prestaciones (LFT art. 124), si no es el de sus recibos. */
+		salary?: number;
+		/** true: es director, administrador o gerente general y no participa (LFT art. 127 fr. I). */
+		excluded?: boolean;
+		/** true: es trabajador de confianza. Su salario cuenta hasta el del sindicalizado mejor pagado (o, si no hay, el del trabajador de planta mejor pagado) más 20% (LFT art. 127 fr. II). */
+		trust?: boolean;
+		/** Solo para el contrato por hora (07): true si es eventual; participa con 60 días trabajados o más (LFT art. 127 fr. VII). Los contratos 02 a 05 ya cuentan como eventuales. */
+		temporary?: boolean;
+		/** El promedio de la PTU que recibió en los últimos tres años: su tope si le conviene más que tres meses de salario (LFT art. 127 fr. VIII). */
+		average_ptu?: number;
+	}[];
+}
+
 export interface PreviewPayrollReceiptParams {
 	/** El empleado (emp_…). */
 	employee: string;
@@ -22273,7 +23911,7 @@ export interface PreviewPayrollReceiptParams {
 	absences?: number;
 	/** Días de incapacidad que expidió el IMSS en el periodo, de 0 a 31: no se pagan (salen de days) y no causan cuotas obreras del IMSS (LSS art. 31 fr. IV). */
 	disability_days?: number;
-	/** Incidencias del periodo, como en Nómina › Emitir recibos: horas extra, domingos, descansos y festivos trabajados, vacaciones, premios y comisiones. Fiscalisto calcula sus importes, su parte exenta y el ISR con el sueldo. */
+	/** Incidencias del periodo, como en Nómina › Emitir recibos: horas extra, domingos, descansos y festivos trabajados, vacaciones, incapacidad que paga la empresa, retroactivo, premios y comisiones. Fiscalisto calcula sus importes, su parte exenta y el ISR con el sueldo. */
 	incidents?: {
 		/** Horas extra dobles (pagadas al doble), horas completas: hasta 9 por semana en 2026 y 2027, 10 en 2028, 11 en 2029 y 12 desde 2030 (LFT arts. 66 y transitorio cuarto del decreto DOF 01-05-2026). Exentas la mitad, hasta 5 UMA por semana; todas si gana el salario mínimo (LISR art. 93 fr. I). */
 		double_hours?: number;
@@ -22300,7 +23938,7 @@ export interface PreviewPayrollReceiptParams {
 		retroactive?: {
 			/** Día desde el que rige el aumento (YYYY-MM-DD), antes del periodo y hasta un año antes. */
 			from: string;
-			/** Salario diario que tenía el empleado antes del aumento. El de ahora es el del empleado: cámbielo antes con PATCH /v1/employees/{id}. */
+			/** Salario diario que tenía el empleado antes del aumento. El de ahora es el del empleado: cámbielo antes con POST /v1/employees/{id}. */
 			previous_salary: number;
 			/** Días que se pagaron con el salario anterior desde from. Si no lo manda, los de los periodos ya pagados desde ese día. */
 			days?: number;
@@ -22338,14 +23976,16 @@ export interface CreateExtraordinaryPayrollReceiptParams {
 	ptu_amount?: number;
 	/** aguinaldo y ptu: cómo retener el ISR de la parte gravada. lower (por omisión) el que retenga menos; art96 sumada al sueldo del mes; art174 el procedimiento opcional del Reglamento de la LISR. */
 	isr_method?: "lower" | "art96" | "art174";
-	/** finiquito: resignation (renuncia, común acuerdo o fin de contrato, por omisión; prima de antigüedad solo con 15 años o más), dismissal (despido sin causa: suma 3 meses de salario integrado y la prima de antigüedad), justified_dismissal (despido por una causa del art. 47 de la LFT: sin indemnización, con prima de antigüedad), worker_rescission (el trabajador rescinde por una causa del art. 51: 3 meses, 20 días por año y prima de antigüedad) o death (fallecimiento: prima de antigüedad a sus beneficiarios, sin importar los años). */
-	exit_reason?: "resignation" | "dismissal" | "justified_dismissal" | "worker_rescission" | "death";
+	/** finiquito: resignation (renuncia, común acuerdo o fin de contrato, por omisión; prima de antigüedad solo con 15 años o más), dismissal (despido sin causa: suma 3 meses de salario integrado y la prima de antigüedad), justified_dismissal (despido por una causa del art. 47 de la LFT: sin indemnización, con prima de antigüedad), worker_rescission (el trabajador rescinde por una causa del art. 51: 3 meses, 20 días por año y prima de antigüedad), business_closure (la empresa o el establecimiento cierra o termina sus trabajos, art. 434: 3 meses y prima de antigüedad, art. 436), workforce_reduction (reducción de personal por maquinaria o procedimientos nuevos, art. 439: 4 meses, 20 días por año y prima de antigüedad), disability (incapacidad que no viene del trabajo, art. 54: 1 mes de salario y 12 días por año, sin importar los años) o death (fallecimiento: prima de antigüedad a sus beneficiarios, sin importar los años). */
+	exit_reason?: "resignation" | "dismissal" | "justified_dismissal" | "worker_rescission" | "business_closure" | "workforce_reduction" | "disability" | "death";
 	/** finiquito con dismissal: incluye 20 días por año de servicio (LFT art. 50 fr. II), cuando el patrón no lo reinstala; si el tipo de contrato del empleado es por obra o tiempo determinado (02, 03), la indemnización de la fr. I (la mitad del tiempo servido si fue menos de un año; 6 meses más 20 días por año siguiente). */
 	twenty_days_per_year?: boolean;
 	/** finiquito: los días de vacaciones del año de servicio en curso que ya tomó. Por omisión, los de sus recibos timbrados (GET /v1/employees/{id}/vacations). */
 	vacation_days_taken?: number;
 	/** finiquito: los días de vacaciones de años de servicio cumplidos que no disfrutó ni han prescrito; se pagan con su prima vacacional. Por omisión, pending_days de sus vacaciones. */
 	vacation_days_owed?: number;
+	/** aguinaldo y finiquito: lo que el empleado gana en comisiones por día, en promedio del último año (LFT art. 289); se suma a su salario diario en todo el cálculo. Por omisión, el promedio de las comisiones (028) de sus recibos timbrados; 0 las deja fuera. */
+	daily_commissions?: number;
 	/** true para mandar el PDF y el XML por correo al timbrar, con el diseño de Fiscalisto. Por omisión no se envía. A un cliente con «Enviar al timbrar: Nunca» no se le envía aunque sea true: warnings lo dice y POST /v1/invoices/{id}/send sí se la manda. */
 	send_email?: boolean;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
@@ -22369,14 +24009,16 @@ export interface PreviewExtraordinaryPayrollReceiptParams {
 	ptu_amount?: number;
 	/** aguinaldo y ptu: cómo retener el ISR de la parte gravada. lower (por omisión) el que retenga menos; art96 sumada al sueldo del mes; art174 el procedimiento opcional del Reglamento de la LISR. */
 	isr_method?: "lower" | "art96" | "art174";
-	/** finiquito: resignation (renuncia, común acuerdo o fin de contrato, por omisión; prima de antigüedad solo con 15 años o más), dismissal (despido sin causa: suma 3 meses de salario integrado y la prima de antigüedad), justified_dismissal (despido por una causa del art. 47 de la LFT: sin indemnización, con prima de antigüedad), worker_rescission (el trabajador rescinde por una causa del art. 51: 3 meses, 20 días por año y prima de antigüedad) o death (fallecimiento: prima de antigüedad a sus beneficiarios, sin importar los años). */
-	exit_reason?: "resignation" | "dismissal" | "justified_dismissal" | "worker_rescission" | "death";
+	/** finiquito: resignation (renuncia, común acuerdo o fin de contrato, por omisión; prima de antigüedad solo con 15 años o más), dismissal (despido sin causa: suma 3 meses de salario integrado y la prima de antigüedad), justified_dismissal (despido por una causa del art. 47 de la LFT: sin indemnización, con prima de antigüedad), worker_rescission (el trabajador rescinde por una causa del art. 51: 3 meses, 20 días por año y prima de antigüedad), business_closure (la empresa o el establecimiento cierra o termina sus trabajos, art. 434: 3 meses y prima de antigüedad, art. 436), workforce_reduction (reducción de personal por maquinaria o procedimientos nuevos, art. 439: 4 meses, 20 días por año y prima de antigüedad), disability (incapacidad que no viene del trabajo, art. 54: 1 mes de salario y 12 días por año, sin importar los años) o death (fallecimiento: prima de antigüedad a sus beneficiarios, sin importar los años). */
+	exit_reason?: "resignation" | "dismissal" | "justified_dismissal" | "worker_rescission" | "business_closure" | "workforce_reduction" | "disability" | "death";
 	/** finiquito con dismissal: incluye 20 días por año de servicio (LFT art. 50 fr. II), cuando el patrón no lo reinstala; si el tipo de contrato del empleado es por obra o tiempo determinado (02, 03), la indemnización de la fr. I (la mitad del tiempo servido si fue menos de un año; 6 meses más 20 días por año siguiente). */
 	twenty_days_per_year?: boolean;
 	/** finiquito: los días de vacaciones del año de servicio en curso que ya tomó. Por omisión, los de sus recibos timbrados (GET /v1/employees/{id}/vacations). */
 	vacation_days_taken?: number;
 	/** finiquito: los días de vacaciones de años de servicio cumplidos que no disfrutó ni han prescrito; se pagan con su prima vacacional. Por omisión, pending_days de sus vacaciones. */
 	vacation_days_owed?: number;
+	/** aguinaldo y finiquito: lo que el empleado gana en comisiones por día, en promedio del último año (LFT art. 289); se suma a su salario diario en todo el cálculo. Por omisión, el promedio de las comisiones (028) de sus recibos timbrados; 0 las deja fuera. */
+	daily_commissions?: number;
 	/** true para mandar el PDF y el XML por correo al timbrar, con el diseño de Fiscalisto. Por omisión no se envía. A un cliente con «Enviar al timbrar: Nunca» no se le envía aunque sea true: warnings lo dice y POST /v1/invoices/{id}/send sí se la manda. */
 	send_email?: boolean;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
@@ -22401,7 +24043,7 @@ export interface CreatePayrollBatchParams {
 	};
 	/** Mandar a cada empleado su recibo por correo (a los que tienen correo). Solo con receipts. */
 	send_email?: boolean;
-	/** Los recibos que Fiscalisto calcula: un empleado (emp_…) en cada uno, como en POST /v1/payroll_receipts. */
+	/** Los recibos que Fiscalisto calcula: un empleado (emp_…) en cada uno, con sus días e incidencias, como en POST /v1/payroll_receipts. */
 	receipts?: {
 		/** El empleado (emp_…) del emisor del lote. */
 		employee: string;
@@ -22420,6 +24062,48 @@ export interface CreatePayrollBatchParams {
 		absences?: number;
 		/** Días de incapacidad que expidió el IMSS en el periodo, de 0 a 31: no se pagan (salen de days) y no causan cuotas obreras del IMSS (LSS art. 31 fr. IV). */
 		disability_days?: number;
+		/** Incidencias del periodo, como en Nómina › Emitir recibos: horas extra, domingos, descansos y festivos trabajados, vacaciones, incapacidad que paga la empresa, retroactivo, premios y comisiones. Fiscalisto calcula sus importes, su parte exenta y el ISR con el sueldo. */
+		incidents?: {
+			/** Horas extra dobles (pagadas al doble), horas completas: hasta 9 por semana en 2026 y 2027, 10 en 2028, 11 en 2029 y 12 desde 2030 (LFT arts. 66 y transitorio cuarto del decreto DOF 01-05-2026). Exentas la mitad, hasta 5 UMA por semana; todas si gana el salario mínimo (LISR art. 93 fr. I). */
+			double_hours?: number;
+			/** Horas extra triples, las que pasan de las dobles de la semana (LFT art. 68). Gravadas. */
+			triple_hours?: number;
+			/** Días en que se trabajaron las horas extra (nodo HorasExtra); uno por cada 3 horas si no lo manda. */
+			overtime_days?: number;
+			/** Domingos trabajados: prima dominical del 25% del salario diario por cada uno (LFT art. 71), exenta hasta 1 UMA por domingo. */
+			sundays?: number;
+			/** Días de descanso semanal que trabajó sin descansar otro en su lugar: salario doble por cada uno además del día (LFT art. 73). Exentos con las horas extra: la mitad, hasta 5 UMA por semana entre ambos; todo si gana el salario mínimo (LISR art. 93 fr. I). */
+			rest_days_worked?: number;
+			/** Días de descanso obligatorio que trabajó (1 de enero, 1 de mayo, 16 de septiembre, 25 de diciembre, los lunes del art. 74 y la jornada electoral): salario doble por cada uno además del día (LFT art. 75), exento como rest_days_worked. */
+			holidays_worked?: number;
+			/** Días de vacaciones que disfrutó en el periodo (se pagan como sueldo dentro de days): su prima vacacional con el porcentaje del empleado, exenta hasta 15 UMA en el año. */
+			vacation_days?: number;
+			/** Si la empresa paga los disability_days del recibo: percepción 014 con su nodo Incapacidad. Exenta como previsión social con el límite de 7 UMA al año (art. 93 de la LISR); la de un riesgo de trabajo, toda. */
+			disability_pay?: {
+				/** Tipo de incapacidad (c_TipoIncapacidad): 01 riesgo de trabajo, 02 enfermedad general, 03 maternidad, 04 licencia por cuidados médicos de hijos con cáncer. */
+				type: "01" | "02" | "03" | "04";
+				/** Lo que paga la empresa de cada día de incapacidad, como fracción del salario diario: 1 todo; 0.4 lo que completa el 60% que paga el IMSS. */
+				rate: number;
+			};
+			/** Retroactivo de un aumento: la diferencia de salario de los días ya pagados con el anterior, como percepción 001 (clave RET) gravada, que paga ISR con el sueldo del periodo (art. 96 de la LISR). Las cuotas IMSS de la diferencia las cubre la modificación de salario con su fecha en el SUA; el recibo no retiene la parte del trabajador (art. 38 de la LSS). */
+			retroactive?: {
+				/** Día desde el que rige el aumento (YYYY-MM-DD), antes del periodo y hasta un año antes. */
+				from: string;
+				/** Salario diario que tenía el empleado antes del aumento. El de ahora es el del empleado: cámbielo antes con POST /v1/employees/{id}. */
+				previous_salary: number;
+				/** Días que se pagaron con el salario anterior desde from. Si no lo manda, los de los periodos ya pagados desde ese día. */
+				days?: number;
+			};
+			/** Premios, comisiones y bonos del periodo, gravados. */
+			bonuses?: {
+				/** 010 premio de puntualidad, 049 premio de asistencia, 028 comisiones, 038 otro bono (c_TipoPercepcion). */
+				type: "010" | "049" | "028" | "038";
+				/** Importe. */
+				amount: number;
+				/** Concepto del pago (ConceptoPago), c_TipoContribuyenteSujetoRetencion. */
+				concept?: string;
+			}[];
+		};
 		/** Mandarle su recibo por correo; sin él, lo que diga send_email del lote. Con true el empleado debe tener correo. */
 		send_email?: boolean;
 		/** Su identificador de este recibo, hasta 100 caracteres. */
@@ -22472,7 +24156,7 @@ export interface CreatePayrollApprovalParams {
 		absences?: number;
 		/** Días de incapacidad que expidió el IMSS en el periodo, de 0 a 31. */
 		disability_days?: number;
-		/** Incidencias del periodo, como en Nómina › Emitir recibos: horas extra, domingos, descansos y festivos trabajados, vacaciones, premios y comisiones. Fiscalisto calcula sus importes, su parte exenta y el ISR con el sueldo. */
+		/** Incidencias del periodo, como en Nómina › Emitir recibos: horas extra, domingos, descansos y festivos trabajados, vacaciones, incapacidad que paga la empresa, retroactivo, premios y comisiones. Fiscalisto calcula sus importes, su parte exenta y el ISR con el sueldo. */
 		incidents?: {
 			/** Horas extra dobles (pagadas al doble), horas completas: hasta 9 por semana en 2026 y 2027, 10 en 2028, 11 en 2029 y 12 desde 2030 (LFT arts. 66 y transitorio cuarto del decreto DOF 01-05-2026). Exentas la mitad, hasta 5 UMA por semana; todas si gana el salario mínimo (LISR art. 93 fr. I). */
 			double_hours?: number;
@@ -22499,7 +24183,7 @@ export interface CreatePayrollApprovalParams {
 			retroactive?: {
 				/** Día desde el que rige el aumento (YYYY-MM-DD), antes del periodo y hasta un año antes. */
 				from: string;
-				/** Salario diario que tenía el empleado antes del aumento. El de ahora es el del empleado: cámbielo antes con PATCH /v1/employees/{id}. */
+				/** Salario diario que tenía el empleado antes del aumento. El de ahora es el del empleado: cámbielo antes con POST /v1/employees/{id}. */
 				previous_salary: number;
 				/** Días que se pagaron con el salario anterior desde from. Si no lo manda, los de los periodos ya pagados desde ese día. */
 				days?: number;
@@ -22766,7 +24450,7 @@ export interface UpdateEmployeeDeductionParams {
 
 /** Los parámetros de GET /v1/variable_salaries. */
 export interface GetVariableSalaryParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** AAAA-B: 2026-5 es septiembre–octubre de 2026. */
 	bimester: string;
@@ -22783,7 +24467,7 @@ export interface ApplyVariableSalaryParams {
 
 /** Los parámetros de GET /v1/annual_adjustments. */
 export interface GetAnnualAdjustmentParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** El ejercicio: 2026. */
 	year: number;
@@ -22802,7 +24486,7 @@ export interface UpdateAnnualAdjustmentParams {
 
 /** Los parámetros de GET /v1/payroll_taxes. */
 export interface GetPayrollTaxParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** El mes: 2026-11. */
 	month: string;
@@ -22810,7 +24494,7 @@ export interface GetPayrollTaxParams {
 
 /** Los parámetros de GET /v1/payroll_reports/accumulated. */
 export interface GetPayrollAccumulatedParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** El año: 2026 (por omisión, el actual). */
 	year?: number;
@@ -22820,7 +24504,7 @@ export interface GetPayrollAccumulatedParams {
 
 /** Los parámetros de GET /v1/payroll_reports/cost. */
 export interface GetPayrollCostParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** El año: 2026 (por omisión, el actual). */
 	year?: number;
@@ -22828,7 +24512,7 @@ export interface GetPayrollCostParams {
 
 /** Los parámetros de GET /v1/payroll_calendar. */
 export interface GetPayrollCalendarParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** Hasta cuántos días adelante (por omisión 90, hasta 366). */
 	days_ahead?: number;
@@ -23011,7 +24695,7 @@ export interface UpdateRepseContractParams {
 
 /** Los parámetros de GET /v1/repse_profile. */
 export interface GetRepseProfileParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -23046,13 +24730,13 @@ export interface UpdateRepseProfileParams {
 
 /** Los parámetros de GET /v1/repse_returns/{period}. */
 export interface GetRepseReturnParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
 /** Los parámetros de GET /v1/payroll_org_chart. */
 export interface GetPayrollOrgChartParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** Un día pasado (YYYY-MM-DD): el organigrama como estaba al cierre de ese día, con los jefes, departamentos y sucursales que tenían (se guardan desde el 21 de noviembre de 2026). */
 	as_of?: string;
@@ -23159,7 +24843,7 @@ export interface PublishPayrollVacancyParams {
 
 /** Los parámetros de GET /v1/hiring. */
 export interface GetHiringParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -23330,7 +25014,7 @@ export interface HireCandidateParams {
 
 /** Los parámetros de GET /v1/training. */
 export interface GetTrainingParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -23504,7 +25188,7 @@ export interface UpdateEmployeeTrainingParams {
 
 /** Los parámetros de GET /v1/climate. */
 export interface GetClimateParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -23770,7 +25454,7 @@ export interface CreateReviewCycleParams {
 		};
 		/** Cuánto pesan los objetivos en el resultado, de 0 a 100; el resto son las competencias. */
 		objectives_weight: number;
-		/** Compañeros o personas a su cargo con menos respuestas no cuentan, para que no se sepa quién contestó qué. */
+		/** De 2 a 20. Compañeros o personas a su cargo con menos respuestas no cuentan, para que no se sepa quién contestó qué. */
 		anonymous_min: number;
 		/** Los cortes de desempeño de la matriz de 9 cuadros: debajo del primero es bajo, desde el segundo es alto. */
 		box_cuts: number[];
@@ -23838,7 +25522,7 @@ export interface UpdateReviewCycleParams {
 		};
 		/** Cuánto pesan los objetivos en el resultado, de 0 a 100; el resto son las competencias. */
 		objectives_weight: number;
-		/** Compañeros o personas a su cargo con menos respuestas no cuentan, para que no se sepa quién contestó qué. */
+		/** De 2 a 20. Compañeros o personas a su cargo con menos respuestas no cuentan, para que no se sepa quién contestó qué. */
 		anonymous_min: number;
 		/** Los cortes de desempeño de la matriz de 9 cuadros: debajo del primero es bajo, desde el segundo es alto. */
 		box_cuts: number[];
@@ -25004,7 +26688,7 @@ export interface QuotePricesParams {
 
 /** Los parámetros de GET /v1/attendance. */
 export interface GetAttendanceParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** Primer día, AAAA-MM-DD. */
 	from: string;
@@ -25127,7 +26811,7 @@ export interface UpdateAttendanceRotationParams {
 
 /** Los parámetros de GET /v1/attendance/settings. */
 export interface GetAttendanceSettingsParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -25421,7 +27105,7 @@ export interface ResolveAttendanceRequestParams {
 
 /** Los parámetros de GET /v1/attendance/calendar. */
 export interface GetAttendanceCalendarParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** El mes, AAAA-MM. */
 	month: string;
@@ -25602,7 +27286,7 @@ export interface CreateExpenseItemParams {
 	foreign_amount?: number | null;
 	/** La moneda (USD, EUR…). */
 	foreign_currency?: string | null;
-	/** En alimentos, cuántas personas comieron: el tope es por persona. */
+	/** En alimentos, cuántas personas comieron; en hospedaje, cuántas noches ampara, y en auto, cuántos días: el tope es por cada una. */
 	people?: number;
 	/** Cómo se pagó: tarjeta_empresa (no se le reembolsa), tarjeta_propia, efectivo, transferencia u otro. */
 	payment?: "tarjeta_empresa" | "tarjeta_propia" | "efectivo" | "transferencia" | "otro" | null;
@@ -25625,7 +27309,7 @@ export interface UpdateExpenseItemParams {
 	foreign_amount?: number | null;
 	/** La moneda (USD, EUR…). */
 	foreign_currency?: string | null;
-	/** En alimentos, cuántas personas comieron: el tope es por persona. */
+	/** En alimentos, cuántas personas comieron; en hospedaje, cuántas noches ampara, y en auto, cuántos días: el tope es por cada una. */
 	people?: number;
 	/** Cómo se pagó: tarjeta_empresa (no se le reembolsa), tarjeta_propia, efectivo, transferencia u otro. */
 	payment?: "tarjeta_empresa" | "tarjeta_propia" | "efectivo" | "transferencia" | "otro" | null;
@@ -25654,7 +27338,7 @@ export interface CreateExpenseMovementParams {
 
 /** Los parámetros de GET /v1/expense_policy. */
 export interface GetExpensePolicyParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -25699,7 +27383,7 @@ export interface CreateCustomerParams {
 	zip: string;
 	/** Correo del cliente (varios separados por comas), a donde van sus facturas con send_email. */
 	email?: string | null;
-	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 con régimen 616. */
+	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 si el régimen del cliente no lo admite, como 605 y 616. */
 	use?: string;
 	/** Si es extranjero: su país de residencia (ResidenciaFiscal, c_Pais) y su número de registro tributario (NumRegIdTrib), con el RFC genérico XEXX010101000. */
 	foreign?: {
@@ -25718,6 +27402,8 @@ export interface CreateCustomerParams {
 	ieps_taxpayer?: boolean;
 	/** Sus días de crédito: sus facturas vencen estos días después de su fecha (due_date, cobranza); null: los de su grupo o los de la empresa. */
 	credit_days?: number | null;
+	/** Su límite de crédito, en pesos: la app avisa al pasarlo y el punto de venta no le fía más; POST /v1/invoices no lo revisa. null: sin límite. */
+	credit_limit?: number | null;
 	/** Días que vale una cotización nueva para este cliente (valid_until); null: los de su grupo o los de la empresa (Ajustes › Horarios). */
 	quote_valid_days?: number | null;
 	/** Sus condiciones de pago («Crédito a 30 días»): las facturas nuevas en la app empiezan con ellas; null: las de la empresa. POST /v1/invoices no las pone solas: mándelas en payment_terms. */
@@ -25781,7 +27467,7 @@ export interface UpdateCustomerParams {
 	zip?: string;
 	/** Correo del cliente (varios separados por comas), a donde van sus facturas con send_email. */
 	email?: string | null;
-	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 con régimen 616. */
+	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 si el régimen del cliente no lo admite, como 605 y 616. */
 	use?: string;
 	/** Si es extranjero: su país de residencia (ResidenciaFiscal, c_Pais) y su número de registro tributario (NumRegIdTrib), con el RFC genérico XEXX010101000. */
 	foreign?: {
@@ -25800,10 +27486,19 @@ export interface UpdateCustomerParams {
 	ieps_taxpayer?: boolean;
 	/** Sus días de crédito: sus facturas vencen estos días después de su fecha (due_date, cobranza); null: los de su grupo o los de la empresa. */
 	credit_days?: number | null;
+	/** Su límite de crédito, en pesos: la app avisa al pasarlo y el punto de venta no le fía más; POST /v1/invoices no lo revisa. null: sin límite. */
+	credit_limit?: number | null;
 	/** Días que vale una cotización nueva para este cliente (valid_until); null: los de su grupo o los de la empresa (Ajustes › Horarios). */
 	quote_valid_days?: number | null;
 	/** Sus condiciones de pago («Crédito a 30 días»): las facturas nuevas en la app empiezan con ellas; null: las de la empresa. POST /v1/invoices no las pone solas: mándelas en payment_terms. */
 	payment_terms?: string | null;
+}
+
+export interface UpdateCustomerAddendaParams {
+	/** Qué addenda pide (walmart, soriana, pemex…); null se la quita. */
+	type: "walmart" | "soriana" | "liverpool" | "homedepot" | "chedraui" | "femsa" | "coppel" | "autozone" | "bimbo" | "mabe" | "pemex" | "cfe" | "generic" | null;
+	/** Sus datos fijos, como el número de proveedor: los campos addenda.customer de esa addenda en POST /v1/invoices. Reemplazan a los que tenía. */
+	values?: Record<string, string>;
 }
 
 export interface CreateCustomerDataRequestParams {
@@ -26097,7 +27792,7 @@ export interface ListSatFindingCounterpartiesParams {
 
 /** Los parámetros de GET /v1/company_report. */
 export interface GetCompanyReportParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** Desde este día (AAAA-MM-DD). */
 	date_gte?: string;
@@ -26147,6 +27842,30 @@ export interface ListMaterialityInvoicesParams {
 	date_gte?: string;
 	/** Igual que date[lte]; se conserva por compatibilidad. */
 	date_lte?: string;
+}
+
+export interface CreateMaterialityEvidenceRequestParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El RFC del proveedor que emitió las facturas. */
+	supplier_tax_id: string;
+	/** Los UUID de las facturas recibidas (ingresos) de ese proveedor, los de GET /v1/materiality_invoices. */
+	invoices: string[];
+	/** Qué se le pide: contract (contrato), delivery (entregables o recepción), photo (fotos) o payment (comprobante de pago). */
+	kinds: ("contract" | "delivery" | "photo" | "payment")[];
+	/** Un mensaje para el proveedor. */
+	note?: string;
+}
+
+export interface CreateMaterialityDossierParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El RFC del proveedor. */
+	supplier_tax_id: string;
+	/** Desde qué día (incluido), por la fecha de las facturas. */
+	from: string;
+	/** Hasta qué día (incluido). */
+	to: string;
 }
 
 export interface CreateSatReviewParams {
@@ -26259,13 +27978,13 @@ export interface UpdateSatReviewParams {
 
 /** Los parámetros de GET /v1/sat_risk_check. */
 export interface GetSatRiskCheckParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
 /** Los parámetros de GET /v1/tax_discrepancy. */
 export interface GetTaxDiscrepancyParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** El ejercicio (por omisión, el año pasado). */
 	year?: number;
@@ -26813,7 +28532,7 @@ export interface LinkPurchaseOrderInvoiceParams {
 
 /** Los parámetros de GET /v1/purchase_approval_steps. */
 export interface GetPurchaseApprovalStepsParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -27063,7 +28782,7 @@ export interface UpdatePurchaseScheduleParams {
 
 /** Los parámetros de GET /v1/supplier_portal_settings. */
 export interface GetSupplierPortalSettingsParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -27192,7 +28911,7 @@ export interface SavePaymentPlanTemplateParams {
 
 /** Los parámetros de DELETE /v1/payment_plan_templates/{id}. */
 export interface DeletePaymentPlanTemplateParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -27499,7 +29218,7 @@ export interface ApplyStockCountParams {
 
 /** Los parámetros de GET /v1/inventory_settings. */
 export interface GetInventorySettingsParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -27530,7 +29249,7 @@ export interface ListReorderSuggestionsParams {
 export interface GetInventoryReportParams {
 	/** valuation, rotation, slow_moving, expiring o abc. */
 	type: "valuation" | "rotation" | "slow_moving" | "expiring" | "abc";
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** Solo este almacén (whs_…). Por omisión, todos. */
 	warehouse?: string;
@@ -27662,13 +29381,13 @@ export interface UpdateRoleParams {
 
 /** Los parámetros de DELETE /v1/roles/{id}. */
 export interface DeleteRoleParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
 /** Los parámetros de GET /v1/org_chart. */
 export interface GetOrgChartParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -27705,13 +29424,13 @@ export interface UpdateOrgChartAreaParams {
 
 /** Los parámetros de DELETE /v1/org_chart/areas/{id}. */
 export interface DeleteOrgChartAreaParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
 /** Los parámetros de GET /v1/approval_policy. */
 export interface GetApprovalPolicyParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -27848,6 +29567,14 @@ export interface ListSatInvoicesParams {
 	"cash_confirmed_at[lte]"?: string;
 	/** Solo las PUE recibidas en efectivo que una persona confirmó (cash_confirmed_at) antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
 	"cash_confirmed_at[lt]"?: string;
+	/** Solo las que llegaron a Fiscalisto (downloaded_at) desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"downloaded_at[gte]"?: string;
+	/** Solo las que llegaron a Fiscalisto (downloaded_at) después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"downloaded_at[gt]"?: string;
+	/** Solo las que llegaron a Fiscalisto (downloaded_at) hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"downloaded_at[lte]"?: string;
+	/** Solo las que llegaron a Fiscalisto (downloaded_at) antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"downloaded_at[lt]"?: string;
 	/** Igual que date[gte]; se conserva por compatibilidad. */
 	date_gte?: string;
 	/** Igual que date[lte]; se conserva por compatibilidad. */
@@ -27861,6 +29588,8 @@ export interface UpdateSatInvoiceParams {
 	tags?: string[];
 	/** El número de cuenta de su catálogo en que se registra su ingreso o gasto («601-84-002»), en vez de la de su categoría; null la regresa a la de su categoría. Solo facturas y notas de crédito, en un mes que no está cerrado; no Caja ni Bancos. */
 	account?: string | null;
+	/** Solo recibidas: su categoría de gasto, que da su cuenta contable. Queda como puesta por una persona: ni la IA ni la regla de su proveedor la cambian después. */
+	category?: "Renta y arrendamiento" | "Servicios profesionales" | "Nómina y personal" | "Transporte y fletes" | "Combustible" | "Viáticos y viajes" | "Alimentos y representación" | "Telecomunicaciones e internet" | "Energía y agua" | "Software y suscripciones" | "Equipo de cómputo" | "Papelería y oficina" | "Mantenimiento y reparaciones" | "Publicidad y marketing" | "Seguros y fianzas" | "Comisiones bancarias y financieras" | "Impuestos y derechos" | "Compras de mercancía e inventario" | "Materias primas y producción" | "Activo fijo y mobiliario" | "Vehículos" | "Capacitación" | "Donativos" | "Otros gastos";
 }
 
 export interface MarkSatInvoicePaidParams {
@@ -27872,6 +29601,16 @@ export interface MarkSatInvoicePaidParams {
 	money_source?: "petty_cash" | "reimbursement" | "bank" | "other";
 	/** Una nota, hasta 500 caracteres. */
 	note?: string;
+}
+
+export interface ReviewSatInvoiceFindingsParams {
+	/** Los hallazgos (code) de findings de la factura. Sin codes, todos los que tiene. */
+	codes?: string[];
+}
+
+export interface ReopenSatInvoiceFindingsParams {
+	/** Los hallazgos (code) de findings de la factura. Sin codes, todos los que tiene. */
+	codes?: string[];
 }
 
 /** Los parámetros de GET /v1/sat_retentions. */
@@ -27894,6 +29633,13 @@ export interface ListSatRetentionsParams {
 	year?: number;
 	/** Solo las que cubren este mes (1 a 12): una anual de enero a diciembre cubre todos. */
 	month?: number;
+}
+
+export interface CancelSatInvoiceParams {
+	/** Motivo (c_MotivoCancelacion): 01 con errores y ya hay una que la sustituye (substitution), 02 con errores sin sustituirla, 03 no se hizo la operación, 04 una venta de una factura global que se facturó a nombre del cliente. */
+	motive?: "01" | "02" | "03" | "04";
+	/** Con motive 01, la factura que la sustituye: su inv_…, su sat_… o su UUID. */
+	substitution?: string;
 }
 
 export interface CancelSatRetentionParams {
@@ -28179,7 +29925,7 @@ export interface ListPayoutsParams {
 
 /** Los parámetros de GET /v1/payouts/pause. */
 export interface GetPayoutsPauseParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -28278,7 +30024,7 @@ export interface ListSatDeclarationsParams {
 
 /** Los parámetros de GET /v1/sat_declarations/calendar. */
 export interface GetSatDeclarationCalendarParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** El ejercicio, como 2026. Por omisión, el actual. */
 	year?: number;
@@ -28286,7 +30032,7 @@ export interface GetSatDeclarationCalendarParams {
 
 /** Los parámetros de GET /v1/sat_declarations/annual_preload. */
 export interface GetSatAnnualPreloadParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** El ejercicio, como 2025. Por omisión, el anterior (el que se declara). */
 	year?: number;
@@ -28305,7 +30051,7 @@ export interface CreateTicketParams {
 	exchange_rate?: number | null;
 	/** Propina: no va en la factura. El cliente puede escribir el total con ella o sin ella. */
 	tip?: number;
-	/** c_FormaPago de la venta: 01 efectivo, 04 tarjeta de crédito… */
+	/** c_FormaPago de la venta: 01 efectivo, 04 tarjeta de crédito… Si se pagó con varias, la de mayor monto (Guía de llenado del CFDI, FormaPago); con montos iguales, la que usted elija. */
 	payment_form: string;
 	/** Cuándo se vendió: ISO 8601 (2026-10-02T13:45:00-06:00) o la hora de la Ciudad de México sin zona. Por omisión, ahora. */
 	sold_at?: string;
@@ -28412,6 +30158,8 @@ export interface ListTicketsParams {
 }
 
 export interface InvoiceTicketParams {
+	/** Cuánto facturar ahora, impuestos incluidos, cuando la cuenta se divide entre varios (la autofactura debe permitirlo: `split_max`). Lo demás sigue por facturar. Pide el encabezado `Idempotency-Key`: así un reintento no timbra otra parte. Por omisión, todo lo que queda. */
+	amount?: number;
 	/** RFC del cliente (XEXX010101000 para uno del extranjero). */
 	tax_id: string;
 	/** Su nombre o razón social, como en su constancia de situación fiscal. */
@@ -28431,6 +30179,37 @@ export interface InvoiceTicketParams {
 	};
 	/** Uso del CFDI (c_UsoCFDI, ej. G03). Con XEXX010101000 puede omitirse (S01). */
 	cfdi_use?: string;
+}
+
+export interface CreateGlobalInvoiceParams {
+	/** El emisor (iss_…) que vendió. Por omisión, su único emisor. */
+	issuer?: string;
+	/** Un día del periodo (AAAA-MM-DD), ya terminado: Fiscalisto toma el día, la semana (de lunes a domingo, sin salir del mes) o el mes al que pertenece, según `periodicity`. */
+	period_start: string;
+	/** c_Periodicidad: 01 diaria, 02 semanal o 04 mensual. Por omisión, la de la autofactura del emisor (`global_periodicity`). */
+	periodicity?: "01" | "02" | "04";
+	/** La moneda de los tickets, si el periodo tiene varias: cada una va en su propia factura global. Por omisión MXN, o la que haya. */
+	currency?: string;
+	/** La sucursal (brn_…) que la expide, o null la Matriz. Las ventas con IVA 8% de una sucursal en la región fronteriza van en una factura global propia, con el código postal de esa sucursal; todas las demás, en la de la Matriz. Por omisión, la primera pendiente: primero la de la Matriz. */
+	branch?: string | null;
+}
+
+/** Los parámetros de GET /v1/global_invoices. */
+export interface ListGlobalInvoicesParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gte]"?: string;
+	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[gt]"?: string;
+	/** Creados hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lte]"?: string;
+	/** Creados antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"created[lt]"?: string;
 }
 
 export interface UpdateSelfInvoicingParams {
@@ -28704,6 +30483,96 @@ export interface ListPosRegistersParams {
 	"created[lt]"?: string;
 }
 
+export interface CreatePosRegisterParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Su nombre, único por emisor. */
+	name: string;
+	/** El giro, con sus ajustes de partida al crearla: `retail` (por omisión), `restaurant`, `boutique`, `services` o `wholesale`. */
+	preset?: "retail" | "restaurant" | "boutique" | "services" | "wholesale";
+	/** Su sucursal (brn_…). `null`: la Matriz. */
+	branch?: string | null;
+	/** El almacén (whs_…) del que sale lo que vende, o `null`. */
+	warehouse?: string | null;
+	/** El corte: `open` (muestra lo esperado), `blind_reveal` (ciego, se muestra al cerrar) o `blind_strict` (ciego: la diferencia solo la ve un supervisor). */
+	close_mode?: "open" | "blind_reveal" | "blind_strict";
+	/** El NIP de cajero: `off`, `optional` o `required`. Con `required`, una llave solo cobra si su persona es cajera de esta caja. */
+	cashier_pin?: "off" | "optional" | "required";
+	/** Las formas de pago que acepta: 01, 03, 04, 08, 28, `store_credit`, `credit` (fiado) y `online_qr`. Reemplazan a las que tenía. */
+	payment_methods?: ("28" | "01" | "04" | "03" | "08" | "store_credit" | "credit" | "online_qr")[];
+	/** El fondo inicial que propone al abrir turno, en pesos. */
+	default_opening_cash?: number;
+	/** La diferencia de corte, en pesos, que no se avisa. */
+	variance_tolerance?: number;
+	/** El descuento máximo (%) que da un cajero sin un supervisor. */
+	max_cashier_discount_pct?: number;
+	/** Si acepta propinas. */
+	tips_enabled?: boolean;
+	/** Si una venta se puede pagar con varias formas. */
+	split_payments_enabled?: boolean;
+	/** Si vende conceptos libres, fuera del catálogo. */
+	free_items_enabled?: boolean;
+	/** Si permite descuentos por renglón. */
+	line_discounts_enabled?: boolean;
+	/** Si permite un descuento a toda la venta. */
+	global_discounts_enabled?: boolean;
+	/** Si vende fiado. */
+	credit_sales_enabled?: boolean;
+	/** Si hace apartados. */
+	layaways_enabled?: boolean;
+	/** Si cobra sin internet y sincroniza después (y acepta `sold_at` en POST /v1/pos/sessions/{id}/sales). */
+	offline_enabled?: boolean;
+	/** Si manda comandas a la pantalla de cocina. */
+	kds_enabled?: boolean;
+	/** `false` la desactiva: ya no se abre turno en ella. */
+	active?: boolean;
+}
+
+export interface UpdatePosRegisterParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Su nombre, único por emisor. */
+	name?: string;
+	/** El giro, con sus ajustes de partida al crearla: `retail` (por omisión), `restaurant`, `boutique`, `services` o `wholesale`. */
+	preset?: "retail" | "restaurant" | "boutique" | "services" | "wholesale";
+	/** Su sucursal (brn_…). `null`: la Matriz. */
+	branch?: string | null;
+	/** El almacén (whs_…) del que sale lo que vende, o `null`. */
+	warehouse?: string | null;
+	/** El corte: `open` (muestra lo esperado), `blind_reveal` (ciego, se muestra al cerrar) o `blind_strict` (ciego: la diferencia solo la ve un supervisor). */
+	close_mode?: "open" | "blind_reveal" | "blind_strict";
+	/** El NIP de cajero: `off`, `optional` o `required`. Con `required`, una llave solo cobra si su persona es cajera de esta caja. */
+	cashier_pin?: "off" | "optional" | "required";
+	/** Las formas de pago que acepta: 01, 03, 04, 08, 28, `store_credit`, `credit` (fiado) y `online_qr`. Reemplazan a las que tenía. */
+	payment_methods?: ("28" | "01" | "04" | "03" | "08" | "store_credit" | "credit" | "online_qr")[];
+	/** El fondo inicial que propone al abrir turno, en pesos. */
+	default_opening_cash?: number;
+	/** La diferencia de corte, en pesos, que no se avisa. */
+	variance_tolerance?: number;
+	/** El descuento máximo (%) que da un cajero sin un supervisor. */
+	max_cashier_discount_pct?: number;
+	/** Si acepta propinas. */
+	tips_enabled?: boolean;
+	/** Si una venta se puede pagar con varias formas. */
+	split_payments_enabled?: boolean;
+	/** Si vende conceptos libres, fuera del catálogo. */
+	free_items_enabled?: boolean;
+	/** Si permite descuentos por renglón. */
+	line_discounts_enabled?: boolean;
+	/** Si permite un descuento a toda la venta. */
+	global_discounts_enabled?: boolean;
+	/** Si vende fiado. */
+	credit_sales_enabled?: boolean;
+	/** Si hace apartados. */
+	layaways_enabled?: boolean;
+	/** Si cobra sin internet y sincroniza después (y acepta `sold_at` en POST /v1/pos/sessions/{id}/sales). */
+	offline_enabled?: boolean;
+	/** Si manda comandas a la pantalla de cocina. */
+	kds_enabled?: boolean;
+	/** `false` la desactiva: ya no se abre turno en ella. */
+	active?: boolean;
+}
+
 /** Los parámetros de GET /v1/pos/sessions. */
 export interface ListPosSessionsParams {
 	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
@@ -28739,13 +30608,18 @@ export interface CreatePosSaleParams {
 	issuer?: string;
 	/** Lo que se vende. */
 	items: {
-		/** Un producto del catálogo: su descripción, claves, impuestos y precio (o su lista de precios) son los del catálogo. */
+		/** Un producto (prd_…) del catálogo: su descripción, claves, impuestos y precio (o su lista de precios) son los del catálogo. */
+		product?: string;
+		/**
+		 * Use `product`. El número interno del producto.
+		 * @deprecated Se conserva por compatibilidad.
+		 */
 		product_id?: number;
-		/** Sin product_id (concepto libre): qué se vende. */
+		/** Sin `product` (concepto libre): qué se vende. */
 		description?: string;
 		/** Cantidad. */
 		quantity: number;
-		/** Sin product_id, o de un producto de precio abierto: el precio unitario, con impuestos salvo que price_includes_tax sea false. */
+		/** Sin `product`, o de un producto de precio abierto: el precio unitario, con impuestos salvo que price_includes_tax sea false. */
 		unit_price?: number;
 		/** Si unit_price ya trae impuestos. Por omisión true. */
 		price_includes_tax?: boolean;
@@ -28755,6 +30629,19 @@ export interface CreatePosSaleParams {
 		unit_key?: string;
 		/** Concepto libre: su tasa de IVA. Por omisión 0.16. */
 		iva?: "0" | "0.16" | "0.08" | "exento";
+		/** Concepto libre: impuestos locales, como el ISH 3.5% de hospedaje. Un producto lleva los suyos. */
+		local_taxes?: {
+			/** `false`: un traslado local que se suma (el ISH). `true`: una retención local que el cliente resta (el cedular); la factura global, a público en general, no la lleva. */
+			retention: boolean;
+			/** Su nombre en el CFDI (ImpLocTrasladado o ImpLocRetenido), como «ISH». */
+			name: string;
+			/** La tasa en porcentaje: 3.5 es 3.5%. */
+			rate: number;
+		}[];
+		/** Concepto libre: su IEPS, una tasa de c_TasaOCuota como 0.08 o, con `ieps_factor` `Cuota`, pesos por unidad. Un producto lleva el suyo. */
+		ieps?: number | null;
+		/** `Tasa` (por omisión) o `Cuota` (pesos por unidad). */
+		ieps_factor?: "Tasa" | "Cuota";
 		/** Descuento del renglón, en porcentaje. */
 		discount_pct?: number;
 		/** Descuento del renglón, en pesos. */
@@ -28802,6 +30689,8 @@ export interface CreatePosSaleParams {
 	loyalty_account_id?: string;
 	/** Puntos a canjear como descuento. */
 	loyalty_redeem_points?: number;
+	/** Cuándo se vendió (ISO 8601, o la hora de la Ciudad de México sin zona), para una venta que se cobró sin internet y se manda después: entre la apertura del turno y ahora. Pide una caja con `offline_enabled`, no revisa existencias y no acepta saldo a favor ni canje de puntos. Por omisión, ahora. */
+	sold_at?: string;
 	/** Manda el ticket a este correo con su enlace para facturarlo. En pruebas solo a las personas de su cuenta. */
 	receipt_email?: string;
 }
@@ -28843,7 +30732,7 @@ export interface ClosePosSessionParams {
 
 /** Los parámetros de GET /v1/pos/reports. */
 export interface GetPosReportParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** Periodo a consultar: `today`, `7d`, `30d` o `month`. Por omisión `today`. */
 	period?: "today" | "7d" | "30d" | "month";
@@ -29003,7 +30892,7 @@ export interface ListJournalEntriesParams {
 export interface GetTrialBalanceParams {
 	/** El mes (AAAA-MM). */
 	month: string;
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29017,7 +30906,7 @@ export interface GetGeneralLedgerParams {
 	account?: string;
 	/** Solo las cuentas de este código agrupador del SAT (102 trae 102.01, 102.02…), como el renglón de un estado financiero. Con account no se usa. */
 	grouping_code?: string;
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29025,7 +30914,7 @@ export interface GetGeneralLedgerParams {
 export interface GetFinancialStatementsParams {
 	/** El mes (AAAA-MM). */
 	month: string;
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29035,7 +30924,7 @@ export interface GetCashFlowParams {
 	month: string;
 	/** month (solo el mes) o year_to_date (de enero al mes, por omisión). */
 	period?: "month" | "year_to_date";
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29043,7 +30932,7 @@ export interface GetCashFlowParams {
 export interface GetEquityChangesParams {
 	/** El mes (AAAA-MM). */
 	month: string;
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29053,7 +30942,7 @@ export interface GetComparativeStatementsParams {
 	month: string;
 	/** previous_year (el mismo mes del año anterior, por omisión) o previous_month. */
 	compare_to?: "previous_year" | "previous_month";
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29061,7 +30950,7 @@ export interface GetComparativeStatementsParams {
 export interface GetFinancialRatiosParams {
 	/** El mes (AAAA-MM). */
 	month: string;
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29069,7 +30958,7 @@ export interface GetFinancialRatiosParams {
 export interface GetCrossChecksParams {
 	/** El ejercicio. Por omisión, el actual. */
 	year?: number;
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29077,7 +30966,7 @@ export interface GetCrossChecksParams {
 export interface GetVatRefundParams {
 	/** El mes del saldo a revisar (AAAA-MM). Sin él, solo los saldos. */
 	month?: string;
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29173,7 +31062,7 @@ export interface UpdateVatRefundRequestParams {
 export interface GetTaxDeadlinesParams {
 	/** true: solo las que no se han presentado. */
 	pending?: "true" | "false";
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29205,7 +31094,7 @@ export interface GetCrossCheckCfdiParams {
 	month: string;
 	/** La cifra: vat_charged, vat_creditable, vat_withheld, isr_income, isr_withheld_salaries, isr_withheld_suppliers o vat_withheld_suppliers. */
 	key: "vat_charged" | "vat_creditable" | "vat_withheld" | "isr_income" | "isr_withheld_salaries" | "isr_withheld_suppliers" | "vat_withheld_suppliers";
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29226,6 +31115,167 @@ export interface CreateLedgerAccountParams {
 	issuer?: string;
 }
 
+export interface ImportLedgerAccountsParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Las cuentas de su catálogo, hasta 5,000 por solicitud. */
+	accounts: {
+		/** Su número en el catálogo, por ejemplo 210-01-01. No se repite. */
+		number: string;
+		/** Su nombre. */
+		name: string;
+		/** Una subcuenta del código agrupador del SAT (Anexo 24), por ejemplo 210.01. */
+		grouping_code: string;
+	}[];
+}
+
+/** Los parámetros de GET /v1/accounting/income_tax_settings/{year}. */
+export interface GetIncomeTaxSettingsParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+export interface UpdateIncomeTaxSettingsParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El régimen con que se calcula: corporation (persona moral, régimen general, artículo 14 de la Ley del ISR), business_activity (persona física con actividad empresarial o profesional, artículo 106), rental (arrendamiento, artículo 116), resico (RESICO persona física, artículo 113-E), resico_corporation (RESICO persona moral, artículo 211), primary_sector (persona moral del sector primario, artículo 74) o transport_coordinator (coordinado del autotransporte, artículo 72). Por omisión, el guardado o el de su constancia. */
+	regime?: "corporation" | "business_activity" | "rental" | "resico" | "resico_corporation" | "primary_sector" | "transport_coordinator";
+	/** Persona moral: el coeficiente de utilidad del último ejercicio de 12 meses que lo tuvo (artículo 14), como 0.1254. En primary_sector, solo si optó por pagar con él todo el año. */
+	profit_coefficient?: number;
+	/** La PTU pagada en el año, en pesos. */
+	profit_sharing_paid?: number;
+	/** Las pérdidas fiscales de años anteriores por amortizar. */
+	tax_losses?: number;
+	/** true: persona moral en su primer ejercicio, sin pagos provisionales. */
+	first_year?: boolean;
+	/** true: las prestaciones exentas no bajaron respecto del año anterior, y se deduce el 53% de ellas y no el 47% (artículo 28, fracción XXX). */
+	payroll_exemptions_not_reduced?: boolean;
+	/** El ISR provisional ya pagado, por mes: {"1": 1200, "2": 980}. Cada mes que mande reemplaza al guardado; los demás se quedan. */
+	payments?: Record<string, number>;
+	/** Solo con regime rental. */
+	rental?: {
+		/** flat_35 (la deducción opcional del 35%, artículo 115), actual (las deducciones comprobadas) o null si aún no la elige. */
+		deduction?: "flat_35" | "actual" | null;
+		/** true: paga cada trimestre porque solo tiene ingresos por arrendamiento de hasta 10 UMA al mes (artículo 116). */
+		quarterly?: boolean;
+		/** El impuesto predial pagado, por mes. Cada mes que mande reemplaza al guardado. */
+		property_tax?: Record<string, number>;
+	};
+	/** RESICO persona física: true si vive solo de actividades agrícolas, ganaderas, silvícolas o pesqueras (artículo 113-E). */
+	agricultural_only?: boolean;
+	/** primary_sector: true si presentó el aviso para pagar ISR, IVA y retenciones por semestre (regla 1.3 de la Resolución de Facilidades Administrativas 2026). */
+	semiannual_payments?: boolean;
+	/** corporation o business_activity: true si dictamina sus estados financieros ese ejercicio (artículo 32-A del Código Fiscal). */
+	audited_statements?: boolean;
+	/** corporation o business_activity inscrita en el estímulo de la región fronteriza: el porcentaje de sus ingresos que obtiene ahí, de 0 a 100. */
+	border_region_percent?: number;
+	/** corporation, desde 2027, si su última declaración anual tuvo ingresos de más de 50 millones de pesos: up_to_limit si sus deducciones autorizadas fueron hasta 96.67% de ellos, over_limit si fueron más. */
+	deductions_limit?: "up_to_limit" | "over_limit";
+	/** true: acredita el IEPS que le trasladan, así que no es gasto (artículo 28, fracción XV). Sin decirlo, se presume si cobró IEPS en el año. */
+	ieps_creditable?: boolean;
+	/** Lo mismo por clase de bien, por su inciso del artículo 2, fracción I de la Ley del IEPS (A, B, C, D, F, G, H, I, J) y beer la cerveza: manda sobre ieps_creditable en esa clase. */
+	ieps_creditable_classes?: Record<string, boolean>;
+	/** La actividad en que usa su otra maquinaria y equipo, que da su tasa de depreciación (artículo 35, o 209 en RESICO de personas morales). */
+	machinery_activity?: "electricity" | "metal" | "paper" | "manufacturing" | "chemicals" | "hydrocarbons" | "textiles" | "mining" | "air_transport" | "restaurants" | "construction" | "research" | "components" | "other";
+}
+
+/** Los parámetros de GET /v1/accounting/foreign_suppliers. */
+export interface ListForeignSuppliersParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+}
+
+export interface CreateForeignSupplierParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** Su número de identificación fiscal en su país. */
+	tax_number: string;
+	/** Su nombre o razón social. */
+	name: string;
+	/** Su país de residencia fiscal, con la clave de tres letras de la DIOT (USA, IRL…); ZZZ para otro. */
+	country: string;
+	/** Su jurisdicción fiscal. Solo con country ZZZ, que la pide. */
+	jurisdiction?: string | null;
+	/** El tipo de operación de la DIOT: goods_sale (02, enajenación de bienes), professional_services (03, servicios profesionales) o import (07, importación de bienes o servicios). */
+	operation: "goods_sale" | "professional_services" | "import";
+	/** Su RFC en México, si está inscrito. */
+	rfc?: string | null;
+	/** true: plataforma de servicios digitales inscrita en el RFC, que cobra el IVA en su comprobante (artículo 18-D de la Ley del IVA); pide rfc. Las de la lista del SAT quedan en true por su RFC. */
+	digital_services?: boolean;
+	/** El número de cuenta de su catálogo en que se registran sus operaciones; null: Gastos sin categoría. */
+	account?: string | null;
+}
+
+export interface UpdateForeignSupplierParams {
+	/** Su número de identificación fiscal en su país. */
+	tax_number?: string;
+	/** Su nombre o razón social. */
+	name?: string;
+	/** Su país de residencia fiscal, con la clave de tres letras de la DIOT (USA, IRL…); ZZZ para otro. */
+	country?: string;
+	/** Su jurisdicción fiscal. Solo con country ZZZ, que la pide. */
+	jurisdiction?: string | null;
+	/** El tipo de operación de la DIOT: goods_sale (02, enajenación de bienes), professional_services (03, servicios profesionales) o import (07, importación de bienes o servicios). */
+	operation?: "goods_sale" | "professional_services" | "import";
+	/** Su RFC en México, si está inscrito. */
+	rfc?: string | null;
+	/** true: plataforma de servicios digitales inscrita en el RFC, que cobra el IVA en su comprobante (artículo 18-D de la Ley del IVA); pide rfc. Las de la lista del SAT quedan en true por su RFC. */
+	digital_services?: boolean;
+	/** El número de cuenta de su catálogo en que se registran sus operaciones; null: Gastos sin categoría. */
+	account?: string | null;
+}
+
+/** Los parámetros de GET /v1/accounting/foreign_operations. */
+export interface ListForeignOperationsParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** El mes (AAAA-MM). Por omisión, el actual. */
+	month?: string;
+}
+
+export interface SaveForeignOperationParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** El proveedor extranjero (fsu_…). */
+	supplier: string;
+	/** El mes en que se pagó (AAAA-MM). */
+	month: string;
+	/** Bienes tangibles importados por aduana, como en el pedimento. */
+	goods?: {
+		/** El valor de los bienes tangibles importados, sin IVA. */
+		value: number;
+		/** Las devoluciones, descuentos y bonificaciones. Por omisión, 0. */
+		returns?: number;
+		/** El IVA pagado. Por omisión, 0. */
+		iva?: number;
+		/** La parte de ese IVA que no se acredita. Por omisión, 0. */
+		iva_not_creditable?: number;
+	};
+	/** Servicios e intangibles. En una plataforma digital inscrita, con el IVA desglosado en su comprobante. */
+	services?: {
+		/** El valor de los servicios o intangibles importados, sin IVA. */
+		value: number;
+		/** Las devoluciones, descuentos y bonificaciones. Por omisión, 0. */
+		returns?: number;
+		/** El IVA pagado. Por omisión, 0. */
+		iva?: number;
+		/** La parte de ese IVA que no se acredita. Por omisión, 0. */
+		iva_not_creditable?: number;
+	};
+	/** Importaciones exentas de IVA. */
+	exempt?: number;
+	/** Actos no objeto del IVA. */
+	not_subject?: number;
+	/** La moneda de los importes. En una distinta de MXN, mande también exchange_rate y paid_on: se guardan en pesos. */
+	currency?: string;
+	/** Pesos por unidad: el que publicó el DOF el día anterior al pago (artículo 20 del Código Fiscal). Se rechaza si difiere más de 10% del oficial. */
+	exchange_rate?: number;
+	/** El día en que se pagó, dentro de month. */
+	paid_on?: string;
+	/** Una nota. */
+	note?: string;
+}
+
 export interface UpdateLedgerAccountParams {
 	/** El emisor (iss_…). Por omisión, su único emisor. */
 	issuer?: string;
@@ -29239,7 +31289,7 @@ export interface UpdateLedgerAccountParams {
 
 /** Los parámetros de DELETE /v1/accounting/accounts/{number}. */
 export interface DeleteLedgerAccountParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29376,7 +31426,7 @@ export interface UploadManualEntryFileParams {
 
 /** Los parámetros de GET /v1/accounting/automatic_entries/{uuid}. */
 export interface GetAutomaticEntryParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29410,13 +31460,13 @@ export interface UpdateAutomaticEntryParams {
 
 /** Los parámetros de DELETE /v1/accounting/automatic_entries/{uuid}. */
 export interface RevertAutomaticEntryParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
 /** Los parámetros de GET /v1/accounting/prepaid_expenses/{uuid}. */
 export interface GetPrepaidExpenseParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29439,7 +31489,7 @@ export interface UpdatePrepaidExpenseParams {
 
 /** Los parámetros de DELETE /v1/accounting/prepaid_expenses/{uuid}. */
 export interface RemovePrepaidExpenseParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29482,7 +31532,7 @@ export interface ImportManualEntriesParams {
 
 /** Los parámetros de GET /v1/accounting/opening_balances. */
 export interface GetOpeningBalancesParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29536,7 +31586,7 @@ export interface DisposeFixedAssetParams {
 
 /** Los parámetros de GET /v1/accounting/settings. */
 export interface GetAccountingSettingsParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29549,7 +31599,7 @@ export interface UpdateAccountingSettingsParams {
 
 /** Los parámetros de GET /v1/accounting/closed_period. */
 export interface GetClosedPeriodParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29558,19 +31608,21 @@ export interface SetClosedPeriodParams {
 	issuer?: string;
 	/** El último mes cerrado (AAAA-MM); los anteriores quedan cerrados también. null reabre todos. */
 	closed_through: string | null;
+	/** Por qué se cierra si le faltan pasos a Cierre del mes; queda en la bitácora de la contabilidad. Sin él se cierra igual, y la bitácora dice que se cerró por la API sin motivo. */
+	reason?: string;
 }
 
 /** Los parámetros de GET /v1/accounting/closed_period/changes. */
 export interface GetClosedPeriodChangesParams {
 	/** El mes (AAAA-MM). */
 	month: string;
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
 /** Los parámetros de GET /v1/accounting/fx_revaluations/{month}. */
 export interface GetFxRevaluationParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29583,13 +31635,13 @@ export interface CreateFxRevaluationParams {
 
 /** Los parámetros de DELETE /v1/accounting/fx_revaluations/{month}. */
 export interface DeleteFxRevaluationParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
 /** Los parámetros de GET /v1/accounting/cost_of_sales/{month}. */
 export interface GetCostOfSalesParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -29602,13 +31654,13 @@ export interface CreateCostOfSalesParams {
 
 /** Los parámetros de DELETE /v1/accounting/cost_of_sales/{month}. */
 export interface DeleteCostOfSalesParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
 /** Los parámetros de GET /v1/accounting/budgets/{year}. */
 export interface GetBudgetParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** El centro de costo (ccn_…). Sin él, toda la empresa. */
 	cost_center?: string;
@@ -29632,7 +31684,7 @@ export interface SaveBudgetParams {
 
 /** Los parámetros de GET /v1/accounting/inflation_adjustments/{year}. */
 export interface GetInflationAdjustmentParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** El primer mes del ejercicio, de 1 a 12. Por omisión 1; otro si la empresa empezó en el año. */
 	from_month?: number;
@@ -29654,10 +31706,12 @@ export interface SaveInflationAccountsParams {
 
 /** Los parámetros de GET /v1/accounting/annual_returns/{year}. */
 export interface GetAnnualReturnParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** El último mes, de 1 a 12, para estimar el año en curso. Por omisión 12 en un año pasado y el mes actual en el año en curso. */
 	through_month?: number;
+	/** El día en que se paga (AAAA-MM-DD). Si ya venció la anual y hay algo que pagar, late_payment trae la actualización, los recargos y el total (artículos 17-A y 21 del CFF); en una complementaria, sobre la diferencia. */
+	payment_date?: string;
 }
 
 export interface SaveAnnualReturnParams {
@@ -29789,6 +31843,40 @@ export interface SaveAnnualReturnParams {
 		/** El ISR causado del año anterior: los créditos de los artículos 189, 190 y 203 no pasan del 10% de él. Sin él, esos créditos quedan pendientes. */
 		prior_year_income_tax?: number | null;
 	};
+	/** El ISR pagado en el extranjero (artículo 5), por país. Sin este campo se queda lo guardado. */
+	foreign_tax?: {
+		/** Un renglón por país, o por dividendo con corporate_tax. */
+		countries?: {
+			/** El país del ingreso. El límite se calcula por país: los renglones del mismo país se suman. */
+			country: string;
+			/** Lo que ganó ahí en el año, en pesos y con el impuesto extranjero incluido. Ya debe estar en su contabilidad. */
+			income: number;
+			/** Las deducciones que son solo de ese ingreso (cuentan al 100%). */
+			deductions?: number;
+			/** Las deducciones comunes con otros ingresos: cuentan en la proporción de ese ingreso en los ingresos acumulables. */
+			shared_deductions?: number;
+			/** El ISR que le retuvieron o pagó en ese país, en pesos con el promedio del tipo de cambio del DOF del mes en que se pagó. */
+			tax_paid?: number;
+			/** Solo en un dividendo de una sociedad de la que tuvo al menos 10% del capital los seis meses anteriores: el ISR que ella pagó, en la proporción del dividendo. Se suma a los ingresos acumulables. Use un renglón por dividendo. */
+			corporate_tax?: number;
+		}[];
+		/** El ISR del extranjero de los diez ejercicios anteriores que estaba dentro del límite y no se acreditó. carry_forward lo pone en el año siguiente. */
+		pending?: {
+			/** El ejercicio en que nació. */
+			year: number;
+			/** Lo que queda por aplicar, actualizado hasta updated_to. */
+			amount: number;
+			/** AAAA-MM de su última actualización: diciembre de su ejercicio si aún no se aplica nada. */
+			updated_to: string;
+		}[];
+	};
+	/** Si esta declaración es complementaria (artículo 32 del CFF): lo de las anteriores del mismo ejercicio. null si es la normal. Sin este campo se queda lo guardado. */
+	amendment?: {
+		/** El ISR del ejercicio que ya pagó con las declaraciones anteriores, sin actualización ni recargos. */
+		paid?: number;
+		/** Lo que ya le devolvieron o compensó del saldo a favor que declaró. */
+		refunded?: number;
+	} | null;
 }
 
 export interface CarryForwardAnnualReturnParams {
@@ -29798,10 +31886,12 @@ export interface CarryForwardAnnualReturnParams {
 
 /** Los parámetros de GET /v1/accounting/resico_annual_returns/{year}. */
 export interface GetResicoAnnualReturnParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** El último mes, de 1 a 12, para estimar el año en curso. Por omisión 12 en un año pasado y el mes actual en el año en curso. */
 	through_month?: number;
+	/** El día en que se paga (AAAA-MM-DD). Si ya venció la anual y hay algo que pagar, late_payment trae la actualización, los recargos y el total (artículos 17-A y 21 del CFF); en una complementaria, sobre la diferencia. */
+	payment_date?: string;
 }
 
 export interface SaveResicoAnnualReturnParams {
@@ -29811,11 +31901,143 @@ export interface SaveResicoAnnualReturnParams {
 	dividend_tax_credit?: number;
 	/** ISR acreditable pagado en el extranjero (artículo 5, acreditable vía artículo 212, fracción II). Se acredita hasta el ISR causado remanente sin generar saldo a favor. */
 	foreign_tax_credit?: number;
+	/** Las pérdidas fiscales de ejercicios anteriores pendientes de aplicar (artículo 57), una por ejercicio: se actualizan a junio del año, se aplica primero la más antigua y se pierden a los diez años. Reemplaza las capturadas; si no lo manda, se quedan. */
+	losses?: {
+		/** El ejercicio en que nació. */
+		year: number;
+		/** Lo que queda por aplicar, actualizado hasta updated_to. */
+		amount: number;
+		/** AAAA-MM de su última actualización: diciembre de su ejercicio si aún no se aplica nada. */
+		updated_to: string;
+	}[];
+	/** El inventario del régimen general que tenía pendiente de deducir al empezar el año (transitorio 2022, fracción V, y regla 3.13.35 de la RMF 2026). Si no lo manda, se queda el guardado. */
+	pending_inventory?: number;
+	/** El costo de lo que vendió este año de ese inventario: se deduce hasta pending_inventory y lo demás pasa al año siguiente. Si no lo manda, se queda el guardado. */
+	inventory_sold?: number;
+	/** Los gastos no deducibles del año, que restan de la utilidad fiscal neta (artículo 77), sin la nómina exenta no deducible, que Fiscalisto ya suma. Si no lo manda, se queda el guardado. */
+	non_deductible_expenses?: number;
+	/** La CUFIN y la CUCA (artículos 77 y 78, vía artículo 213): saldos iniciales y movimientos del año. Sin este campo se quedan los guardados. */
+	tax_accounts?: {
+		/** Los saldos al cierre del año anterior; null si no se conocen. carry_forward los pone en el año siguiente. */
+		opening: {
+			/** La CUFIN de utilidades de 2014 en adelante al cierre del año anterior. */
+			cufin: number;
+			/** La CUFIN de utilidades hasta 2013 (transitorio 2014, fr. XXX): sus dividendos no pagan el 10% de las personas físicas. */
+			cufin_2013?: number;
+			/** La cuenta de capital de aportación (artículo 78). */
+			cuca: number;
+			/** AAAA-MM de la última actualización de la CUFIN, antes de este año. */
+			cufin_updated_to: string;
+			/** AAAA-MM de la última actualización de la CUCA, antes de este año. */
+			cuca_updated_to: string;
+		} | null;
+		/** Los dividendos, aportaciones y reembolsos del año. */
+		movements?: {
+			/** El día en que se pagó o se recibió, en este año. */
+			date: string;
+			/** dividend_paid (dividendo pagado), dividend_received (de otra persona moral mexicana, suma a la CUFIN), capital_contribution (aportación, suma a la CUCA) o capital_reduction (reembolso o reducción de capital, artículo 78). */
+			type: "dividend_paid" | "dividend_received" | "capital_contribution" | "capital_reduction";
+			/** Importe. */
+			amount: number;
+			/** Un dividendo o reembolso: de qué CUFIN sale primero (por omisión cufin, la de 2014 en adelante). Un dividend_received: a cuál se suma (cufin_2013 si viene de utilidades de quien paga generadas hasta 2013, regla 3.23.6 de la RMF). */
+			account?: "cufin" | "cufin_2013";
+			/** true si se paga a una persona física o a un residente en el extranjero: se le retiene el 10% (artículo 140). */
+			individual?: boolean;
+			/** capital_reduction: las acciones que se reembolsan. */
+			shares?: number;
+			/** capital_reduction: el total de acciones a esa fecha. */
+			total_shares?: number;
+			/** capital_reduction: el capital contable del estado de posición financiera aprobado, actualizado (artículo 78, fracción II). */
+			equity?: number;
+			/** Fecha en que efectivamente se pagó el ISR del artículo 10 (AAAA-MM-DD), si difiere de date (por ejemplo, dividendo de diciembre cuyo ISR se paga en enero del año siguiente). Por omisión se toma date. */
+			tax_paid_on?: string;
+		}[];
+		/** El ISR del artículo 10 pendiente por acreditar (de los dos años anteriores, o de este año si proviene de un dividendo de diciembre pasado pagado en este ejercicio). */
+		pending_dividend_tax?: {
+			/** Año (Ejercicio). */
+			year: number;
+			/** Importe. */
+			amount: number;
+		}[];
+	};
+}
+
+/** Los parámetros de GET /v1/accounting/cash_flow_annual_returns/{year}. */
+export interface GetCashFlowAnnualReturnParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** El último mes, de 1 a 12, para estimar el año en curso. Por omisión 12 en un año pasado y el mes actual en el año en curso. */
+	through_month?: number;
+}
+
+export interface SaveCashFlowAnnualReturnParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+	/** 622: cuántos socios o asociados tiene. La exención es de 20 UMA anuales por cada uno, hasta 200 (artículo 74, décimo primer párrafo). Sin él no se resta. */
+	members_count?: number;
+	/** 622: true si es ejido o comunidad: la exención no tiene el tope de 200 UMA. */
+	ejido?: boolean;
+	/** 622: true si es una sociedad o asociación de productores (artículo 74, décimo tercer párrafo) u otra persona moral solo de personas físicas dentro de sus límites (regla 1.11 de la Resolución de Facilidades Administrativas 2026): la reducción llega a 4,230 UMA anuales de ingresos, en vez de 423. */
+	producers_association?: boolean;
+	/** true si cumple por cuenta de sus integrantes (artículos 72 y 74): el ISR se calcula por cada uno con members. */
+	files_for_members?: boolean;
+	/** true si todos sus integrantes son personas físicas: la declaración vence en abril. Con members completos se toma de ahí. */
+	all_members_individuals?: boolean;
+	/** Con files_for_members, sus integrantes con la parte de la utilidad de cada uno, hasta sumar 100. */
+	members?: {
+		/** Su nombre, para distinguirlo. */
+		name?: string;
+		/** individual (tarifa del artículo 152) o legal_entity (30%, artículo 9). */
+		type: "individual" | "legal_entity";
+		/** Su parte de la utilidad, en porcentaje. */
+		share: number;
+		/** 624: true si esa persona física eligió la tasa máxima de la tarifa (35%), por cinco ejercicios (artículo 72, fracción II, último párrafo). */
+		maximum_rate?: boolean;
+	}[];
+	/** Ingresos cobrados en el año que no están en sus CFDI, sin IVA. */
+	other_income?: number;
+	/** Deducciones pagadas en el año que no están en sus CFDI ni en su nómina. */
+	other_deductions?: number;
+	/** De todos los ingresos, los que no son de la actividad: no llevan exención ni reducción. */
+	unrelated_income?: number;
+	/** De todas las deducciones, las de esos ingresos. */
+	unrelated_deductions?: number;
+	/** La PTU pagada en el año. Sin él se toma de su nómina. */
+	profit_sharing_paid?: number;
+	/** Los pagos provisionales de ISR del año. Sin él se toman los de Impuestos › ISR o los de sus declaraciones del SAT. */
+	provisional_payments?: number;
+	/** 624: gastos del autotransporte sin requisitos fiscales, sin combustibles (reglas 2.2, 3.3 y 4.2 de la Resolución de Facilidades Administrativas 2026). Se deducen hasta el 8% de los ingresos propios sin pasar de $1,000,000, con un ISR definitivo del 16%. */
+	transport_unreceipted_expenses?: number;
+	/** 624: los pagos provisionales de ese 16%. */
+	transport_unreceipted_payments?: number;
+	/** 622: mano de obra de eventuales del campo sin requisitos fiscales (regla 1.2). Con livestock_feed y minor_expenses se deduce hasta el 10% de los ingresos propios sin pasar de $800,000. */
+	casual_field_labor?: number;
+	/** 622: alimentación de ganado sin requisitos fiscales (regla 1.2). */
+	livestock_feed?: number;
+	/** 622: gastos menores sin requisitos fiscales, de hasta $5,000 cada uno y sin combustibles (regla 1.2). */
+	minor_expenses?: number;
+	/** 622: qué porcentaje de esos tres conceptos fueron los gastos menores el año pasado; si fue menor que el de este año, se usa ese (regla 1.2). */
+	prior_minor_expenses_share?: number;
+	/** 622: estímulo de diésel en maquinaria (artículo 20, apartado A, fracciones I a III de la LIF 2026). */
+	diesel_machinery?: number;
+	/** 622 y 624: estímulo de diésel en transporte (fracción IV). */
+	diesel_transport?: number;
+	/** 624: peajes pagados en la Red Nacional de Autopistas de Cuota, sin IVA: se acredita el 50% (fracción V). */
+	tolls?: number;
+	/** Las pérdidas fiscales de ejercicios anteriores pendientes de aplicar, una por ejercicio (artículo 109). */
+	losses?: {
+		/** El ejercicio en que nació. */
+		year: number;
+		/** Lo que queda por aplicar, actualizado hasta updated_to. */
+		amount: number;
+		/** AAAA-MM de su última actualización: diciembre de su ejercicio si aún no se aplica nada. */
+		updated_to: string;
+	}[];
 }
 
 /** Los parámetros de GET /v1/accounting/nonprofit_annual_returns/{year}. */
 export interface GetNonprofitAnnualReturnParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** El último mes, de 1 a 12, para estimar el año en curso. Por omisión 12 en un año pasado y el mes actual en el año en curso. */
 	through_month?: number;
@@ -29858,8 +32080,10 @@ export interface SaveNonprofitAnnualReturnParams {
 
 /** Los parámetros de GET /v1/accounting/individual_annual_returns/{year}. */
 export interface GetIndividualAnnualReturnParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
+	/** El día en que se paga (AAAA-MM-DD). Si ya venció la anual y hay algo que pagar, late_payment trae la actualización, los recargos y el total (artículos 17-A y 21 del CFF); en una complementaria, sobre la diferencia. */
+	payment_date?: string;
 }
 
 export interface SaveIndividualAnnualReturnParams {
@@ -29898,7 +32122,7 @@ export interface SaveIndividualAnnualReturnParams {
 		deductions?: number;
 		/** PTU pagada en el año. */
 		profit_sharing_paid?: number;
-		/** Pérdidas de ejercicios anteriores por amortizar. */
+		/** Pérdidas de ejercicios anteriores por amortizar en un solo monto, que se resta tal como está; con prior_losses_by_year no se usa. */
 		prior_losses?: number;
 		/** Pagos provisionales hechos. */
 		provisional_payments?: number;
@@ -29914,6 +32138,15 @@ export interface SaveIndividualAnnualReturnParams {
 		transport_unreceipted_expenses?: number;
 		/** Pagos provisionales efectuados a la tasa del 16% por la facilidad de autotransporte (RFA 2026 reglas 2.2, 3.3 y 4.2, fr. IV). */
 		transport_provisional_16?: number;
+		/** Las pérdidas de ejercicios anteriores, una por ejercicio (artículo 109, fracción I): se actualizan a junio del año, se aplica la más antigua primero y vencen a los diez ejercicios. Reemplazan prior_losses y la cifra de sus pagos provisionales. */
+		prior_losses_by_year?: {
+			/** El ejercicio en que ocurrió la pérdida. */
+			year: number;
+			/** Lo que queda por aplicar, actualizado hasta updated_to. */
+			amount: number;
+			/** AAAA-MM de su última actualización: diciembre de su ejercicio si aún no se aplica nada, o junio del último ejercicio en que se aplicó. */
+			updated_to: string;
+		}[];
 	};
 	/** Arrendamiento (capítulo III). */
 	rental?: {
@@ -30121,6 +32354,13 @@ export interface SaveIndividualAnnualReturnParams {
 		/** Ingresos netos (después de la retención a la tasa máxima del artículo 152) como condómino o fideicomisario de inmueble destinado a hospedaje administrado por un tercero, si opta por acumularlos: se multiplican por 1.4286 y se acredita esa tasa máxima sobre la base acumulada (artículo 142, fracción XIII; artículo 145, noveno y décimo párrafos). */
 		lodging_trust_net?: number;
 	};
+	/** Si ya presentó la anual de este año y la va a corregir (artículo 32 del CFF): lo que ya pagó o ya le devolvieron, para saber cuánto falta. */
+	amended_return?: {
+		/** ISR que ya pagó con la declaración que corrige, sin actualización, recargos ni financiamiento de parcialidades; incluye el 10% de acciones en bolsa y el 16% de autotransporte que pagó con ella, y no el de la anual de RESICO. Es el campo «Monto pagado con anterioridad» del SAT. */
+		previously_paid?: number;
+		/** Saldo a favor de la declaración que corrige que ya le devolvieron o ya compensó, sin actualización ni intereses. */
+		previously_refunded?: number;
+	};
 	/** Ventas de bienes: inmuebles, acciones fuera de bolsa (capítulo IV). */
 	asset_sales?: {
 		/** Descripción. */
@@ -30129,10 +32369,10 @@ export interface SaveIndividualAnnualReturnParams {
 		asset_type?: "real_estate" | "shares" | "other";
 		/** El ingreso por la venta. */
 		sale_price: number;
-		/** Precio menos las deducciones del artículo 121 (costo actualizado, mejoras, gastos notariales, impuestos y derechos, avalúo y comisiones); negativo si fue pérdida (artículo 122, solo inmuebles o acciones). */
-		gain: number;
-		/** Años completos que tuvo el bien, para el artículo 120. */
-		years_held: number;
+		/** Sin gain, la de calculation. Precio menos las deducciones del artículo 121 (costo actualizado, mejoras, gastos notariales, impuestos y derechos, avalúo y comisiones); negativo si fue pérdida (artículo 122, solo inmuebles o acciones). */
+		gain?: number;
+		/** Años completos que tuvo el bien, para el artículo 120. Sin years_held, los de calculation. */
+		years_held?: number;
 		/** El pago provisional que hizo el notario (artículo 126), con el 5% que enteró a la entidad federativa (artículo 127): ese 5% se acredita contra él. */
 		provisional_payment: number;
 		/** Tasa promedio de los últimos cinco ejercicios, incluido el de la venta, en decimal (0.2135 = 21.35%) (artículo 120, fracción III, inciso b). */
@@ -30149,6 +32389,49 @@ export interface SaveIndividualAnnualReturnParams {
 		tax_interest_guaranteed?: boolean;
 		/** Plazo pactado para cobrar el precio, en meses. El ISR de la parte no acumulable solo se difiere a los años de cobro si el plazo es mayor a 18 meses y se garantizó el interés fiscal; si no, se paga completo en el año de la venta (artículo 120, último párrafo). */
 		term_months?: number;
+		/** Lo que se sabe de la venta, para calcular la parte exenta, el costo actualizado, la ganancia y los años (artículos 93, 121, 123 y 124). Lo que mande en gain o years_held se queda. Para inmuebles y acciones. */
+		calculation?: {
+			/** El día de la compra (AAAA-MM-DD). Si lo heredó o se lo donaron, el día en que lo compró quien se lo dejó (artículo 124). */
+			acquired_on: string;
+			/** El día de la venta (AAAA-MM-DD). */
+			sold_on: string;
+			/** Lo que se pagó por el bien, sin intereses. En acciones, su costo promedio ajustado (artículo 22), ya actualizado. Con later_construction, solo el terreno. */
+			cost: number;
+			/** De cost, lo del terreno: de la escritura, del avalúo o del valor catastral de la compra. Sin él, 20% (artículo 124, fracción I; artículo 209 del Reglamento). */
+			land_cost?: number;
+			/** Vendió solo un terreno: no baja 3% por año. */
+			land_only?: boolean;
+			/** Si construyó después de comprar el terreno: la ganancia de cada uno va por separado, con sus años (artículo 200 del Reglamento). */
+			later_construction?: {
+				/** El día en que terminó la construcción. */
+				built_on: string;
+				/** Lo que costó construir, con comprobantes. */
+				cost: number;
+				/** Del precio de venta, lo que es de la construcción. */
+				sale_price: number;
+			};
+			/** Construcciones, mejoras y ampliaciones; no el mantenimiento (artículo 121, fracción II). */
+			improvements?: {
+				/** Lo que costó. */
+				amount: number;
+				/** El día en que se hizo. */
+				date: string;
+			}[];
+			/** Notario, impuestos, derechos, avalúo y comisiones de la compra (artículo 121, fracciones III y IV). */
+			purchase_expenses?: number;
+			/** Los mismos gastos, de la venta, que pagó quien vende. */
+			sale_expenses?: number;
+			/** Era su casa habitación y la venta es ante notario: exento hasta 700,000 UDIS (artículo 93, fracción XIX, inciso a). Necesita udi_value. */
+			was_home?: boolean;
+			/** Del precio, el porcentaje de la casa; el resto es un local o terreno de más de tres veces lo construido (artículo 154 del Reglamento). Por omisión 100. */
+			home_percent?: number;
+			/** Ya usó esa exención en los tres años anteriores a la venta: no se aplica otra vez. */
+			exemption_used?: boolean;
+			/** El valor de la UDI del día de la venta, que publica Banxico. */
+			udi_value?: number;
+			/** El INPC del mes de compra si fue antes de 2000, en la base actual del INEGI. Sin él, ese costo no se actualiza. */
+			acquisition_inpc?: number;
+		};
 	}[];
 	/** Ingresos del extranjero por país: el ISR pagado allá se acredita hasta el impuesto mexicano sobre ese ingreso (artículo 5). */
 	foreign_income?: {
@@ -30177,9 +32460,14 @@ export interface SaveIndividualAnnualReturnParams {
 	issuer?: string;
 }
 
+export interface CarryForwardIndividualAnnualReturnParams {
+	/** El emisor; por omisión, el de la llave. */
+	issuer?: string;
+}
+
 /** Los parámetros de GET /v1/accounting/depreciation_reconciliations/{year}. */
 export interface GetDepreciationReconciliationParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -30257,7 +32545,7 @@ export interface GetConsolidatedStatementsParams {
 	rfcs: string;
 	/** El mes (AAAA-MM). */
 	month: string;
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -30377,13 +32665,13 @@ export interface ApplyEntryTemplateParams {
 
 /** Los parámetros de GET /v1/accounting/cost_center_results/{month}. */
 export interface GetCostCenterResultsParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
 /** Los parámetros de GET /v1/accounting/payroll_provisions/{month}. */
 export interface GetPayrollProvisionParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -30406,20 +32694,20 @@ export interface CreatePayrollProvisionParams {
 
 /** Los parámetros de DELETE /v1/accounting/payroll_provisions/{month}. */
 export interface DeletePayrollProvisionParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
 export interface CompareSuaCedulaParams {
 	/** El emisor (iss_…). Por omisión, su único emisor. */
 	issuer?: string;
-	/** La cédula de determinación de cuotas del mes (la mensual, del IMSS) en PDF como la imprimió el SUA, en base64; hasta 10 MB. */
+	/** La cédula de determinación de cuotas del mes (la mensual, del IMSS) en PDF como la imprimió el SUA, en base64. El cuerpo de la solicitud llega a 10 MB: hasta unos 7 MB de archivo. */
 	file: string;
 }
 
 /** Los parámetros de GET /v1/accounting/tax_determinations/{month}. */
 export interface GetTaxDeterminationParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -30428,11 +32716,20 @@ export interface CreateTaxDeterminationParams {
 	issuer?: string;
 	/** El pago provisional de ISR del mes en pesos (0 si no hay). Por lo general, suggested_isr. */
 	isr: number;
+	/** Cuánto del IVA del mes paga con saldos a favor de meses anteriores (artículo 6 de la Ley del IVA), de 0 a vat. Sin él, suggested_vat_balance. */
+	vat_balance_applied?: number;
+	/** Cuánto IEPS a favor de meses anteriores compensa de cada clase de bienes (artículo 5 de la Ley del IEPS). De una clase que no mande, su suggested_balance. */
+	ieps_by_class?: {
+		/** La clase de bienes, como viene en ieps_by_class al consultar (null: sin clase identificada). */
+		class: "alcoholic_beverages" | "beer" | "alcohol_and_molasses" | "tobacco" | "motor_fuels" | "energy_drinks" | "flavored_drinks" | "fossil_fuels" | "pesticides" | "high_calorie_foods" | null;
+		/** Cuánto del IEPS a cargo de esa clase paga con su IEPS a favor de meses anteriores, de 0 a su ieps. */
+		balance_applied: number;
+	}[];
 }
 
 /** Los parámetros de DELETE /v1/accounting/tax_determinations/{month}. */
 export interface DeleteTaxDeterminationParams {
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -30489,7 +32786,7 @@ export interface GetElectronicAccountingParams {
 	order_number?: string;
 	/** DE y CO: el número de trámite (AB123456789012). */
 	procedure_number?: string;
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -30497,7 +32794,7 @@ export interface GetElectronicAccountingParams {
 export interface GetElectronicAccountingReceiptsParams {
 	/** El ejercicio (AAAA). */
 	year: number;
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -30507,7 +32804,7 @@ export interface GetBooksExportParams {
 	from_month: string;
 	/** El último mes (AAAA-MM), hasta 24 meses después y no después del mes actual; por omisión, from_month. */
 	to_month?: string;
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -30515,7 +32812,7 @@ export interface GetBooksExportParams {
 export interface GetDiotParams {
 	/** El mes (AAAA-MM). */
 	month: string;
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -30525,7 +32822,7 @@ export interface GetDiotFileParams {
 	month: string;
 	/** true para agrupar proveedores de hasta $50,000 en el mes (regla 4.5.2). */
 	group_small_suppliers?: boolean;
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -30535,7 +32832,7 @@ export interface GetIepsCustomersParams {
 	year: string;
 	/** Solo ese trimestre (1 a 4); por omisión, los cuatro. */
 	quarter?: "1" | "2" | "3" | "4";
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -30545,7 +32842,7 @@ export interface GetIepsCustomersFileParams {
 	year: string;
 	/** El trimestre (1 a 4). */
 	quarter: "1" | "2" | "3" | "4";
-	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 }
 
@@ -30908,7 +33205,11 @@ export interface CreateQuoteParams {
 		};
 		/** Addenda del receptor (Walmart, Soriana…), con sus propios campos. */
 		addenda?: Record<string, string>;
+		/** unit_price y discount van con IVA incluido: el concepto suma exactamente cantidad × unit_price − discount, y Fiscalisto calcula el precio sin impuestos y el IVA que van en el CFDI. Con un product que lleva ISH, también lo incluye. No va en un concepto con IEPS. */
+		price_includes_tax?: boolean;
 	}[];
+	/** true: los conceptos con product y sin unit_price toman el precio del cliente (su lista de precios o la de su grupo, a esa cantidad) y su descuento, como en la app. Por omisión false: el precio del catálogo. No va en lotes ni en facturas recurrentes. */
+	use_price_list?: boolean;
 	/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
 	currency?: string;
 	/** Tipo de cambio a pesos (TipoCambio). Obligatorio si la moneda no es MXN; use el del DOF del día anterior. */
@@ -30919,12 +33220,14 @@ export interface CreateQuoteParams {
 	payment_method?: "PUE" | "PPD";
 	/** Con PUE: true si aún no le pagan («Por cobrar» en la app) aunque se pagará este mes. */
 	paid_later?: boolean;
-	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 con régimen 616. */
+	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 si el régimen del cliente no lo admite, como 605 y 616. */
 	use?: string;
 	/** Observaciones que aparecen en el PDF (no van en el XML). */
 	notes?: string;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string>;
+	/** La sucursal que vende (brn_…): su factura sale con su código postal y, si es de la frontera, con su IVA. null u omitido: la Matriz. */
+	branch?: string | null;
 	/** Hasta cuándo es válida (AAAA-MM-DD, hasta un año). Por omisión, en 15 días. */
 	valid_until?: string;
 	/** Condiciones: tiempo de entrega, anticipo, garantía… */
@@ -31088,7 +33391,11 @@ export interface UpdateQuoteParams {
 		};
 		/** Addenda del receptor (Walmart, Soriana…), con sus propios campos. */
 		addenda?: Record<string, string>;
+		/** unit_price y discount van con IVA incluido: el concepto suma exactamente cantidad × unit_price − discount, y Fiscalisto calcula el precio sin impuestos y el IVA que van en el CFDI. Con un product que lleva ISH, también lo incluye. No va en un concepto con IEPS. */
+		price_includes_tax?: boolean;
 	}[];
+	/** true: los conceptos con product y sin unit_price toman el precio del cliente (su lista de precios o la de su grupo, a esa cantidad) y su descuento, como en la app. Por omisión false: el precio del catálogo. No va en lotes ni en facturas recurrentes. */
+	use_price_list?: boolean;
 	/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
 	currency?: string;
 	/** Tipo de cambio a pesos (TipoCambio). Obligatorio si la moneda no es MXN; use el del DOF del día anterior. */
@@ -31099,7 +33406,7 @@ export interface UpdateQuoteParams {
 	payment_method?: "PUE" | "PPD";
 	/** Con PUE: true si aún no le pagan («Por cobrar» en la app) aunque se pagará este mes. */
 	paid_later?: boolean;
-	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 con régimen 616. */
+	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 si el régimen del cliente no lo admite, como 605 y 616. */
 	use?: string;
 	/** Observaciones que aparecen en el PDF (no van en el XML). */
 	notes?: string;
@@ -31107,6 +33414,8 @@ export interface UpdateQuoteParams {
 	valid_until?: string;
 	/** Condiciones: tiempo de entrega, anticipo, garantía… */
 	terms?: string;
+	/** La sucursal que vende (brn_…): su factura sale con su código postal y, si es de la frontera, con su IVA. null u omitido: la Matriz. */
+	branch?: string | null;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string> | null;
 }
@@ -31441,11 +33750,15 @@ export interface CreateSalesOrderParams {
 		};
 		/** Addenda del receptor (Walmart, Soriana…), con sus propios campos. */
 		addenda?: Record<string, string>;
+		/** unit_price y discount van con IVA incluido: el concepto suma exactamente cantidad × unit_price − discount, y Fiscalisto calcula el precio sin impuestos y el IVA que van en el CFDI. Con un product que lleva ISH, también lo incluye. No va en un concepto con IEPS. */
+		price_includes_tax?: boolean;
 	}[];
 	/** Confirmarlo en el mismo paso (por omisión false: queda en draft). Confirmado, aparta lo pedido en el almacén. */
 	confirm?: boolean;
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string>;
+	/** true: los conceptos con product y sin unit_price toman el precio del cliente (su lista de precios o la de su grupo, a esa cantidad) y su descuento, como en la app. Por omisión false: el precio del catálogo. No va en lotes ni en facturas recurrentes. */
+	use_price_list?: boolean;
 	/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
 	currency?: string;
 	/** Tipo de cambio a pesos (TipoCambio). Obligatorio si la moneda no es MXN; use el del DOF del día anterior. */
@@ -31456,7 +33769,7 @@ export interface CreateSalesOrderParams {
 	payment_method?: "PUE" | "PPD";
 	/** Con PUE: true si aún no le pagan («Por cobrar» en la app) aunque se pagará este mes. */
 	paid_later?: boolean;
-	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 con régimen 616. */
+	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 si el régimen del cliente no lo admite, como 605 y 616. */
 	use?: string;
 	/** Observaciones que aparecen en el PDF (no van en el XML). */
 	notes?: string;
@@ -31472,6 +33785,10 @@ export interface CreateSalesOrderParams {
 	invoice_policy?: "delivered" | "ordered";
 	/** Dónde se entrega. */
 	ship_to?: string;
+	/** La sucursal que vende (brn_…): sus facturas salen con su código postal y, si es de la frontera, con su IVA. null u omitido: la Matriz. */
+	branch?: string | null;
+	/** El almacén del que sale (whs_…): ahí se aparta lo pedido al confirmarlo. null u omitido: el de su sucursal. */
+	warehouse?: string | null;
 	/** Condiciones del pedido. */
 	terms?: string;
 	/** Nota interna (su cliente no la ve). */
@@ -31630,9 +33947,13 @@ export interface UpdateSalesOrderParams {
 		};
 		/** Addenda del receptor (Walmart, Soriana…), con sus propios campos. */
 		addenda?: Record<string, string>;
+		/** unit_price y discount van con IVA incluido: el concepto suma exactamente cantidad × unit_price − discount, y Fiscalisto calcula el precio sin impuestos y el IVA que van en el CFDI. Con un product que lleva ISH, también lo incluye. No va en un concepto con IEPS. */
+		price_includes_tax?: boolean;
 	}[];
 	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
 	metadata?: Record<string, string> | null;
+	/** true: los conceptos con product y sin unit_price toman el precio del cliente (su lista de precios o la de su grupo, a esa cantidad) y su descuento, como en la app. Por omisión false: el precio del catálogo. No va en lotes ni en facturas recurrentes. */
+	use_price_list?: boolean;
 	/** Moneda, clave ISO 4217 de c_Moneda (MXN, USD, EUR…). Por omisión MXN. */
 	currency?: string;
 	/** Tipo de cambio a pesos (TipoCambio). Obligatorio si la moneda no es MXN; use el del DOF del día anterior. */
@@ -31643,7 +33964,7 @@ export interface UpdateSalesOrderParams {
 	payment_method?: "PUE" | "PPD";
 	/** Con PUE: true si aún no le pagan («Por cobrar» en la app) aunque se pagará este mes. */
 	paid_later?: boolean;
-	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 con régimen 616. */
+	/** Uso del CFDI (UsoCFDI), clave de c_UsoCFDI. Por omisión G03, o S01 si el régimen del cliente no lo admite, como 605 y 616. */
 	use?: string;
 	/** Observaciones que aparecen en el PDF (no van en el XML). */
 	notes?: string;
@@ -31659,6 +33980,10 @@ export interface UpdateSalesOrderParams {
 	invoice_policy?: "delivered" | "ordered";
 	/** Dónde se entrega. */
 	ship_to?: string;
+	/** La sucursal que vende (brn_…): sus facturas salen con su código postal y, si es de la frontera, con su IVA. null u omitido: la Matriz. */
+	branch?: string | null;
+	/** El almacén del que sale (whs_…): ahí se aparta lo pedido al confirmarlo. null u omitido: el de su sucursal. */
+	warehouse?: string | null;
 	/** Condiciones del pedido. */
 	terms?: string;
 	/** Nota interna (su cliente no la ve). */
@@ -31666,12 +33991,23 @@ export interface UpdateSalesOrderParams {
 }
 
 export interface CreateSalesOrderDeliveryParams {
+	/** El almacén del que sale (whs_…). Por omisión, el del pedido. */
+	warehouse?: string;
 	/** Cuánto sale de cada concepto. Por omisión, todo lo que falta por entregar. */
 	items?: {
 		/** El id del concepto (items[].id). */
 		line: number;
 		/** Cantidad (Cantidad). Por omisión 1. */
 		quantity: number;
+		/** De qué lotes sale, por su código; deben sumar quantity. Por omisión, los que caducan o entraron primero. */
+		lots?: {
+			/** Lote del medicamento (LoteMedicamento). */
+			lot: string;
+			/** Cantidad (Cantidad). Por omisión 1. */
+			quantity: number;
+		}[];
+		/** Qué números de serie salen, uno por unidad. */
+		serials?: string[];
 	}[];
 	/** Por omisión, hoy. */
 	delivered_on?: string;
@@ -32456,7 +34792,7 @@ export class InvoicesResource {
 	/**
 	 * Timbrar una factura
 	 *
-	 * Revisa la factura con las reglas del SAT, la sella y la timbra en una sola llamada. Responde con la factura timbrada (status valid) o, si el PAC tarda o el SAT no responde, 202 en processing: Fiscalisto la reintenta sola y invoice.stamped avisa. Con async: true responde 202 de inmediato y timbra después. Lo que puede omitir tiene el valor usual: PUE, MXN, uso G03 (S01 con régimen 616), objeto de impuesto 02, IVA 16%, cantidad 1, unidad E48.
+	 * Revisa la factura con las reglas del SAT, la sella y la timbra en una sola llamada. Responde con la factura timbrada (status valid) o, si el PAC tarda o el SAT no responde, 202 en processing: Fiscalisto la reintenta sola y invoice.stamped avisa. Con async: true responde 202 de inmediato y timbra después. Lo que puede omitir tiene el valor usual: PUE, MXN, uso G03 (S01 con un régimen que no lo admite, como 605 y 616), objeto de impuesto 02, IVA 16%, cantidad 1, unidad H87 si la clave es de un bien y E48 si es de un servicio.
 	 *
 	 * POST /v1/invoices
 	 * @see https://fiscalisto.com/docs/api/referencia/facturas/create-invoice
@@ -32840,6 +35176,30 @@ export class CustomersResource {
 	delete(id: string, options?: RequestOptions): Promise<Deleted> {
 		return this.#client.request({ method: "DELETE", path: `/v1/customers/${encodeURIComponent(id)}` }, options);
 	}
+
+	/**
+	 * Ver la addenda de un cliente
+	 *
+	 * La addenda que pide en sus facturas, con sus datos fijos, como «Este cliente pide addenda» en la app. type es null si no pide ninguna.
+	 *
+	 * GET /v1/customers/{id}/addenda
+	 * @see https://fiscalisto.com/docs/api/referencia/clientes/get-customer-addenda
+	 */
+	getAddenda(id: string, options?: RequestOptions): Promise<CustomerAddenda> {
+		return this.#client.request({ method: "GET", path: `/v1/customers/${encodeURIComponent(id)}/addenda` }, options);
+	}
+
+	/**
+	 * Guardar la addenda de un cliente
+	 *
+	 * Qué addenda pide y sus datos fijos (número de proveedor, GLN…), que se completan solos en las facturas de ese cliente que lleven addenda con el mismo type. POST /v1/invoices no la agrega sola: mande addenda con los datos de esa factura. type: null se la quita.
+	 *
+	 * POST /v1/customers/{id}/addenda
+	 * @see https://fiscalisto.com/docs/api/referencia/clientes/update-customer-addenda
+	 */
+	updateAddenda(id: string, params: UpdateCustomerAddendaParams, options?: RequestOptions): Promise<CustomerAddenda> {
+		return this.#client.request({ method: "POST", path: `/v1/customers/${encodeURIComponent(id)}/addenda`, body: params, idempotent: true }, options);
+	}
 }
 
 /** Cuentas por cobrar: fiscalisto.collectionSettings. */
@@ -33026,9 +35386,9 @@ export class BankTransactionsResource {
 	}
 
 	/**
-	 * Mandar depósitos
+	 * Mandar movimientos de banco
 	 *
-	 * Los depósitos de la cuenta del emisor (de la API de su banco o de un estado de cuenta), hasta 1,000 por solicitud. Uno que ya mandó (mismo día, monto, referencia y concepto) se omite, así que puede mandar periodos que se enciman. Cada uno trae suggested_match: las facturas que parece pagar.
+	 * Los depósitos (y, con direction withdrawal, los retiros) de la cuenta del emisor (de la API de su banco o de un estado de cuenta), hasta 1,000 por solicitud. Uno que ya mandó (mismo día, monto, referencia y concepto) se omite, así que puede mandar periodos que se enciman. Cada depósito trae suggested_match: las facturas que parece pagar. Los retiros van a los movimientos de banco de la contabilidad (GET /v1/accounting/bank_movements).
 	 *
 	 * POST /v1/bank_transactions
 	 * @see https://fiscalisto.com/docs/api/referencia/conciliacion-bancaria/create-bank-transactions
@@ -33224,13 +35584,25 @@ export class PaymentsResource {
 	/**
 	 * Timbrar un complemento de pago
 	 *
-	 * El recibo de pago (CFDI tipo P, Pagos 2.0) de facturas PPD: parcialidad, saldo anterior e insoluto e impuestos de cada una los calcula Fiscalisto.
+	 * El recibo de pago (CFDI tipo P, Pagos 2.0) de facturas PPD: parcialidad, saldo anterior e insoluto e impuestos de cada una los calcula Fiscalisto. Con replaces sustituye un complemento con error.
 	 *
 	 * POST /v1/payments
 	 * @see https://fiscalisto.com/docs/api/referencia/pagos-y-notas-de-credito/create-payment
 	 */
 	create(params: CreatePaymentParams, options?: RequestOptions): Promise<Invoice> {
 		return this.#client.request({ method: "POST", path: "/v1/payments", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Revisar un complemento de pago sin timbrar
+	 *
+	 * El mismo cuerpo y las mismas revisiones que POST /v1/payments, sin timbrar: la parcialidad, los saldos y los impuestos de cada factura. No pide Idempotency-Key y sirve con una llave de solo lectura.
+	 *
+	 * POST /v1/payments/preview
+	 * @see https://fiscalisto.com/docs/api/referencia/pagos-y-notas-de-credito/preview-payment
+	 */
+	preview(params: PreviewPaymentParams, options?: RequestOptions): Promise<PaymentPreview> {
+		return this.#client.request({ method: "POST", path: "/v1/payments/preview", body: params, idempotent: true }, options);
 	}
 }
 
@@ -33251,6 +35623,30 @@ export class CreditNotesResource {
 	 */
 	create(params: CreateCreditNoteParams, options?: RequestOptions): Promise<Invoice> {
 		return this.#client.request({ method: "POST", path: "/v1/credit_notes", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Ver la devolución de una nota en el inventario
+	 *
+	 * Lo que una nota relacionada 03 regresa: cada producto con existencias, cuántas unidades dice la nota y cuántas ya entraron al almacén. Es Compras y gastos › Por recibir de la app. Una nota sin nada por regresar: 400 inventory_refused.
+	 *
+	 * GET /v1/credit_notes/{id}/restock
+	 * @see https://fiscalisto.com/docs/api/referencia/pagos-y-notas-de-credito/get-credit-note-restock
+	 */
+	getRestock(id: string, options?: RequestOptions): Promise<Restock> {
+		return this.#client.request({ method: "GET", path: `/v1/credit_notes/${encodeURIComponent(id)}/restock` }, options);
+	}
+
+	/**
+	 * Regresar al inventario lo devuelto
+	 *
+	 * La nota no mueve las existencias: esta ruta confirma lo que de verdad regresó y lo mete al almacén, al costo con que salió. Sin items entra todo lo que falta, y repetirla así no lo mete dos veces. Nunca entra más de lo que dice la nota.
+	 *
+	 * POST /v1/credit_notes/{id}/restock
+	 * @see https://fiscalisto.com/docs/api/referencia/pagos-y-notas-de-credito/restock-credit-note
+	 */
+	restock(id: string, params?: RestockCreditNoteParams, options?: RequestOptions): Promise<Restock> {
+		return this.#client.request({ method: "POST", path: `/v1/credit_notes/${encodeURIComponent(id)}/restock`, body: params, idempotent: true }, options);
 	}
 }
 
@@ -33468,13 +35864,25 @@ export class EmployeesResource {
 	/**
 	 * Listar empleados
 	 *
-	 * Los empleados del emisor, los más recientes primero.
+	 * Los empleados del emisor, los más recientes primero. Con tax_id, curp o number, el que los tiene.
 	 *
 	 * GET /v1/employees
 	 * @see https://fiscalisto.com/docs/api/referencia/nomina/list-employees
 	 */
 	list(params?: ListEmployeesParams, options?: RequestOptions): List<Employee> {
 		return this.#client.list({ path: "/v1/employees", query: params }, options);
+	}
+
+	/**
+	 * Importar empleados
+	 *
+	 * Hasta 500 empleados en una solicitud, como «Importar empleados» en Nómina › Empleados de la app. Reconoce a cada uno por su RFC o su CURP: a quien ya existe lo deja como está o, con update_existing, le cambia los campos que mande; repetir la importación no duplica a nadie. Un campo mal escrito contesta 400 y no guarda a ninguno; lo que falla al guardar (un NSS inválido, un número de empleado repetido) queda en error de ese empleado y los demás se guardan. Un registro patronal nuevo se agrega a los del emisor. Por omisión no deja altas por presentar ante el IMSS.
+	 *
+	 * POST /v1/employee_imports
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/create-employee-import
+	 */
+	bulkImport(params: CreateEmployeeImportParams, options?: RequestOptions): Promise<EmployeeImport> {
+		return this.#client.request({ method: "POST", path: "/v1/employee_imports", body: params, idempotent: true }, options);
 	}
 
 	/**
@@ -33720,7 +36128,7 @@ export class PayrollReceiptsResource {
 	/**
 	 * Timbrar un recibo de nómina
 	 *
-	 * Nómina ordinaria (Nómina 1.2): Fiscalisto calcula sueldo, ISR con subsidio al empleo e IMSS del empleado y el periodo, con sus incidencias (incidents: horas extra, domingos, vacaciones y premios), como la app: el aguinaldo, la PTU y los finiquitos los calcula POST /v1/payroll_receipts/extraordinary; comisiones, Infonavit o préstamos los calcula su sistema y se timbran con POST /v1/payroll_receipts/external (pedirlos aquí contesta payroll_calculation_unsupported). Revise antes el recibo con POST /v1/payroll_receipts/preview y mande su confirmation_token: así solo se timbra el recibo que revisó (si cambió, 409 payroll_calculation_changed). Queda como factura tipo N (GET /v1/invoices/{id}). El emisor necesita employer_registration.
+	 * Nómina ordinaria (Nómina 1.2): Fiscalisto calcula sueldo, ISR con subsidio al empleo e IMSS del empleado y el periodo, con sus incidencias (incidents: horas extra, domingos, vacaciones, comisiones y premios), como la app: el aguinaldo, la PTU y los finiquitos los calcula POST /v1/payroll_receipts/extraordinary; jubilaciones, asimilados a salarios o separaciones con otras reglas los calcula su sistema y se timbran con POST /v1/payroll_receipts/external (pedirlos aquí contesta payroll_calculation_unsupported). Revise antes el recibo con POST /v1/payroll_receipts/preview y mande su confirmation_token: así solo se timbra el recibo que revisó (si cambió, 409 payroll_calculation_changed). Queda como factura tipo N (GET /v1/invoices/{id}). El emisor necesita employer_registration.
 	 *
 	 * POST /v1/payroll_receipts
 	 * @see https://fiscalisto.com/docs/api/referencia/nomina/create-payroll-receipt
@@ -33739,6 +36147,18 @@ export class PayrollReceiptsResource {
 	 */
 	netToGross(params: NetToGrossParams, options?: RequestOptions): Promise<NetToGross> {
 		return this.#client.request({ method: "POST", path: "/v1/payroll/net_to_gross", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Repartir la PTU
+	 *
+	 * Lo que le toca a cada empleado de la PTU de un año, como Nómina › Aguinaldo, PTU y finiquitos en la app: la mitad según los días trabajados y la otra mitad según el salario (LFT art. 123), con el tope de tres meses de salario o del promedio de los últimos tres años (art. 127 fr. VIII). Los días y el salario salen de los recibos timbrados del año y, para lo que no tenga recibo, de sus días con el salario de hoy; corríjalos en employees. No guarda ni timbra nada: mande cada ptu_amount a POST /v1/payroll_receipts/extraordinary con kind ptu.
+	 *
+	 * POST /v1/payroll/ptu_distribution
+	 * @see https://fiscalisto.com/docs/api/referencia/nomina/distribute-ptu
+	 */
+	distributePtu(params: DistributePtuParams, options?: RequestOptions): Promise<PtuDistribution> {
+		return this.#client.request({ method: "POST", path: "/v1/payroll/ptu_distribution", body: params, idempotent: true }, options);
 	}
 
 	/**
@@ -33812,7 +36232,7 @@ export class PayrollBatchesResource {
 	/**
 	 * Timbrar una nómina completa (lote)
 	 *
-	 * Toda una corrida de nómina en una solicitud: hasta 1,000 recibos de un emisor, timbrados en segundo plano uno tras otro, sin el límite de timbres por segundo de una sola solicitud. De una de dos formas, nunca mezcladas: receipts (ids de empleado; Fiscalisto calcula cada recibo con el periodo del lote) o external_receipts (los recibos que calculó su sistema, como en POST /v1/payroll_receipts/external, con reference en lugar de metadata). Todo lo que se puede revisar antes se revisa antes: si algo falla, no se timbra ninguno y el error dice qué recibo (param receipts.3.employee). Lo que solo se sabe al timbrar (un periodo ya pagado, el SAT que rechaza un RFC) queda en ese recibo, con su error. Un recibo por empleado y periodo: mandar la corrida otra vez, aun con otra Idempotency-Key, devuelve los recibos que ya tiene. Responde 202; escuche payroll_batch.completed o consulte el lote.
+	 * Toda una corrida de nómina en una solicitud: hasta 1,000 recibos de un emisor, timbrados en segundo plano uno tras otro, sin el límite de timbres por segundo de una sola solicitud. De una de dos formas, nunca mezcladas: receipts (ids de empleado; Fiscalisto calcula cada recibo con el periodo del lote) o external_receipts (los recibos que calculó su sistema, como en POST /v1/payroll_receipts/external, con reference en lugar de metadata). Todo lo que se puede revisar antes se revisa antes: si algo falla, no se timbra ninguno y el error dice qué recibo (param receipts.3.employee). Lo que solo se sabe al timbrar (un periodo ya pagado, el SAT que rechaza un RFC) queda en ese recibo, con su error. Si el PAC tarda en contestar un recibo, el lote termina (completed) con ese recibo en processing y su invoice: espere su invoice.stamped o invoice.failed. Un recibo por empleado y periodo: mandar la corrida otra vez, aun con otra Idempotency-Key, devuelve los recibos que ya tiene. Responde 202; escuche payroll_batch.completed o consulte el lote.
 	 *
 	 * POST /v1/payroll_batches
 	 * @see https://fiscalisto.com/docs/api/referencia/nomina/create-payroll-batch
@@ -33912,7 +36332,7 @@ export class PayrollBankFilesResource {
 	/**
 	 * Archivo para pagar la nómina en el banco
 	 *
-	 * El archivo de dispersión que paga el neto de cada empleado desde el portal de su banco: BBVA (Net Cash), Banamex (BancaNet, layout D), Banorte (Banorte en su Empresa), Santander (Enlace), HSBC (HSBCnet), Scotiabank (ScotiaWeb), Inbursa (Inbursa en la Red), BanBajío (BajíoNet), Afirme (AfirmeNet) o un CSV de SPEI para cualquier banco. Toma los recibos de nómina timbrados (y no cancelados) con esa fecha de pago, los suma por empleado y le paga a la CLABE de su ficha (clabe en el empleado): a la misma institución por cuenta, a otra por SPEI. No cobra ni mueve dinero: usted lo sube al banco y lo autoriza ahí. Quien no se puede pagar (sin CLABE, otro banco en Santander) va en excluded con su razón. Suba el primero como prueba: cada portal lo valida antes de cargar nada.
+	 * El archivo de dispersión que paga el neto de cada empleado desde el portal de su banco: BBVA (Net Cash), Banamex (BancaNet, layout D), Banorte (Banorte en su Empresa), Santander (Enlace), HSBC (HSBCnet), Scotiabank (ScotiaWeb), Inbursa (Inbursa en la Red), BanBajío (BajíoNet), Afirme (AfirmeNet) o un CSV de SPEI para cualquier banco. Toma los recibos de nómina timbrados (y no cancelados) con esa fecha de pago, los suma por empleado y le paga a la CLABE de su ficha (clabe en el empleado): a la misma institución por cuenta, a otra por SPEI. No cobra ni mueve dinero: usted lo sube al banco y lo autoriza ahí. Quien no se puede pagar (sin CLABE, otro banco en Santander) va en excluded con su razón. payments[].clabe_changed dice a quién le cambió la CLABE desde su última nómina pagada. Suba el primero como prueba: cada portal lo valida antes de cargar nada.
 	 *
 	 * POST /v1/payroll_bank_files
 	 * @see https://fiscalisto.com/docs/api/referencia/nomina/create-payroll-bank-file
@@ -35128,7 +37548,7 @@ export class ClimateSurveysResource {
 	/**
 	 * Ver una encuesta de clima laboral
 	 *
-	 * La encuesta con sus resultados: con la NOM-035, la calificación final y la de cada categoría y dominio con su nivel de riesgo según las tablas de la norma, y si pide un Programa de intervención (de medio para arriba, numeral 8.3); con la de clima, cada pregunta y el eNPS. Los resultados se muestran desde 5 respuestas (hidden true antes), y los departamentos con menos se dejan fuera, para que no se distinga lo que contestó cada quien. invites dice a quién se le pidió y si ya contestó, no qué.
+	 * La encuesta con sus resultados: con la NOM-035, la calificación final y la de cada categoría y dominio con su nivel de riesgo según las tablas de la norma, y si pide un Programa de intervención (de medio para arriba, numeral 8.3); con la de clima, cada pregunta y el eNPS. Los resultados se muestran cuando la encuesta cierra (POST /v1/climate_surveys/{id}/close, o al pasar closes_on) y tiene 5 respuestas o más (hidden true antes), y los departamentos con menos se dejan fuera, para que no se distinga lo que contestó cada quien. invites dice a quién se le pidió y si ya contestó, no qué.
 	 *
 	 * GET /v1/climate_surveys/{id}
 	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-climate-survey
@@ -35200,7 +37620,7 @@ export class ClimateSurveysResource {
 	/**
 	 * Listar acontecimientos traumáticos
 	 *
-	 * Quienes contestaron «Sí» en la Guía I, con su nombre, porque el patrón debe canalizar a quien lo requiera para su atención (numeral 5.5), y si requiere valoración clínica según la guía. Es lo único de una encuesta que lleva nombre.
+	 * Quienes contestaron «Sí» en la Guía I, con su nombre, porque el patrón debe canalizar a quien lo requiera para su atención (numeral 5.5), y si requiere valoración clínica según la guía. Es lo único de una encuesta que lleva nombre: pide que quien creó la llave pueda editar Nómina.
 	 *
 	 * GET /v1/climate_surveys/{id}/traumatic_events
 	 * @see https://fiscalisto.com/docs/api/referencia/nomina/list-climate-traumatic-events
@@ -35440,7 +37860,7 @@ export class ReviewCyclesResource {
 	/**
 	 * Ver el resultado de una persona
 	 *
-	 * Su calificación por competencia y por tipo de evaluador, y los comentarios. Compañeros y personas a su cargo se promedian juntos y nunca llevan nombre; con menos respuestas que rules.anonymous_min no cuentan ni se muestran.
+	 * Su calificación por competencia y por tipo de evaluador, y los comentarios. Compañeros y personas a su cargo se promedian juntos y nunca llevan nombre; con menos respuestas que rules.anonymous_min no cuentan ni se muestran, y con el ciclo abierto tampoco mientras falte alguno por contestar (relations[].hidden).
 	 *
 	 * GET /v1/review_cycles/{id}/results/{employee}
 	 * @see https://fiscalisto.com/docs/api/referencia/nomina/get-review-result
@@ -37106,6 +39526,46 @@ export class MaterialityInvoicesResource {
 	}
 }
 
+/** Cumplimiento SAT: fiscalisto.materialityEvidenceRequests. */
+export class MaterialityEvidenceRequestsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Pedir evidencia a un proveedor
+	 *
+	 * Como «Pedir evidencia» en Materialidad: le pide al proveedor la evidencia de una o varias facturas recibidas. La ve en su portal, en cada factura, y le llega por correo; lo que suba queda en la factura y cuenta en GET /v1/materiality_invoices. El proveedor debe estar en el Portal de proveedores. No usa timbres.
+	 *
+	 * POST /v1/materiality_evidence_requests
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/create-materiality-evidence-request
+	 */
+	create(params: CreateMaterialityEvidenceRequestParams, options?: RequestOptions): Promise<MaterialityEvidenceRequest> {
+		return this.#client.request({ method: "POST", path: "/v1/materiality_evidence_requests", body: params, idempotent: true }, options);
+	}
+}
+
+/** Cumplimiento SAT: fiscalisto.materialityDossiers. */
+export class MaterialityDossiersResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Armar el expediente de materialidad
+	 *
+	 * Como «Armar expediente» en Materialidad: arma en segundo plano un ZIP con el PDF y XML de las facturas que el proveedor le hizo al emisor en un periodo, toda su evidencia y Expediente.pdf, con lo que prueba cada factura y la huella SHA-256 de cada archivo. Contesta una exportación (xpt_…): consulte GET /v1/exports/{id} hasta que status sea completed y descárguela con /download. No usa timbres.
+	 *
+	 * POST /v1/materiality_dossiers
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/create-materiality-dossier
+	 */
+	create(params: CreateMaterialityDossierParams, options?: RequestOptions): Promise<Export> {
+		return this.#client.request({ method: "POST", path: "/v1/materiality_dossiers", body: params, idempotent: true }, options);
+	}
+}
+
 /** Cumplimiento SAT: fiscalisto.satReviews. */
 export class SatReviewsResource {
 	readonly #client: Client;
@@ -37408,7 +39868,7 @@ export class StockAdjustmentsResource {
 	/**
 	 * Deshacer un ajuste
 	 *
-	 * Lo que movió un ajuste aplicado regresa (status reversed), como «Deshacer» en la app. Uno que no está aplicado: 400 inventory_refused.
+	 * Lo que movió un ajuste aplicado regresa (status reversed), como «Deshacer» en la app. Uno que no está aplicado, o el de un conteo: 400 inventory_refused. Con la llave de una persona del equipo, uno que se aprobó pide su permiso de aprobar ajustes de otros.
 	 *
 	 * POST /v1/stock_adjustments/{id}/reverse
 	 * @see https://fiscalisto.com/docs/api/referencia/inventario/reverse-stock-adjustment
@@ -39236,7 +41696,7 @@ export class SatInvoicesResource {
 	/**
 	 * Actualizar una factura del SAT
 	 *
-	 * Lo que se puede cambiar de un CFDI del SAT sin tocarlo: su centro de costo (cost_center, o null para quitárselo), para ver sus gastos por obra, proyecto o área, y sus etiquetas (tags, exactamente las que manda: ids tag_… o nombres; un nombre nuevo crea la etiqueta).
+	 * Lo que se puede cambiar de un CFDI del SAT sin tocarlo: su centro de costo (cost_center, o null para quitárselo), para ver sus gastos por obra, proyecto o área, y sus etiquetas (tags, exactamente las que manda: ids tag_… o nombres; un nombre nuevo crea la etiqueta). También la cuenta en que se registra (account) y, en una recibida, su categoría de gasto (category).
 	 *
 	 * POST /v1/sat_invoices/{id}
 	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/update-sat-invoice
@@ -39248,7 +41708,7 @@ export class SatInvoicesResource {
 	/**
 	 * Marcar como pagada una factura recibida
 	 *
-	 * Una factura PPD recibida que la empresa pagó (en efectivo, de caja chica, con un reembolso…) y cuyo proveedor no emitió el complemento de pago: sale de Por pagar como pagada sin complemento, con cuándo, cómo y de dónde se pagó. El SAT la sigue viendo sin pagar: el IVA no se acredita ni el gasto se deduce hasta que llegue el complemento. En una PUE recibida, que ya está pagada, solo anota de dónde salió el dinero (money_source). Lo marcado se ve en paid_otherwise.
+	 * Una factura PPD recibida que la empresa pagó (en efectivo, de caja chica, con un reembolso…) y cuyo proveedor no emitió el complemento de pago: sale de Por pagar como pagada sin complemento, con cuándo, cómo y de dónde se pagó. El SAT la sigue viendo sin pagar: hasta que llegue el complemento, el IVA no se acredita, ni el gasto se deduce si es de los que se deducen al pagarse. En una PUE recibida, que ya está pagada, solo anota de dónde salió el dinero (money_source). Lo marcado se ve en paid_otherwise.
 	 *
 	 * POST /v1/sat_invoices/{id}/mark_paid
 	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/mark-sat-invoice-paid
@@ -39267,6 +41727,30 @@ export class SatInvoicesResource {
 	 */
 	markUnpaid(id: string, options?: RequestOptions): Promise<SatInvoice> {
 		return this.#client.request({ method: "POST", path: `/v1/sat_invoices/${encodeURIComponent(id)}/mark_unpaid`, idempotent: true }, options);
+	}
+
+	/**
+	 * Marcar como revisados los hallazgos de una factura
+	 *
+	 * Como «Marcar como revisado» en la factura: los hallazgos que nombre en codes (o todos) dejan de contar en GET /v1/sat_findings. Uno que la factura no tiene contesta un error.
+	 *
+	 * POST /v1/sat_invoices/{id}/review_findings
+	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/review-sat-invoice-findings
+	 */
+	reviewFindings(id: string, params?: ReviewSatInvoiceFindingsParams, options?: RequestOptions): Promise<SatInvoice> {
+		return this.#client.request({ method: "POST", path: `/v1/sat_invoices/${encodeURIComponent(id)}/review_findings`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Volver a abrir los hallazgos de una factura
+	 *
+	 * Como «Deshacer» en la factura: los hallazgos que nombre en codes (o todos) vuelven a contar como sin revisar.
+	 *
+	 * POST /v1/sat_invoices/{id}/reopen_findings
+	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/reopen-sat-invoice-findings
+	 */
+	reopenFindings(id: string, params?: ReopenSatInvoiceFindingsParams, options?: RequestOptions): Promise<SatInvoice> {
+		return this.#client.request({ method: "POST", path: `/v1/sat_invoices/${encodeURIComponent(id)}/reopen_findings`, body: params, idempotent: true }, options);
 	}
 
 	/**
@@ -39291,6 +41775,18 @@ export class SatInvoicesResource {
 	 */
 	pdf(id: string, options?: RequestOptions): Promise<Uint8Array> {
 		return this.#client.request({ method: "GET", path: `/v1/sat_invoices/${encodeURIComponent(id)}/pdf`, as: "bytes" }, options);
+	}
+
+	/**
+	 * Cancelar una factura que timbró otro proveedor
+	 *
+	 * Una factura que el emisor emitió (direction issued) y timbró con otro sistema: se cancela en el portal del SAT con la e.firma y el CSD guardados del emisor, y no usa timbres. Contesta 202 y termina en uno o dos minutos: consulte GET /v1/sat_invoices/{id} hasta que sat_status sea canceled o cancellation diga pending (espera al cliente) o failed (y por qué). Repetir la solicitud no la manda dos veces. Lo que impide cancelarla (falta la e.firma, un complemento de pago vigente…) contesta 422 cancellation_failed sin pedir nada. En pruebas no se consulta al SAT: queda cancelada en el momento. Una que se timbró con Fiscalisto se cancela con POST /v1/invoices/{id}/cancel.
+	 *
+	 * POST /v1/sat_invoices/{id}/cancel
+	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/cancel-sat-invoice
+	 */
+	cancel(id: string, params?: CancelSatInvoiceParams, options?: RequestOptions): Promise<SatInvoice> {
+		return this.#client.request({ method: "POST", path: `/v1/sat_invoices/${encodeURIComponent(id)}/cancel`, body: params, idempotent: true }, options);
 	}
 }
 
@@ -40014,6 +42510,50 @@ export class TicketsResource {
 	}
 }
 
+/** Autofactura: fiscalisto.globalInvoices. */
+export class GlobalInvoicesResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Generar una factura global
+	 *
+	 * Timbra la factura global de los tickets sin facturar de un periodo ya terminado, como «Generar» en Tickets. Con `global_invoice: auto` se timbra sola; úsela cuando canceló una global (sus tickets quedan pendientes, con `global_on_hold: true`, y no vuelven solos a otra) o cuando no quiere esperar a la mañana. Si el SAT la rechaza contesta `422` `global_invoice_failed` y los tickets siguen pendientes. Usa un timbre. Con sucursales, la llave necesita acceso a todas.
+	 *
+	 * POST /v1/global_invoices
+	 * @see https://fiscalisto.com/docs/api/referencia/autofactura/create-global-invoice
+	 */
+	create(params: CreateGlobalInvoiceParams, options?: RequestOptions): Promise<GlobalInvoice> {
+		return this.#client.request({ method: "POST", path: "/v1/global_invoices", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar facturas globales
+	 *
+	 * Las facturas globales de los tickets de un emisor, de la más reciente a la más antigua: las que se timbraron solas y las que pidió, con las rechazadas y su error.
+	 *
+	 * GET /v1/global_invoices
+	 * @see https://fiscalisto.com/docs/api/referencia/autofactura/list-global-invoices
+	 */
+	list(params?: ListGlobalInvoicesParams, options?: RequestOptions): List<GlobalInvoice> {
+		return this.#client.list({ path: "/v1/global_invoices", query: params }, options);
+	}
+
+	/**
+	 * Reintentar una factura global
+	 *
+	 * Una factura global en `unknown` se mandó a timbrar y no llegó la respuesta. Reintentar pregunta por ella: si se timbró, la enlaza con sus tickets; si no, contesta `422` `global_invoice_failed` y los tickets quedan pendientes para generar otra. Nunca timbra dos. Cada mañana Fiscalisto lo hace solo.
+	 *
+	 * POST /v1/global_invoices/{id}/retry
+	 * @see https://fiscalisto.com/docs/api/referencia/autofactura/retry-global-invoice
+	 */
+	retry(id: string, options?: RequestOptions): Promise<GlobalInvoice> {
+		return this.#client.request({ method: "POST", path: `/v1/global_invoices/${encodeURIComponent(id)}/retry`, idempotent: true }, options);
+	}
+}
+
 /** Punto de venta: fiscalisto.pos. */
 export class PosResource {
 	readonly #client: Client;
@@ -40031,6 +42571,30 @@ export class PosResource {
 	 */
 	listRegisters(params?: ListPosRegistersParams, options?: RequestOptions): Promise<PosRegisterList> {
 		return this.#client.request({ method: "GET", path: "/v1/pos/registers", query: params }, options);
+	}
+
+	/**
+	 * Crear una caja
+	 *
+	 * Como «Configurar caja»: una caja del emisor con su giro, sucursal, almacén, formas de pago y reglas. Lo que no se manda queda como en su giro. La llave necesita ser de un administrador o supervisor. Corte ciego, NIP de cajero, fiado, apartados, cocina y cobro sin internet, y más de una caja, vienen con el complemento Punto de venta: sin él, `403` `feature_not_in_plan`.
+	 *
+	 * POST /v1/pos/registers
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/create-pos-register
+	 */
+	createRegister(params: CreatePosRegisterParams, options?: RequestOptions): Promise<PosRegister> {
+		return this.#client.request({ method: "POST", path: "/v1/pos/registers", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Configurar una caja
+	 *
+	 * Cambia solo lo que mande: por ejemplo `tips_enabled: true` para aceptar propinas, `offline_enabled: true` para mandar ventas con su `sold_at`, o `active: false` para desactivarla (sus cortes y ventas se conservan).
+	 *
+	 * POST /v1/pos/registers/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/update-pos-register
+	 */
+	updateRegister(id: string, params?: UpdatePosRegisterParams, options?: RequestOptions): Promise<PosRegister> {
+		return this.#client.request({ method: "POST", path: `/v1/pos/registers/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
 	}
 
 	/**
@@ -40414,6 +42978,18 @@ export class AccountingResource {
 	}
 
 	/**
+	 * Importar un catálogo de cuentas
+	 *
+	 * Las cuentas de su catálogo de una vez, hasta 5,000 por solicitud, como «Importar contabilidad» › Catálogo de cuentas en la app. Una que ya existe o no es válida se omite y dice por qué; las demás se agregan. data trae cada una en el orden en que la mandó.
+	 *
+	 * POST /v1/accounting/account_imports
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/import-ledger-accounts
+	 */
+	importAccounts(params: ImportLedgerAccountsParams, options?: RequestOptions): Promise<LedgerAccountImport> {
+		return this.#client.request({ method: "POST", path: "/v1/accounting/account_imports", body: params, idempotent: true }, options);
+	}
+
+	/**
 	 * Cambiar una cuenta del catálogo
 	 *
 	 * Cambia el nombre, el número o el código agrupador de una cuenta, como «Editar» en Catálogo de cuentas; lo que no mande se queda igual. El catálogo es de toda la empresa (sus RFC lo comparten): una llave limitada a algunos emisores contesta issuer_not_allowed. Las pólizas, la balanza y la contabilidad electrónica usan el cambio desde ese momento y va a la bitácora.
@@ -40599,6 +43175,138 @@ export class VatRefundRequestsResource {
 	 */
 	delete(id: string, options?: RequestOptions): Promise<Deleted> {
 		return this.#client.request({ method: "DELETE", path: `/v1/accounting/vat_refund_requests/${encodeURIComponent(id)}` }, options);
+	}
+}
+
+/** Contabilidad: fiscalisto.incomeTaxSettings. */
+export class IncomeTaxSettingsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Ver los ajustes del ISR de un ejercicio
+	 *
+	 * Lo que el cálculo del ISR necesita y los CFDI no dicen: régimen, coeficiente de utilidad, PTU, pérdidas, pagos provisionales ya hechos y lo propio de cada régimen, como «Ajustes del cálculo» en Impuestos. Un ejercicio sin guardar trae lo que se tome del anterior o de la constancia.
+	 *
+	 * GET /v1/accounting/income_tax_settings/{year}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/get-income-tax-settings
+	 */
+	get(year: string, params?: GetIncomeTaxSettingsParams, options?: RequestOptions): Promise<IncomeTaxSettings> {
+		return this.#client.request({ method: "GET", path: `/v1/accounting/income_tax_settings/${encodeURIComponent(year)}`, query: params }, options);
+	}
+
+	/**
+	 * Cambiar los ajustes del ISR de un ejercicio
+	 *
+	 * Cambia solo lo que mande; en payments y property_tax, solo los meses que mande. Lo que no aplica al régimen no se guarda. Los cálculos del ISR del ejercicio lo toman de inmediato. No presenta nada al SAT.
+	 *
+	 * POST /v1/accounting/income_tax_settings/{year}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/update-income-tax-settings
+	 */
+	update(year: string, params?: UpdateIncomeTaxSettingsParams, options?: RequestOptions): Promise<IncomeTaxSettings> {
+		return this.#client.request({ method: "POST", path: `/v1/accounting/income_tax_settings/${encodeURIComponent(year)}`, body: params, idempotent: true }, options);
+	}
+}
+
+/** Contabilidad: fiscalisto.foreignSuppliers. */
+export class ForeignSuppliersResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar proveedores extranjeros
+	 *
+	 * Los proveedores del extranjero, sin CFDI, de los de la DIOT (tipo de tercero 05), por nombre. En una empresa los comparten todos sus RFC. Todos en una página.
+	 *
+	 * GET /v1/accounting/foreign_suppliers
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/list-foreign-suppliers
+	 */
+	list(params?: ListForeignSuppliersParams, options?: RequestOptions): Promise<ForeignSupplierList> {
+		return this.#client.request({ method: "GET", path: "/v1/accounting/foreign_suppliers", query: params }, options);
+	}
+
+	/**
+	 * Crear un proveedor extranjero
+	 *
+	 * Un proveedor del extranjero, para capturar lo que se le paga cada mes. No se repite el mismo país con el mismo número fiscal.
+	 *
+	 * POST /v1/accounting/foreign_suppliers
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/create-foreign-supplier
+	 */
+	create(params: CreateForeignSupplierParams, options?: RequestOptions): Promise<ForeignSupplier> {
+		return this.#client.request({ method: "POST", path: "/v1/accounting/foreign_suppliers", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Cambiar un proveedor extranjero
+	 *
+	 * Cambia solo lo que mande. Su cuenta y digital_services no cambian si tiene operaciones en un mes cerrado.
+	 *
+	 * POST /v1/accounting/foreign_suppliers/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/update-foreign-supplier
+	 */
+	update(id: string, params?: UpdateForeignSupplierParams, options?: RequestOptions): Promise<ForeignSupplier> {
+		return this.#client.request({ method: "POST", path: `/v1/accounting/foreign_suppliers/${encodeURIComponent(id)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar un proveedor extranjero
+	 *
+	 * Lo borra con todas sus operaciones, de todos los RFC de la empresa. No se puede si una es de un mes cerrado.
+	 *
+	 * DELETE /v1/accounting/foreign_suppliers/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/delete-foreign-supplier
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/accounting/foreign_suppliers/${encodeURIComponent(id)}` }, options);
+	}
+}
+
+/** Contabilidad: fiscalisto.foreignOperations. */
+export class ForeignOperationsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Listar operaciones con extranjeros
+	 *
+	 * Lo que el emisor pagó en un mes a sus proveedores extranjeros. Todas en una página.
+	 *
+	 * GET /v1/accounting/foreign_operations
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/list-foreign-operations
+	 */
+	list(params?: ListForeignOperationsParams, options?: RequestOptions): Promise<ForeignOperationList> {
+		return this.#client.request({ method: "GET", path: "/v1/accounting/foreign_operations", query: params }, options);
+	}
+
+	/**
+	 * Guardar la operación del mes con un extranjero
+	 *
+	 * Lo pagado en el mes a un proveedor extranjero, sin IVA: entra a la DIOT, al IVA, al ISR y a la contabilidad del emisor. Hay una por proveedor y mes: mandarla otra vez la reemplaza. En otra moneda se guarda en pesos con exchange_rate. No en un mes cerrado.
+	 *
+	 * POST /v1/accounting/foreign_operations
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/save-foreign-operation
+	 */
+	save(params: SaveForeignOperationParams, options?: RequestOptions): Promise<ForeignOperation> {
+		return this.#client.request({ method: "POST", path: "/v1/accounting/foreign_operations", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Borrar una operación con un extranjero
+	 *
+	 * La quita de la DIOT, el IVA, el ISR y la contabilidad. No en un mes cerrado.
+	 *
+	 * DELETE /v1/accounting/foreign_operations/{id}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/delete-foreign-operation
+	 */
+	delete(id: string, options?: RequestOptions): Promise<Deleted> {
+		return this.#client.request({ method: "DELETE", path: `/v1/accounting/foreign_operations/${encodeURIComponent(id)}` }, options);
 	}
 }
 
@@ -40996,7 +43704,7 @@ export class ClosedPeriodResource {
 	/**
 	 * Cerrar o reabrir meses de la contabilidad
 	 *
-	 * Cierra la contabilidad hasta closed_through (y los meses anteriores), o la reabre con un mes anterior o null. En un mes cerrado, crear, corregir o borrar una póliza a mano, registrar o quitar la póliza de un movimiento de banco y dar de baja un activo contestan period_closed. Las facturas siguen llegando del SAT.
+	 * Cierra la contabilidad hasta closed_through (y los meses anteriores), o la reabre con un mes anterior o null. En un mes cerrado, crear, corregir o borrar una póliza a mano, registrar o quitar la póliza de un movimiento de banco y dar de baja un activo contestan period_closed. Las facturas siguen llegando del SAT: closed_period/changes dice qué cambió desde que se cerró. reason es el motivo que guarda la bitácora.
 	 *
 	 * POST /v1/accounting/closed_period
 	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/set-closed-period
@@ -41084,7 +43792,7 @@ export class CostOfSalesResource {
 	/**
 	 * Registrar el costo de ventas de un mes
 	 *
-	 * Registra (o reemplaza) la póliza del último día del mes en el sistema de inventarios periódico: Inventario queda en ending_inventory, las compras (502) y sus devoluciones (503) se cancelan y la diferencia va a Costo de ventas (501.01): inventario inicial + compras netas − inventario final, el costo de lo vendido que se deduce (LISR arts. 25-II y 39). Sin compras ni cambio de inventario contesta parameter_invalid en month; en un mes cerrado, period_closed.
+	 * Registra (o reemplaza) la póliza del último día del mes en el sistema de inventarios periódico: Inventario queda en ending_inventory, las compras (502) y sus devoluciones (503) se cancelan y la diferencia va a Costo de ventas (501.01): inventario inicial + compras netas − inventario final, lo que deduce una persona moral del régimen general (LISR arts. 25-II y 39); personas físicas con actividad empresarial y personas morales en RESICO deducen las compras al pagarlas (arts. 103-II y 208-II). Sin compras ni cambio de inventario contesta parameter_invalid en month; en un mes cerrado, period_closed.
 	 *
 	 * POST /v1/accounting/cost_of_sales/{month}
 	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/create-cost-of-sales
@@ -41232,7 +43940,7 @@ export class ResicoAnnualReturnsResource {
 	/**
 	 * Calcular la declaración anual de una persona moral del RESICO
 	 *
-	 * El borrador de la declaración anual de una persona moral del RESICO (artículos 206 a 215 de la Ley del ISR), con flujo de efectivo y de las mismas cifras que sus pagos provisionales en Impuestos › ISR: ingresos cobrados menos deducciones autorizadas pagadas menos la PTU pagada da la utilidad fiscal; las pérdidas de años anteriores se restan y el resultado paga 30%, menos los pagos provisionales del año y el ISR retenido (balance: positivo a cargo, negativo a favor). Una pérdida solo sale cuando las deducciones pasan los ingresos (artículo 212). Trae la renta gravable para la PTU. Necesita el ISR del año configurado como RESICO de personas morales en Impuestos (si no, issuer_not_ready); otro emisor contesta regime_not_applicable. En el año en curso es una estimación de enero al mes actual (o through_month), con estimated en true. Es un papel de trabajo para revisar antes de presentar en el SAT. Como Estados financieros › Declaración anual en la app.
+	 * El borrador de la declaración anual de una persona moral del RESICO (artículos 206 a 215 de la Ley del ISR), con flujo de efectivo y de las mismas cifras que sus pagos provisionales en Impuestos › ISR: ingresos cobrados menos deducciones autorizadas pagadas menos la PTU pagada da la utilidad fiscal; las pérdidas de años anteriores se restan y el resultado paga 30%, menos los pagos provisionales del año y el ISR retenido (balance: positivo a cargo, negativo a favor). Una pérdida solo sale cuando las deducciones pasan los ingresos (artículo 212). Trae la renta gravable para la PTU, la utilidad fiscal neta y los saldos de la CUFIN y la CUCA (artículos 77 y 78, vía artículo 213). Necesita el ISR del año configurado como RESICO de personas morales en Impuestos (si no, issuer_not_ready); otro emisor contesta regime_not_applicable. En el año en curso es una estimación de enero al mes actual (o through_month), con estimated en true. Es un papel de trabajo para revisar antes de presentar en el SAT. Como Estados financieros › Declaración anual en la app.
 	 *
 	 * GET /v1/accounting/resico_annual_returns/{year}
 	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/get-resico-annual-return
@@ -41244,13 +43952,45 @@ export class ResicoAnnualReturnsResource {
 	/**
 	 * Capturar acreditamientos de la declaración anual de una persona moral del RESICO
 	 *
-	 * Guarda los acreditamientos del artículo 212, fracción II de la Ley del ISR para una persona moral del RESICO (régimen 626): ISR acreditable pagado por dividendos fuera de CUFIN (artículo 10) e ISR acreditable pagado en el extranjero (artículo 5). Se acreditan hasta el ISR causado del ejercicio sin generar saldo a favor. Contesta el papel de trabajo recalculado.
+	 * Guarda los acreditamientos del artículo 212, fracción II de la Ley del ISR para una persona moral del RESICO (régimen 626): ISR acreditable pagado por dividendos fuera de CUFIN (artículo 10) e ISR acreditable pagado en el extranjero (artículo 5). Se acreditan hasta el ISR causado del ejercicio sin generar saldo a favor. Con losses guarda también las pérdidas de años anteriores, una por ejercicio (artículo 57); con pending_inventory e inventory_sold, el inventario que traía del régimen general; con non_deductible_expenses y tax_accounts, lo de la utilidad fiscal neta, la CUFIN y la CUCA. Contesta el papel de trabajo recalculado.
 	 *
 	 * POST /v1/accounting/resico_annual_returns/{year}
 	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/save-resico-annual-return
 	 */
 	save(year: string, params?: SaveResicoAnnualReturnParams, options?: RequestOptions): Promise<ResicoAnnualReturn> {
 		return this.#client.request({ method: "POST", path: `/v1/accounting/resico_annual_returns/${encodeURIComponent(year)}`, body: params, idempotent: true }, options);
+	}
+}
+
+/** Contabilidad: fiscalisto.cashFlowAnnualReturns. */
+export class CashFlowAnnualReturnsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Calcular la declaración anual del sector primario, coordinados o cooperativas
+	 *
+	 * El borrador de la declaración anual de las personas morales que calculan con flujo de efectivo: actividades agrícolas, ganaderas, silvícolas y pesqueras (régimen 622, artículo 74 de la Ley del ISR), coordinados del autotransporte (624, artículos 72 y 73) y cooperativas de producción (620, artículos 194 y 195). Ingresos cobrados menos deducciones pagadas, la PTU y las pérdidas de años anteriores dan taxable_profit. El sector primario lleva la exención por socio y la reducción del 30% del ISR (reglas 3.8.1 y 3.8.2 de la RMF 2026). Si cumple por cuenta de sus integrantes, el ISR sale por cada uno. En una cooperativa el ISR es de cada socio: income_tax_determined es false y no se calcula. balance es positivo a cargo y negativo a favor; due_date, el día en que vence. Otro emisor contesta regime_not_applicable. En el año en curso es una estimación de enero al mes actual (o through_month), con estimated en true. Es un papel de trabajo para revisar antes de presentar en el SAT. Como Estados financieros › Declaración anual en la app.
+	 *
+	 * GET /v1/accounting/cash_flow_annual_returns/{year}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/get-cash-flow-annual-return
+	 */
+	get(year: string, params?: GetCashFlowAnnualReturnParams, options?: RequestOptions): Promise<CashFlowAnnualReturn> {
+		return this.#client.request({ method: "GET", path: `/v1/accounting/cash_flow_annual_returns/${encodeURIComponent(year)}`, query: params }, options);
+	}
+
+	/**
+	 * Capturar lo que los CFDI no dicen de esa declaración anual
+	 *
+	 * Reemplaza lo capturado para la anual de un emisor del 622, 624 o 620: socios, integrantes con su parte de la utilidad, ingresos y deducciones sin CFDI, pérdidas pendientes, los gastos sin requisitos fiscales de la Resolución de Facilidades Administrativas 2026 y los estímulos de diésel y peajes de la LIF 2026. Mande todo: lo que no mande se quita. Fiscalisto no decide si cumple los requisitos de cada facilidad. Contesta la declaración recalculada.
+	 *
+	 * POST /v1/accounting/cash_flow_annual_returns/{year}
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/save-cash-flow-annual-return
+	 */
+	save(year: string, params?: SaveCashFlowAnnualReturnParams, options?: RequestOptions): Promise<CashFlowAnnualReturn> {
+		return this.#client.request({ method: "POST", path: `/v1/accounting/cash_flow_annual_returns/${encodeURIComponent(year)}`, body: params, idempotent: true }, options);
 	}
 }
 
@@ -41315,6 +44055,18 @@ export class IndividualAnnualReturnsResource {
 	 */
 	save(year: string, params?: SaveIndividualAnnualReturnParams, options?: RequestOptions): Promise<IndividualAnnualReturn> {
 		return this.#client.request({ method: "POST", path: `/v1/accounting/individual_annual_returns/${encodeURIComponent(year)}`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Llevar las pérdidas de una persona física al año siguiente
+	 *
+	 * Pasa a lo capturado del año siguiente (business_activity.prior_losses_by_year) las pérdidas que quedan después de este año, con la de este año si la hubo, actualizada de julio a diciembre (artículo 109, fracción I). Reemplaza las que tuviera y deja fuera las que ya vencen. Si los pagos provisionales del año siguiente no tienen pérdidas en Impuestos › ISR, les pone su total (artículo 106). Las demás capturas se quedan. Las pérdidas capturadas en un solo monto (prior_losses) no se pueden pasar: captúrelas por año.
+	 *
+	 * POST /v1/accounting/individual_annual_returns/{year}/carry_forward
+	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/carry-forward-individual-annual-return
+	 */
+	carryForward(year: string, params?: CarryForwardIndividualAnnualReturnParams, options?: RequestOptions): Promise<IndividualAnnualReturnCarryForward> {
+		return this.#client.request({ method: "POST", path: `/v1/accounting/individual_annual_returns/${encodeURIComponent(year)}/carry_forward`, body: params, idempotent: true }, options);
 	}
 }
 
@@ -41596,7 +44348,7 @@ export class PayrollProvisionsResource {
 	/**
 	 * Ver las cuotas patronales de un mes
 	 *
-	 * Lo que la empresa debe al IMSS, al SAR y al Infonavit por los días del mes, calculado de sus recibos de nómina timbrados (su salario base de cotización y sus días, con faltas e incapacidades como dice la Ley del Seguro Social), el impuesto sobre nómina del mes y la póliza de provisión, si ya se registró. Como Cierre del mes › Cuotas patronales del mes en la app. Se calcula con las tasas de 2026; otro año contesta parameter_invalid en month.
+	 * Lo que la empresa debe al IMSS, al SAR y al Infonavit por los días del mes, calculado de sus recibos de nómina timbrados (su salario base de cotización y sus días, con faltas e incapacidades como dice la Ley del Seguro Social), el impuesto sobre nómina del mes y la póliza de provisión, si ya se registró. Como Cierre del mes › Cuotas patronales del mes en la app. Se calcula desde enero de 2026 y hasta el último mes con salario mínimo y UMA publicados (hoy, enero de 2027); otro mes contesta parameter_invalid en month.
 	 *
 	 * GET /v1/accounting/payroll_provisions/{month}
 	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/get-payroll-provision
@@ -41664,7 +44416,7 @@ export class TaxDeterminationsResource {
 	/**
 	 * Registrar la determinación de impuestos de un mes
 	 *
-	 * Registra (o reemplaza) la póliza del último día del mes: IVA trasladado cobrado contra IVA acreditable pagado y el IVA retenido por clientes, la diferencia a IVA por pagar o IVA a favor, e isr a Pagos provisionales de ISR contra ISR por pagar. Al pagarlos, registre el retiro del banco contra esas cuentas (POST /v1/accounting/bank_movements/{id}/post). Sin IVA ni ISR contesta parameter_invalid en month; en un mes cerrado, period_closed.
+	 * Registra (o reemplaza) la póliza del último día del mes: IVA trasladado cobrado contra IVA acreditable pagado y el IVA retenido por clientes, la diferencia a IVA por pagar o IVA a favor, e isr a Pagos provisionales de ISR contra ISR por pagar. Del IVA a cargo, lo que pagan saldos a favor de meses anteriores sale de IVA a favor: suggested_vat_balance, o el vat_balance_applied que mande. Con el IEPS, igual y por clase de bienes: el suggested_balance de cada una en ieps_by_class, o el balance_applied que mande. Al pagarlos, registre el retiro del banco contra esas cuentas (POST /v1/accounting/bank_movements/{id}/post). Sin IVA ni ISR contesta parameter_invalid en month; en un mes cerrado, period_closed.
 	 *
 	 * POST /v1/accounting/tax_determinations/{month}
 	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/create-tax-determination
@@ -42799,6 +45551,8 @@ export class FiscalistoApi extends Core {
 	readonly companyReport = new CompanyReportResource(this);
 	readonly materialitySuppliers = new MaterialitySuppliersResource(this);
 	readonly materialityInvoices = new MaterialityInvoicesResource(this);
+	readonly materialityEvidenceRequests = new MaterialityEvidenceRequestsResource(this);
+	readonly materialityDossiers = new MaterialityDossiersResource(this);
 	readonly satReviews = new SatReviewsResource(this);
 	readonly satRiskCheck = new SatRiskCheckResource(this);
 	readonly taxDiscrepancy = new TaxDiscrepancyResource(this);
@@ -42849,9 +45603,13 @@ export class FiscalistoApi extends Core {
 	readonly satDeclarations = new SatDeclarationsResource(this);
 	readonly satRefreshes = new SatRefreshesResource(this);
 	readonly tickets = new TicketsResource(this);
+	readonly globalInvoices = new GlobalInvoicesResource(this);
 	readonly pos = new PosResource(this);
 	readonly accounting = new AccountingResource(this);
 	readonly vatRefundRequests = new VatRefundRequestsResource(this);
+	readonly incomeTaxSettings = new IncomeTaxSettingsResource(this);
+	readonly foreignSuppliers = new ForeignSuppliersResource(this);
+	readonly foreignOperations = new ForeignOperationsResource(this);
 	readonly manualEntries = new ManualEntriesResource(this);
 	readonly automaticEntries = new AutomaticEntriesResource(this);
 	readonly prepaidExpenses = new PrepaidExpensesResource(this);
@@ -42866,6 +45624,7 @@ export class FiscalistoApi extends Core {
 	readonly inflationAccounts = new InflationAccountsResource(this);
 	readonly annualReturns = new AnnualReturnsResource(this);
 	readonly resicoAnnualReturns = new ResicoAnnualReturnsResource(this);
+	readonly cashFlowAnnualReturns = new CashFlowAnnualReturnsResource(this);
 	readonly nonprofitAnnualReturns = new NonprofitAnnualReturnsResource(this);
 	readonly individualAnnualReturns = new IndividualAnnualReturnsResource(this);
 	readonly depreciationReconciliations = new DepreciationReconciliationsResource(this);

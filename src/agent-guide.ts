@@ -39,13 +39,14 @@ mensajes de error y los textos, en español (\`Accept-Language: en\` los da en i
 2. **Sin llave todavía:** \`npx fiscalisto mock\` levanta la API en http://127.0.0.1:12111, sin
    internet (\`new Fiscalisto("fk_test_mock", { baseUrl: "http://127.0.0.1:12111" })\`). Contesta
    como la API pero no revisa reglas del SAT: pruebe después con una \`fk_test_\`.
-3. **El SDK de su lenguaje** (los seis tienen cada ruta, tipos e Idempotency-Key automática):
+3. **El SDK de su lenguaje** (los siete tienen cada ruta, tipos e Idempotency-Key automática):
 
 | Lenguaje | Instalar | Cliente |
 | --- | --- | --- |
 | TypeScript / JavaScript | \`npm install fiscalisto\` | \`new Fiscalisto()\` |
 | Python | \`pip install fiscalisto\` | \`Fiscalisto()\` |
 | PHP | \`composer require fiscalisto/fiscalisto\` | \`new Fiscalisto\\Fiscalisto()\` |
+| Ruby | \`gem install fiscalisto\` | \`Fiscalisto::Client.new\` |
 | Go | \`go get fiscalisto.com/go\` | \`fiscalisto.NewClient("")\` |
 | Java | Maven \`com.fiscalisto:fiscalisto\` | \`new FiscalistoClient()\` |
 | C# / .NET | \`dotnet add package Fiscalisto\` | \`new FiscalistoClient()\` |
@@ -78,8 +79,9 @@ const invoice = await fiscalisto.invoices.create(
   y código postal (\`zip\`). Si su app no tiene esos datos, pídalos con un enlace
   (\`POST /v1/customer_data_requests\`) o revíselos con \`POST /v1/tax_ids/validate\`; guarde clientes
   frecuentes con \`/v1/customers\` y mande su \`cus_…\`.
-- Lo que omite toma el valor usual: PUE, MXN, uso G03 (S01 con régimen 616), objeto de impuesto 02,
-  IVA 16 %, cantidad 1, unidad E48. \`unit_price\` es sin IVA, en pesos.
+- Lo que omite toma el valor usual: PUE, MXN, uso G03 (S01 con un régimen que no lo admite, como 605 y 616), objeto de impuesto 02,
+  IVA 16 %, cantidad 1, unidad H87 si la clave es de un bien y E48 si es de un servicio.
+  \`unit_price\` es sin IVA, en pesos.
 - **Claves del SAT:** no las invente. Búsquelas en los catálogos (\`/v1/sat_catalogs/{name}\`, por ejemplo
   \`product_keys\`) o guarde productos (\`/v1/products\`, \`prd_…\`) con su clave.
 - **La respuesta** trae \`status: "valid"\` con UUID, PDF y XML. Si el PAC tarda llega
@@ -99,7 +101,7 @@ Cada error trae \`error.type\`, \`error.code\`, \`error.message\` (en español) 
 campo a corregir). Un rechazo del SAT llega como \`invoice_rejected\` con su regla en
 \`error.sat_code\` (CFDI40…): muestre el mensaje a la persona y corrija el dato; no reintente igual.
 El SDK solo reintenta lo que es seguro repetir. \`explain_error\` del MCP dice qué hacer con cada
-código; la lista completa está en ${DOCS}/errores.md.
+código, también con el de \`error.sat_code\`; la lista completa está en ${DOCS}/errores.md.
 
 ## Webhooks
 
