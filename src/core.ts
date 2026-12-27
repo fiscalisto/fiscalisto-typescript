@@ -6,7 +6,7 @@
 
 import type { ErrorCode } from "./error-codes.js";
 
-export const VERSION = "0.1.265";
+export const VERSION = "0.1.266";
 /**
  * La versión de la API para la que se hizo este SDK: la manda en cada solicitud
  * (Fiscalisto-Version), así actualizar la API no cambia lo que recibe hasta que actualice el SDK.
@@ -66,6 +66,8 @@ export interface Page<T> {
 	object: "list";
 	data: T[];
 	has_more: boolean;
+	/** Si viene, úselo como `starting_after` en la página siguiente. */
+	next_cursor?: string;
 	url: string;
 }
 
@@ -164,7 +166,8 @@ export class List<T extends { id: string }> implements PromiseLike<Page<T>>, Asy
 			yield* this.#forward ? [...page.data].reverse() : page.data;
 			const last = this.#forward ? page.data[0] : page.data.at(-1);
 			if (!page.has_more || !last) return;
-			page = await this.#page(last.id);
+			const cursor = this.#forward ? undefined : page.next_cursor;
+			page = await this.#page(typeof cursor === "string" && cursor ? cursor : last.id);
 		}
 	}
 
