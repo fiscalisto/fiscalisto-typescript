@@ -736,6 +736,15 @@ export interface Account {
 		/** Comprobantes que la cuenta timbra en pruebas por día de la Ciudad de México: 1,000, o más si Fiscalisto se lo subió. */
 		test_stamps_per_day: number;
 	};
+	/** Solo con una llave de pruebas: qué le falta a la cuenta para facturar en producción. null con una llave de producción, con una limitada a algunos emisores o de un entorno de prueba, o si no se pudo consultar en ese momento. */
+	go_live: {
+		/** true si la cuenta ya puede timbrar facturas reales. */
+		ready: boolean;
+		/** Lo que falta, en orden: issuer (un emisor de producción), certificate (su CSD, o uno vigente), efirma (firmar el contrato con el PAC), tax_profile (su razón social o su código postal), key (una llave fk_live_ que pueda escribir en invoices) y timbres. Es del emisor más avanzado de la cuenta. */
+		missing: ("issuer" | "certificate" | "efirma" | "tax_profile" | "key" | "timbres")[];
+		/** La página del panel donde se completa. */
+		url: string;
+	} | null;
 }
 
 /** Una llave secreta de la API, con permisos por recurso. */
