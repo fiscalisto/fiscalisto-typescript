@@ -7755,6 +7755,48 @@ export interface ExpenseReview {
 	next_cursor: string | null;
 }
 
+/** Un CFDI del emisor que el SAT reporta como cancelado, tenga o no su XML en Fiscalisto. */
+export interface SatCancellation {
+	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
+	id: string;
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "sat_cancellation";
+	/** El emisor de su cuenta (iss_…) que emitió o recibió este CFDI. */
+	issuer: string;
+	/** El folio fiscal (UUID del timbre). */
+	uuid: string;
+	/** received (se lo hicieron al emisor) o issued (lo emitió). */
+	direction: "received" | "issued";
+	/** Tipo de comprobante: I (ingreso), E (egreso), P (pago), T (traslado) o N (nómina). null si el SAT no lo dice. */
+	type: "I" | "E" | "P" | "T" | "N" | null;
+	/** La fecha de emisión, como la da el SAT. */
+	date: string | null;
+	/** Quien lo emitió. */
+	issued_by: {
+		/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+		tax_id: string | null;
+		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
+		legal_name: string | null;
+	};
+	/** A quien se lo emitieron. */
+	issued_to: {
+		/** RFC (Rfc), 12 caracteres una persona moral y 13 una física. */
+		tax_id: string | null;
+		/** Nombre o razón social tal como está en la constancia de situación fiscal, sin el régimen de capital (sin «S.A. de C.V.»). */
+		legal_name: string | null;
+	};
+	/** El total, en la moneda del CFDI. */
+	total: number | null;
+	/** La fecha de cancelación, como la da el SAT. null si no la dice. */
+	canceled_at: string | null;
+	/** Cuándo lo vio Fiscalisto en la lista del SAT. */
+	detected_at: string | null;
+	/** La factura (sat_…) si Fiscalisto tiene su XML; null si no lo tiene. */
+	sat_invoice: string | null;
+}
+
 /** Un CFDI de retenciones e información de pagos del emisor, recibido (la constancia que le dio un banco, una plataforma o quien le pagó) o emitido, como lo muestra Facturas › Retenciones. */
 export interface SatRetention {
 	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
@@ -8027,7 +8069,7 @@ export interface SatAnnualPreload {
 		read_at: string;
 		/** Los totales del ejercicio de todos sus patrones. */
 		concepts: {
-			/** La clave del SAT: PIRA1 ingresos por asimilados, PISR1 ISR retenido, y las de sueldos y salarios. */
+			/** La clave del SAT: PIRA1 ingresos por asimilados, PISR1 ISR retenido, y las de sueldos y salarios. Vacía si el SAT no la muestra: guíese por `title`. */
 			code: string;
 			/** El grupo en que el SAT la muestra. */
 			group: string;
@@ -8129,7 +8171,7 @@ export interface SatIncome {
 	issuer: string;
 	/** El ejercicio. */
 	year: number;
-	/** available si el SAT dio las cifras de ese ejercicio, no_figures si contestó sin ellas (hoy solo ofrece este visor al régimen 601) o not_read si aún no se consulta (POST /v1/sat_declarations/refresh). Solo available trae meses. */
+	/** available si el SAT dio las cifras de ese ejercicio, no_figures si contestó sin ellas (hoy solo ofrece este visor al régimen 601) o not_read si aún no se consulta (POST /v1/sat_viewers/refresh). Solo available trae meses. */
 	status: "available" | "no_figures" | "not_read";
 	/** Hasta qué día tiene procesados el SAT los CFDI (AAAA-MM-DD), o null si no lo dice. */
 	updated_on: string | null;
@@ -8160,7 +8202,7 @@ export interface SatPayroll {
 	issuer: string;
 	/** El ejercicio. */
 	year: number;
-	/** available si el SAT dio las cifras de ese ejercicio, no_figures si contestó que no tiene nómina de ese RFC o not_read si aún no se lee (POST /v1/sat_declarations/refresh) o el SAT no lo publica todavía. */
+	/** available si el SAT dio las cifras de ese ejercicio, no_figures si contestó que no tiene nómina de ese RFC o not_read si aún no se lee (POST /v1/sat_viewers/refresh) o el SAT no lo publica todavía. */
 	status: "available" | "no_figures" | "not_read";
 	/** Hasta qué día tiene procesados el SAT los recibos (AAAA-MM-DD), o null si no lo dice. */
 	updated_on: string | null;
@@ -10331,7 +10373,7 @@ export interface SatMailboxMessage {
 	created_at: string | null;
 }
 
-/** Una consulta al SAT de las declaraciones o de un documento del emisor (opinión de cumplimiento, constancia o buzón): se contesta al aceptarla (status processing) y termina sola; sat_refresh.completed o sat_refresh.failed dicen cómo. */
+/** Una consulta al SAT de las declaraciones o de otro dato del emisor (opinión de cumplimiento, constancia, buzón, CFDI cancelados o visores): se contesta al aceptarla (status processing) y termina sola; sat_refresh.completed o sat_refresh.failed dicen cómo. */
 export interface SatRefresh {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "sat_refresh";
@@ -10341,8 +10383,8 @@ export interface SatRefresh {
 	livemode: boolean;
 	/** El emisor. */
 	issuer: string;
-	/** Qué se consultó: declarations, compliance_opinion, tax_status_certificate o sat_mailbox. */
-	document: "declarations" | "compliance_opinion" | "tax_status_certificate" | "sat_mailbox";
+	/** Qué se consultó: declarations, compliance_opinion, tax_status_certificate, sat_mailbox, cancellations (los CFDI cancelados) o viewers (los visores del SAT). */
+	document: "declarations" | "compliance_opinion" | "tax_status_certificate" | "sat_mailbox" | "cancellations" | "viewers";
 	/** processing (el SAT se está consultando), completed (lo que trajo está en url) o failed (el SAT no contestó: motivo en error, el timbre regresó). */
 	status: "processing" | "completed" | "failed";
 	/** Lo que trajo, con status completed: en declarations cuántas listó y bajó; en los demás, dónde leer el documento. null mientras sigue o si falló. */
@@ -10357,6 +10399,11 @@ export interface SatRefresh {
 		warning: string | null;
 		/** Con pending: cuándo deberían estar los archivos y las cifras que faltan. Mientras, GET /v1/sat_declarations ya las lista, con figures_status pending. */
 		completes_at: string | null;
+	} | {
+		/** Dónde leer el primero de los visores con cifras. */
+		url: string;
+		/** Los visores que trajeron cifras. Cada uno se lee en GET /v1/sat_declarations/{visor}. */
+		viewers: ("income" | "payroll" | "annual_preload")[];
 	} | {
 		/** Dónde leer el documento. */
 		url: string;
@@ -21784,6 +21831,17 @@ export interface SatInvoicePaymentList {
 	object: "list";
 	/** Los objetos de esta página. */
 	data: SatInvoicePayment[];
+	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
+	has_more: boolean;
+	/** La ruta de esta lista. */
+	url: string;
+}
+
+export interface SatCancellationList {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "list";
+	/** Los objetos de esta página. */
+	data: SatCancellation[];
 	/** true si hay más: pida la siguiente con starting_after igual al id del último. */
 	has_more: boolean;
 	/** La ruta de esta lista. */
@@ -34020,6 +34078,39 @@ export interface ReopenSatInvoiceFindingsParams {
 	codes?: string[];
 }
 
+export interface RefreshSatCancellationsParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+}
+
+/** Los parámetros de GET /v1/sat_cancellations. */
+export interface ListSatCancellationsParams {
+	/** Cuántos por página, de 1 a 100. Por omisión 10. */
+	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
+	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
+	issuer?: string;
+	/** received (por omisión) o issued. */
+	direction?: "received" | "issued";
+	/** Solo los que Fiscalisto detectó (detected_at) desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"detected_at[gte]"?: string;
+	/** Solo los que Fiscalisto detectó (detected_at) después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"detected_at[gt]"?: string;
+	/** Solo los que Fiscalisto detectó (detected_at) hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"detected_at[lte]"?: string;
+	/** Solo los que Fiscalisto detectó (detected_at) antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"detected_at[lt]"?: string;
+	/** Solo los cancelados en el SAT (canceled_at) desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"canceled_at[gte]"?: string;
+	/** Solo los cancelados en el SAT (canceled_at) después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"canceled_at[gt]"?: string;
+	/** Solo los cancelados en el SAT (canceled_at) hasta, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"canceled_at[lte]"?: string;
+	/** Solo los cancelados en el SAT (canceled_at) antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
+	"canceled_at[lt]"?: string;
+}
+
 /** Los parámetros de GET /v1/sat_retentions. */
 export interface ListSatRetentionsParams {
 	/** Cuántos por página, de 1 a 100. Por omisión 10. */
@@ -34403,6 +34494,11 @@ export interface RefreshSatDeclarationsParams {
 	issuer?: string;
 }
 
+export interface RefreshSatViewersParams {
+	/** El emisor (iss_…). Por omisión, su único emisor. */
+	issuer?: string;
+}
+
 /** Los parámetros de GET /v1/sat_refreshes. */
 export interface ListSatRefreshesParams {
 	/** Cuántos por página, de 1 a 100. Por omisión 10. */
@@ -34412,7 +34508,7 @@ export interface ListSatRefreshesParams {
 	/** Solo las de un emisor (iss_…). */
 	issuer?: string;
 	/** Solo las de un documento. */
-	document?: "declarations" | "compliance_opinion" | "tax_status_certificate" | "sat_mailbox";
+	document?: "declarations" | "compliance_opinion" | "tax_status_certificate" | "sat_mailbox" | "cancellations" | "viewers";
 	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
 	"created[gte]"?: string;
 	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
@@ -47842,6 +47938,38 @@ export class SatInvoicesResource {
 	}
 }
 
+/** Descargas del SAT: fiscalisto.satCancellations. */
+export class SatCancellationsResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Consultar los CFDI cancelados de un emisor en el SAT
+	 *
+	 * Le pide al SAT, con la e.firma guardada del emisor, la lista de los CFDI cancelados que emitió y la de los que recibió; llegan a GET /v1/sat_cancellations, y las facturas guardadas que aparecen ahí quedan como canceladas. En producción usa 1 timbre por las dos listas. Contesta 202 en cuanto la acepta (status processing). El SAT suele tardar de minutos a horas, y hasta 72: sat_refresh.completed o sat_refresh.failed dicen cómo terminó, y GET /v1/sat_refreshes/{id} también. Su timbre se aparta al aceptarla (sin timbres contesta 402 de inmediato), se usa cuando llegan las dos listas y regresa si falla alguna. Hay una consulta a la vez por emisor: mientras sigue en proceso, o antes de 10 minutos de la anterior, contesta sat_refresh_too_soon sin usar timbres. En pruebas no se le pregunta al SAT: deja un CFDI recibido cancelado de ejemplo al instante.
+	 *
+	 * POST /v1/sat_cancellations/refresh
+	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/refresh-sat-cancellations
+	 */
+	refresh(params?: RefreshSatCancellationsParams, options?: RequestOptions): Promise<SatRefresh> {
+		return this.#client.request({ method: "POST", path: "/v1/sat_cancellations/refresh", body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Listar CFDI cancelados en el SAT
+	 *
+	 * Los CFDI que el emisor recibió o emitió y que el SAT reporta como cancelados, del detectado más recientemente al más antiguo, también los que no tienen XML en Fiscalisto. Fiscalisto le pide esa lista al SAT una vez por semana con la e.firma guardada, sin timbres; para tenerla al día, pídala con POST /v1/sat_cancellations/refresh. Abarca los CFDI emitidos desde el ejercicio más antiguo que aún se puede cancelar. Leerla no usa timbres.
+	 *
+	 * GET /v1/sat_cancellations
+	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/list-sat-cancellations
+	 */
+	list(params?: ListSatCancellationsParams, options?: RequestOptions): List<SatCancellation> {
+		return this.#client.list({ path: "/v1/sat_cancellations", query: params }, options);
+	}
+}
+
 /** Descargas del SAT: fiscalisto.satRetentions. */
 export class SatRetentionsResource {
 	readonly #client: Client;
@@ -48368,7 +48496,7 @@ export class SatDeclarationsResource {
 	/**
 	 * Consultar las declaraciones de un emisor en el SAT
 	 *
-	 * Entra al SAT con la e.firma guardada del emisor y trae las declaraciones que presentó: provisionales o definitivas (desde 2022), la anual de persona moral (desde 2019) y las del servicio anterior Declaraciones y pagos, con su PDF, su acuse y sus cifras. La primera consulta trae todos los años que el SAT conserva; las siguientes, este año y el anterior. Solo consulta: nunca presenta ni firma nada. En producción usa 1 timbre por consulta y se puede hacer una vez cada 10 minutos por emisor. Contesta 202 en cuanto la acepta (status processing) y consulta al SAT en segundo plano: sat_refresh.completed o sat_refresh.failed dicen cómo terminó, y GET /v1/sat_refreshes/{id} también. Su timbre se aparta al aceptarla (sin timbres contesta 402 de inmediato), se usa cuando el SAT contesta y regresa si no contesta. Si al terminar queda algo por bajar (result.pending), sigue solo en la siguiente hora sin otro timbre. En pruebas no se le pregunta al SAT: trae declaraciones de ejemplo al instante (la consulta ya viene completed y también llega sat_refresh.completed).
+	 * Entra al SAT con la e.firma guardada del emisor y trae las declaraciones que presentó: provisionales o definitivas (desde 2022), la anual de persona moral (desde 2019) y las del servicio anterior Declaraciones y pagos, con su PDF, su acuse y sus cifras. La primera consulta trae todos los años que el SAT conserva; las siguientes, este año y el anterior. Solo consulta: nunca presenta ni firma nada. Los visores del SAT (ingresos, nómina y precarga de la anual) se piden aparte, con POST /v1/sat_viewers/refresh. En producción usa 1 timbre por consulta y se puede hacer una vez cada 10 minutos por emisor. Contesta 202 en cuanto la acepta (status processing) y consulta al SAT en segundo plano: sat_refresh.completed o sat_refresh.failed dicen cómo terminó, y GET /v1/sat_refreshes/{id} también. Su timbre se aparta al aceptarla (sin timbres contesta 402 de inmediato), se usa cuando el SAT contesta y regresa si no contesta. Si al terminar queda algo por bajar (result.pending), sigue solo en la siguiente hora sin otro timbre. En pruebas no se le pregunta al SAT: trae declaraciones de ejemplo al instante (la consulta ya viene completed y también llega sat_refresh.completed).
 	 *
 	 * POST /v1/sat_declarations/refresh
 	 * @see https://fiscalisto.com/docs/api/referencia/declaraciones-del-sat/refresh-sat-declarations
@@ -48404,7 +48532,7 @@ export class SatDeclarationsResource {
 	/**
 	 * Ver la precarga de la anual de una persona física
 	 *
-	 * Lo que el SAT precargará en la declaración anual de un emisor persona física, de sus visores: los sueldos o asimilados y el ISR que le retuvieron, por patrón, y las deducciones personales que toma de sus facturas, con las que podrían deducirse y no toma, y por qué. Se lee con la e.firma en cada consulta (POST /v1/sat_declarations/refresh), del ejercicio anterior y del actual; no usa timbres. Un emisor persona moral recibe parameter_invalid.
+	 * Lo que el SAT precargará en la declaración anual de un emisor persona física, de sus visores: los sueldos o asimilados y el ISR que le retuvieron, por patrón, y las deducciones personales que toma de sus facturas, con las que podrían deducirse y no toma, y por qué. Trae lo que leyó la última consulta de visores (POST /v1/sat_viewers/refresh), del ejercicio anterior y del actual; leerlo no usa timbres. Un emisor persona moral recibe parameter_invalid.
 	 *
 	 * GET /v1/sat_declarations/annual_preload
 	 * @see https://fiscalisto.com/docs/api/referencia/declaraciones-del-sat/get-sat-annual-preload
@@ -48416,7 +48544,7 @@ export class SatDeclarationsResource {
 	/**
 	 * Ver los ingresos de una persona moral según el SAT
 	 *
-	 * Lo que el SAT suma de los CFDI de ingreso que el emisor emitió, mes por mes, de su visor de ingresos: subtotal, descuentos y cuántos están vigentes y cancelados. Solo las cifras del SAT, sin compararlas con las facturas guardadas. Se lee con la e.firma en una consulta (POST /v1/sat_declarations/refresh), a lo más una vez cada 5 días; no usa timbres. Hoy el SAT lo ofrece al régimen general de personas morales (601): status dice si hay cifras. Un emisor persona física recibe parameter_invalid.
+	 * Lo que el SAT suma de los CFDI de ingreso que el emisor emitió, mes por mes, de su visor de ingresos: subtotal, descuentos y cuántos están vigentes y cancelados. Solo las cifras del SAT, sin compararlas con las facturas guardadas. Trae lo que leyó la última consulta de visores (POST /v1/sat_viewers/refresh); leerlo no usa timbres. Hoy el SAT lo ofrece al régimen general de personas morales (601): status dice si hay cifras. Un emisor persona física recibe parameter_invalid.
 	 *
 	 * GET /v1/sat_declarations/income
 	 * @see https://fiscalisto.com/docs/api/referencia/declaraciones-del-sat/get-sat-income
@@ -48428,7 +48556,7 @@ export class SatDeclarationsResource {
 	/**
 	 * Ver la nómina de un patrón según el SAT
 	 *
-	 * Lo que el SAT suma de los recibos de nómina que el emisor timbró como patrón, mes por mes, de su visor de nómina: lo pagado, los trabajadores y el ISR retenido en los recibos junto al que enteró en sus declaraciones. Sueldos y asimilados van por separado. Solo las cifras del SAT, sin compararlas con los recibos guardados. Se lee con la e.firma en una consulta (POST /v1/sat_declarations/refresh), del ejercicio anterior y del actual, a lo más una vez cada 5 días; no usa timbres. En un RFC de su propia empresa se lee solo si Fiscalisto tiene recibos de nómina que emitió en esos años.
+	 * Lo que el SAT suma de los recibos de nómina que el emisor timbró como patrón, mes por mes, de su visor de nómina: lo pagado, los trabajadores y el ISR retenido en los recibos junto al que enteró en sus declaraciones. Sueldos y asimilados van por separado. Solo las cifras del SAT, sin compararlas con los recibos guardados. Trae lo que leyó la última consulta de visores (POST /v1/sat_viewers/refresh), del ejercicio anterior y del actual; leerlo no usa timbres.
 	 *
 	 * GET /v1/sat_declarations/payroll
 	 * @see https://fiscalisto.com/docs/api/referencia/declaraciones-del-sat/get-sat-payroll
@@ -48498,6 +48626,26 @@ export class SatDeclarationsResource {
 	}
 }
 
+/** Declaraciones del SAT: fiscalisto.satViewers. */
+export class SatViewersResource {
+	readonly #client: Client;
+	constructor(client: Client) {
+		this.#client = client;
+	}
+
+	/**
+	 * Consultar los visores de un emisor en el SAT
+	 *
+	 * Entra al SAT con la e.firma guardada del emisor y lee sus visores: en una persona moral, el de ingresos y el de nómina del patrón; en una persona física, los de deducciones personales, nómina del trabajador y nómina del patrón. result.viewers dice cuáles trajeron cifras, y cada uno se lee sin timbres: income en GET /v1/sat_declarations/income, payroll en GET /v1/sat_declarations/payroll y annual_preload en GET /v1/sat_declarations/annual_preload. En producción usa 1 timbre por todos y se lee una vez al día por emisor: si la pide otra vez el mismo día (hora de la Ciudad de México), contesta la misma consulta sin usar otro timbre ni avisar de nuevo. Contesta 202 en cuanto la acepta (status processing) y termina en unos minutos: sat_refresh.completed o sat_refresh.failed dicen cómo, y GET /v1/sat_refreshes/{id} también. Su timbre se aparta al aceptarla (sin timbres contesta 402 de inmediato) y regresa si algún visor no contesta o si ninguno tiene cifras de ese RFC. Cuando el SAT no contesta puede pedirla otra vez a los 10 minutos; antes responde sat_refresh_too_soon. En pruebas no se le pregunta al SAT: trae cifras de ejemplo al instante.
+	 *
+	 * POST /v1/sat_viewers/refresh
+	 * @see https://fiscalisto.com/docs/api/referencia/declaraciones-del-sat/refresh-sat-viewers
+	 */
+	refresh(params?: RefreshSatViewersParams, options?: RequestOptions): Promise<SatRefresh> {
+		return this.#client.request({ method: "POST", path: "/v1/sat_viewers/refresh", body: params, idempotent: true }, options);
+	}
+}
+
 /** Declaraciones del SAT: fiscalisto.satRefreshes. */
 export class SatRefreshesResource {
 	readonly #client: Client;
@@ -48508,7 +48656,7 @@ export class SatRefreshesResource {
 	/**
 	 * Listar consultas al SAT
 	 *
-	 * Las consultas al SAT que pidió (declaraciones, opinión de cumplimiento, constancia y buzón), de la más reciente a la más antigua, con cómo van. No usa timbres.
+	 * Las consultas al SAT que pidió (declaraciones, opinión de cumplimiento, constancia, buzón, CFDI cancelados y visores), de la más reciente a la más antigua, con cómo van. No usa timbres.
 	 *
 	 * GET /v1/sat_refreshes
 	 * @see https://fiscalisto.com/docs/api/referencia/declaraciones-del-sat/list-sat-refreshes
@@ -51741,6 +51889,7 @@ export class FiscalistoApi extends Core {
 	readonly satDownloads = new SatDownloadsResource(this);
 	readonly invoiceUploads = new InvoiceUploadsResource(this);
 	readonly satInvoices = new SatInvoicesResource(this);
+	readonly satCancellations = new SatCancellationsResource(this);
 	readonly satRetentions = new SatRetentionsResource(this);
 	readonly stampQueue = new StampQueueResource(this);
 	readonly approvalRequests = new ApprovalRequestsResource(this);
@@ -51751,6 +51900,7 @@ export class FiscalistoApi extends Core {
 	readonly payeeAccounts = new PayeeAccountsResource(this);
 	readonly payoutMandates = new PayoutMandatesResource(this);
 	readonly satDeclarations = new SatDeclarationsResource(this);
+	readonly satViewers = new SatViewersResource(this);
 	readonly satRefreshes = new SatRefreshesResource(this);
 	readonly tickets = new TicketsResource(this);
 	readonly globalInvoices = new GlobalInvoicesResource(this);
