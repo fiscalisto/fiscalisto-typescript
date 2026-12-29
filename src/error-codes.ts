@@ -257,6 +257,8 @@ export const ErrorCode = {
 	OpportunityChanged: "opportunity_changed",
 	/** La oportunidad no se pudo guardar así: su etapa ya no existe, falta el motivo de una venta perdida, quien la atiende no puede hacerlo en ese RFC y sucursal, o está descartada. El mensaje dice por qué. */
 	OpportunityInvalid: "opportunity_invalid",
+	/** Faltan operaciones para guardar órdenes de compra o pedidos de venta. Consulte order_balance en GET /v1/usage. Espere a la renovación mensual o pida a un administrador que recargue el saldo. Los timbres se cuentan aparte. */
+	OrderBalanceExhausted: "order_balance_exhausted",
 	/** El organigrama no lo permite: el mensaje dice por qué (un jefe que le reporta a esa persona, un área dentro de sí misma, un nombre repetido). */
 	OrgChartInvalid: "org_chart_invalid",
 	/** Un campo tiene un valor que no se acepta (formato, catálogo del SAT, rango). param dice cuál y message cómo corregirlo. */

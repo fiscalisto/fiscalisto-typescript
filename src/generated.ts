@@ -1864,6 +1864,34 @@ export interface ApiUsage {
 			included: number;
 		}[];
 	};
+	/** Saldo de órdenes y pedidos compartido entre todos los canales. null en pruebas o cuando no aplica el saldo. */
+	order_balance: {
+		/** Mes de consumo en Ciudad de México (AAAA-MM). */
+		month: string;
+		/** Primer día del siguiente mes, cuando se renuevan las operaciones incluidas. */
+		resets_on: string;
+		/** Operaciones incluidas este mes entre órdenes de compra y pedidos de venta. */
+		included: number;
+		/** Operaciones usadas o reservadas este mes, incluidas las de prepago. */
+		used: number;
+		/** Operaciones del mes aún disponibles, sin contar el prepago. */
+		remaining: number;
+		/** Operaciones prepagadas disponibles. No caducan y se usan al agotar las del mes. */
+		prepaid: number;
+		/** Porcentaje de aviso alcanzado sobre las operaciones incluidas (0, 80 o 100). */
+		threshold: number;
+		/** Altas de esta cuenta y sus emisores por canal. Pueden tardar en aparecer. Para consultar el saldo use remaining y prepaid. */
+		channels: {
+			/** Canal donde se guardó el documento, como api, mcp, dashboard, portal, connector o schedule. */
+			channel: string;
+			/** Órdenes de compra nuevas registradas por este canal en el mes. */
+			purchases: number;
+			/** Pedidos de venta nuevos registrados por este canal en el mes. */
+			sales: number;
+		}[];
+		/** Indica si la cuenta admite recargas. Solo un administrador autorizado puede comprar. */
+		can_buy: boolean;
+	} | null;
 	/** Límites de operaciones por día de Ciudad de México. */
 	daily: {
 		/** Día de uso de la API en Ciudad de México. */
@@ -1884,6 +1912,101 @@ export interface ApiUsage {
 			remaining: number | null;
 		}[];
 	};
+}
+
+/** Estimación de consumo de automatizaciones para el mes en curso. */
+export interface AutomationUsage {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "automation_usage";
+	/** true si la llave es de producción. */
+	livemode: boolean;
+	/** Simulación mensual de automatizaciones. Solo para quien administra el plan de la empresa titular en producción. null si no aplica o no está disponible. */
+	simulation: {
+		/** La simulación no descuenta saldo ni genera cobros. */
+		mode: "simulation";
+		/** Mes de consumo en Ciudad de México (AAAA-MM). */
+		month: string;
+		/** Plan de la empresa titular. */
+		plan: string;
+		/** Unidades de prepago disponibles por servicio activo, sin reservas. */
+		prepaid?: {
+			/** Ventas adicionales disponibles. */
+			sales?: number;
+			/** Lecturas adicionales disponibles. */
+			readings?: number;
+		};
+		/** Cupo disponible, reservas y recarga proyectada en centavos antes de IVA. */
+		capacity?: {
+			/** Servicio de ventas o lecturas. */
+			service: string;
+			/** Unidades disponibles del plan sin reservas. */
+			remaining: number;
+			/** Total de unidades en reserva. */
+			held: number;
+			/** Recarga estimada al cierre en centavos de MXN antes de IVA. */
+			forecast_cents: number;
+		}[];
+		/** Topes mensuales de ventas de prepago por plataforma o tienda. */
+		limits?: {
+			/** Plataforma o clave opaca de tienda. */
+			integration: string;
+			/** Máximo de ventas adicionales al mes. */
+			units: number;
+		}[];
+		/** Últimas 20 recargas con las unidades retiradas por devoluciones o disputas. */
+		purchases?: {
+			/** Servicio de ventas o lecturas. */
+			service: string;
+			/** Fecha de compra en UTC. */
+			date: string;
+			/** Unidades adquiridas en la recarga. */
+			quantity: number;
+			/** Unidades retiradas por devolución o disputa. */
+			reversed: number;
+		}[];
+		/** Estimación de ventas automatizadas. */
+		sales: {
+			/** Unidades observadas en el mes. */
+			used: number;
+			/** Cupo mensual de referencia para este plan. */
+			included: number;
+			/** Estimación de unidades al cierre del mes. */
+			projected: number;
+			/** Nivel alcanzado del cupo de referencia (0, 50, 80 o 100 %). */
+			threshold: number;
+		};
+		/** Lecturas de documentos con IA. null si no hay una medición confiable. */
+		readings: {
+			/** Unidades observadas en el mes. */
+			used: number;
+			/** Cupo mensual de referencia para este plan. */
+			included: number;
+			/** Estimación de unidades al cierre del mes. */
+			projected: number;
+			/** Nivel alcanzado del cupo de referencia (0, 50, 80 o 100 %). */
+			threshold: number;
+		} | null;
+		/** Preguntas de IA del plan. El campo used muestra el consumo registrado. */
+		questions: {
+			/** Unidades observadas en el mes. */
+			used: number;
+			/** Cupo mensual de referencia para este plan. */
+			included: number;
+			/** Estimación de unidades al cierre del mes. */
+			projected: number;
+			/** Nivel alcanzado del cupo de referencia (0, 50, 80 o 100 %). */
+			threshold: number;
+		};
+		/** Destinatarios estimados de correos opcionales. */
+		mail: number;
+		/** Ventas automatizadas por integración. */
+		integrations: {
+			/** Nombre de la integración. */
+			name: string;
+			/** Ventas automatizadas de la integración. */
+			count: number;
+		}[];
+	} | null;
 }
 
 /** Las solicitudes de producción de los últimos 30 días contra las que tiene. */
@@ -6820,7 +6943,7 @@ export interface TestClock {
 	deleted?: boolean;
 }
 
-/** Una solicitud al SAT de facturas emitidas o recibidas de un emisor, por periodo o por folio fiscal. */
+/** Una solicitud al SAT de facturas o constancias de retenciones, emitidas o recibidas por un emisor, por periodo o por folio fiscal. */
 export interface SatDownload {
 	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
 	id: string;
@@ -6828,19 +6951,21 @@ export interface SatDownload {
 	livemode: boolean;
 	/** Qué tipo de objeto es («invoice», «customer»…). */
 	object: "sat_download";
-	/** El emisor cuyas facturas se piden. */
+	/** El emisor cuyos comprobantes se piden. */
 	issuer: string;
 	/** Qué inició la descarga. api por la API, manual por solicitud de una persona, scheduled por sincronización automática, sync_now por Sincronizar SAT, history por el historial del RFC o review por revisión de los XML faltantes. */
 	origin: "api" | "manual" | "scheduled" | "sync_now" | "history" | "review";
-	/** received (las que le hicieron) o issued (las que emitió). */
+	/** invoices (facturas y demás CFDI, en GET /v1/sat_invoices) o retentions (constancias de retenciones, en GET /v1/sat_retentions). */
+	document: "invoices" | "retentions";
+	/** received (los comprobantes que le hicieron) o issued (los que emitió). */
 	direction: "received" | "issued";
-	/** true si se pidió una sola factura por folio fiscal. En las solicitudes de la aplicación, uuid, from y to quedan en null en ese caso. */
+	/** true si se pidió un solo comprobante por folio fiscal. En las solicitudes de la aplicación, uuid, from y to quedan en null en ese caso. */
 	by_uuid: boolean;
 	/** Desde qué día (incluido). */
 	from: string | null;
 	/** Hasta qué día (incluido). */
 	to: string | null;
-	/** Tipo de comprobante solicitado por API. null si se pidieron todos o si la solicitud viene de la aplicación. */
+	/** Tipo de comprobante solicitado por API. null si se pidieron todos, si se pidieron retenciones o si la solicitud viene de la aplicación. */
 	type: "I" | "E" | "P" | "T" | "N" | null;
 	/** RFC de la contraparte solicitado por API. null si se omitió o si la solicitud viene de la aplicación. */
 	counterparty_tax_id: string | null;
@@ -6848,7 +6973,7 @@ export interface SatDownload {
 	uuid: string | null;
 	/** processing mientras el SAT la prepara, completed al terminar y failed si falla. Abra Descargas en Fiscalisto si aparece ready_in_app. stalled identifica una solicitud de la aplicación sin resultado después de cinco días. Deje de consultar ese id y revise solicitudes más recientes. */
 	status: "processing" | "completed" | "failed" | "stalled" | "ready_in_app";
-	/** Cuántas facturas nuevas trajo (las que ya tenía no cuentan). null mientras no termine. */
+	/** Cuántas facturas nuevas trajo, o constancias si document es retentions (las que ya tenía no cuentan). null mientras no termine. */
 	new_invoices: number | null;
 	/** true si la descarga terminó y faltó espacio para guardar todos los XML. false no garantiza que ya tenga todos los CFDI del periodo. */
 	partial: boolean;
@@ -7983,6 +8108,37 @@ export interface SatAnnualPreload {
 			retirement_deposit: string | null;
 		}[];
 	} | null;
+}
+
+/** Los ingresos de una persona moral en un ejercicio, mes por mes, como los suma el SAT de sus CFDI emitidos (visor de ingresos). */
+export interface SatIncome {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "sat_income";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor. */
+	issuer: string;
+	/** El ejercicio. */
+	year: number;
+	/** available si el SAT dio las cifras de ese ejercicio, no_figures si contestó sin ellas (hoy solo ofrece este visor al régimen 601) o not_read si aún no se consulta (POST /v1/sat_declarations/refresh). Solo available trae meses. */
+	status: "available" | "no_figures" | "not_read";
+	/** Hasta qué día tiene procesados el SAT los CFDI (AAAA-MM-DD), o null si no lo dice. */
+	updated_on: string | null;
+	/** Cuándo dio el SAT esas cifras por última vez o, sin ellas, cuándo se le consultó. null si aún no se consulta. */
+	read_at: string | null;
+	/** Los meses que publica el SAT, según la fecha de emisión. Un mes que no viene no equivale a cero: el SAT no dio su cifra. */
+	months: {
+		/** El mes (1 a 12). */
+		month: number;
+		/** El subtotal de sus CFDI de ingreso vigentes, en pesos, antes de descuentos e impuestos, como lo muestra el SAT. */
+		subtotal: number;
+		/** Los descuentos de esos CFDI, en pesos. El subtotal no los resta. */
+		discount: number;
+		/** Cuántos CFDI vigentes cuenta el SAT. */
+		active: number;
+		/** Cuántos CFDI cancelados cuenta el SAT. */
+		canceled: number;
+	}[];
 }
 
 /** Una sucursal del emisor: otro lugar desde donde factura, con su código postal (LugarExpedicion), su dirección en el PDF, sus series y, si quiere, su propia marca (nombre comercial, logo, color y estilo del PDF). */
@@ -33547,17 +33703,19 @@ export interface ListExportsParams {
 export interface CreateSatDownloadParams {
 	/** El emisor (iss_…). Por omisión, su único emisor. */
 	issuer?: string;
-	/** received (las facturas que le hicieron al emisor, por omisión) o issued (las que emitió, aunque no haya sido con Fiscalisto). */
+	/** invoices (facturas, notas de crédito, complementos de pago, traslados y nómina, por omisión) o retentions (constancias de retenciones, que quedan en GET /v1/sat_retentions). */
+	document?: "invoices" | "retentions";
+	/** received (los comprobantes que le hicieron al emisor, por omisión) o issued (los que emitió, aunque no haya sido con Fiscalisto). */
 	direction?: "received" | "issued";
 	/** Desde qué día (incluido), en hora de la Ciudad de México. */
 	from: string;
 	/** Hasta qué día (incluido). A lo más un año después de from, y no después de hoy. */
 	to: string;
-	/** Solo un tipo de comprobante: I, E, P, T o N. Por omisión, todos. */
+	/** Solo un tipo de comprobante: I, E, P, T o N. Por omisión, todos. No se usa con document retentions. */
 	type?: "I" | "E" | "P" | "T" | "N";
 	/** Solo las de un RFC: el emisor de las recibidas, o el receptor de las emitidas. */
 	counterparty_tax_id?: string;
-	/** Una sola factura, por su folio fiscal (UUID). */
+	/** Un solo comprobante, por su folio fiscal (UUID). Va sin type ni counterparty_tax_id. */
 	uuid?: string;
 }
 
@@ -34219,6 +34377,14 @@ export interface GetSatAnnualPreloadParams {
 	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
 	issuer?: string;
 	/** El ejercicio, como 2025. Por omisión, el anterior (el que se declara). */
+	year?: number;
+}
+
+/** Los parámetros de GET /v1/sat_declarations/income. */
+export interface GetSatIncomeParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** El ejercicio, como 2025. Por omisión, el actual. */
 	year?: number;
 }
 
@@ -38126,7 +38292,7 @@ export interface CreateSalesOrderParams {
 	}[];
 	/** Confirmar aparta lo pedido en el almacén y requiere permiso para editar pedidos. Si omite confirm se guarda un borrador, excepto al convertir una cotización con permiso para confirmar. */
 	confirm?: boolean;
-	/** Sus propios datos: hasta 50 llaves de 40 caracteres con valores de texto de hasta 500. No van al CFDI; vuelven en el objeto y en los webhooks. */
+	/** Al activar ventas automatizadas, envíe store_platform, store_shop y store_order_id al crear el pedido para identificar la misma venta de tienda. */
 	metadata?: Record<string, string>;
 	/** true: los conceptos con product y sin unit_price toman el precio del cliente (su lista de precios o la de su grupo, a esa cantidad) y su descuento, como en la app. Por omisión false: el precio del catálogo. No va en lotes ni en facturas recurrentes. */
 	use_price_list?: boolean;
@@ -38628,6 +38794,18 @@ export class AccountResource {
 	 */
 	usage(options?: RequestOptions): Promise<ApiUsage> {
 		return this.#client.request({ method: "GET", path: "/v1/usage" }, options);
+	}
+
+	/**
+	 * Consultar la simulación de automatizaciones
+	 *
+	 * Consulte el mes de la empresa titular sin descontar timbres. Use una llave con lectura de Cuenta sin límite de emisores. Quien la creó debe administrar el plan y tener acceso a todos los RFC y sucursales. En pruebas, sin plan de pago propio o en una cuenta API independiente, simulation es null. En producción cuenta para la cuota de solicitudes.
+	 *
+	 * GET /v1/usage/automations
+	 * @see https://fiscalisto.com/docs/api/referencia/cuenta/get-automation-usage
+	 */
+	automationUsage(options?: RequestOptions): Promise<AutomationUsage> {
+		return this.#client.request({ method: "GET", path: "/v1/usage/automations" }, options);
 	}
 }
 
@@ -47327,9 +47505,9 @@ export class SatDownloadsResource {
 	}
 
 	/**
-	 * Pedirle al SAT las facturas de un emisor
+	 * Pedirle al SAT las facturas o retenciones de un emisor
 	 *
-	 * La descarga masiva del SAT: las facturas que el emisor recibió (o emitió) en un periodo de hasta un año, con su XML. Contesta 202 de inmediato; el SAT tarda de minutos a horas y al terminar llega sat_download.completed (o sat_download.failed) y las facturas quedan en GET /v1/sat_invoices. En producción necesita la e.firma guardada del emisor; en pruebas no se le pregunta al SAT: la descarga trae facturas de ejemplo al instante. En producción usa 1 timbre por cada 100 CFDI que trae (al menos 1). Si el SAT rechaza la solicitud inicial, se devuelven el timbre y la descarga del límite diario. Si la acepta, conserva el cargo aunque falle al prepararla, salvo que no quepa completa en su espacio para CFDI o pase del máximo del SAT (200,000 por solicitud): entonces no se descarga nada, se devuelven los timbres y error_code dice por qué.
+	 * La descarga masiva del SAT: las facturas que el emisor recibió (o emitió) en un periodo de hasta un año, con su XML, o sus constancias de retenciones con document retentions. Contesta 202 de inmediato; el SAT tarda de minutos a horas y al terminar llega sat_download.completed (o sat_download.failed). Las facturas quedan en GET /v1/sat_invoices y las constancias en GET /v1/sat_retentions. En producción necesita la e.firma guardada del emisor; en pruebas no se le pregunta al SAT: la descarga trae comprobantes de ejemplo al instante. En producción usa 1 timbre por cada 100 CFDI que trae (al menos 1). Si el SAT rechaza la solicitud inicial, se devuelven el timbre y la descarga del límite diario. Si la acepta, conserva el cargo aunque falle al prepararla, salvo que no quepa completa en su espacio para CFDI o pase del máximo del SAT (200,000 por solicitud): entonces no se descarga nada, se devuelven los timbres y error_code dice por qué.
 	 *
 	 * POST /v1/sat_downloads
 	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/create-sat-download
@@ -47365,7 +47543,7 @@ export class SatDownloadsResource {
 	/**
 	 * Ver una descarga del SAT
 	 *
-	 * Consulte el periodo, estado y número de facturas nuevas con el id de la lista, también para descargas de la aplicación. Solo las solicitudes por API generan los eventos sat_download.completed y sat_download.failed.
+	 * Consulte el periodo, estado y número de comprobantes nuevos con el id de la lista, también para descargas de la aplicación. Solo las solicitudes por API generan los eventos sat_download.completed y sat_download.failed.
 	 *
 	 * GET /v1/sat_downloads/{id}
 	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/get-sat-download
@@ -48140,6 +48318,18 @@ export class SatDeclarationsResource {
 	 */
 	annualPreload(params?: GetSatAnnualPreloadParams, options?: RequestOptions): Promise<SatAnnualPreload> {
 		return this.#client.request({ method: "GET", path: "/v1/sat_declarations/annual_preload", query: params }, options);
+	}
+
+	/**
+	 * Ver los ingresos de una persona moral según el SAT
+	 *
+	 * Lo que el SAT suma de los CFDI de ingreso que el emisor emitió, mes por mes, de su visor de ingresos: subtotal, descuentos y cuántos están vigentes y cancelados. Solo las cifras del SAT, sin compararlas con las facturas guardadas. Se lee con la e.firma en una consulta (POST /v1/sat_declarations/refresh), a lo más una vez cada 5 días; no usa timbres. Hoy el SAT lo ofrece al régimen general de personas morales (601): status dice si hay cifras. Un emisor persona física recibe parameter_invalid.
+	 *
+	 * GET /v1/sat_declarations/income
+	 * @see https://fiscalisto.com/docs/api/referencia/declaraciones-del-sat/get-sat-income
+	 */
+	income(params?: GetSatIncomeParams, options?: RequestOptions): Promise<SatIncome> {
+		return this.#client.request({ method: "GET", path: "/v1/sat_declarations/income", query: params }, options);
 	}
 
 	/**
