@@ -8150,6 +8150,82 @@ export interface SatIncome {
 	}[];
 }
 
+/** La nómina que un emisor pagó en un ejercicio, mes por mes, como la suma el SAT de sus recibos, con el ISR retenido y el enterado (visor de nómina del patrón). */
+export interface SatPayroll {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "sat_payroll";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor. */
+	issuer: string;
+	/** El ejercicio. */
+	year: number;
+	/** available si el SAT dio las cifras de ese ejercicio, no_figures si contestó que no tiene nómina de ese RFC o not_read si aún no se lee (POST /v1/sat_declarations/refresh) o el SAT no lo publica todavía. */
+	status: "available" | "no_figures" | "not_read";
+	/** Hasta qué día tiene procesados el SAT los recibos (AAAA-MM-DD), o null si no lo dice. */
+	updated_on: string | null;
+	/** Cuándo se leyó ese ejercicio en el SAT, o null si aún no se lee. */
+	read_at: string | null;
+	/** Lo del ejercicio, sueldos y asimilados juntos, como lo da el SAT. null si no hay cifras. */
+	totals: {
+		/** Lo pagado en los recibos, en pesos. */
+		paid: number | null;
+		/** El ISR retenido según los recibos, en pesos. */
+		isr_withheld: number | null;
+		/** El ISR enterado en sus declaraciones, en pesos. null si el SAT no muestra ninguno. */
+		isr_remitted: number | null;
+		/** El ISR retenido menos el enterado, en pesos: positivo si retuvo más de lo que enteró. null si el SAT no lo da. */
+		isr_difference: number | null;
+		/** Cuántos trabajadores cuenta el SAT. */
+		employees: number | null;
+		/** La nómina exenta, en pesos. */
+		exempt: number | null;
+		/** El subsidio al empleo causado, en pesos. */
+		subsidy_caused: number | null;
+		/** El subsidio al empleo entregado, en pesos. */
+		subsidy_paid: number | null;
+	} | null;
+	/** Los sueldos y salarios de cada mes. */
+	salaries: {
+		/** El mes (1 a 12). */
+		month: number;
+		/** Lo pagado en los recibos, en pesos. */
+		paid: number | null;
+		/** El ISR retenido según los recibos, en pesos. */
+		isr_withheld: number | null;
+		/** El ISR enterado en sus declaraciones, en pesos. null si el SAT no muestra ninguno. */
+		isr_remitted: number | null;
+		/** El ISR retenido menos el enterado, en pesos: positivo si retuvo más de lo que enteró. null si el SAT no lo da. */
+		isr_difference: number | null;
+		/** Cuántos trabajadores cuenta el SAT. */
+		employees: number | null;
+		/** La nómina exenta, en pesos. */
+		exempt: number | null;
+	}[];
+	/** Los asimilados a salarios de cada mes. */
+	assimilated_salaries: {
+		/** El mes (1 a 12). */
+		month: number;
+		/** Lo pagado en los recibos, en pesos. */
+		paid: number | null;
+		/** El ISR retenido según los recibos, en pesos. */
+		isr_withheld: number | null;
+		/** El ISR enterado en sus declaraciones, en pesos. null si el SAT no muestra ninguno. */
+		isr_remitted: number | null;
+		/** El ISR retenido menos el enterado, en pesos: positivo si retuvo más de lo que enteró. null si el SAT no lo da. */
+		isr_difference: number | null;
+		/** Cuántos trabajadores cuenta el SAT. */
+		employees: number | null;
+	}[];
+	/** Cuántos recibos de nómina del ejercicio cuenta el SAT. null si no lo dio. */
+	receipts: {
+		/** Los vigentes. */
+		active: number;
+		/** Los cancelados. */
+		canceled: number;
+	} | null;
+}
+
 /** Una sucursal del emisor: otro lugar desde donde factura, con su código postal (LugarExpedicion), su dirección en el PDF, sus series y, si quiere, su propia marca (nombre comercial, logo, color y estilo del PDF). */
 export interface Branch {
 	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
@@ -34397,6 +34473,14 @@ export interface GetSatIncomeParams {
 	year?: number;
 }
 
+/** Los parámetros de GET /v1/sat_declarations/payroll. */
+export interface GetSatPayrollParams {
+	/** El emisor (iss_…). Puede omitirse si la llave o la cuenta tienen uno solo. */
+	issuer?: string;
+	/** El ejercicio, como 2025. Por omisión, el actual. */
+	year?: number;
+}
+
 export interface CreateTicketParams {
 	/** El emisor (iss_…) que vendió. Por omisión, su único emisor. */
 	issuer?: string;
@@ -48342,6 +48426,18 @@ export class SatDeclarationsResource {
 	}
 
 	/**
+	 * Ver la nómina de un patrón según el SAT
+	 *
+	 * Lo que el SAT suma de los recibos de nómina que el emisor timbró como patrón, mes por mes, de su visor de nómina: lo pagado, los trabajadores y el ISR retenido en los recibos junto al que enteró en sus declaraciones. Sueldos y asimilados van por separado. Solo las cifras del SAT, sin compararlas con los recibos guardados. Se lee con la e.firma en una consulta (POST /v1/sat_declarations/refresh), del ejercicio anterior y del actual, a lo más una vez cada 5 días; no usa timbres. En un RFC de su propia empresa se lee solo si Fiscalisto tiene recibos de nómina que emitió en esos años.
+	 *
+	 * GET /v1/sat_declarations/payroll
+	 * @see https://fiscalisto.com/docs/api/referencia/declaraciones-del-sat/get-sat-payroll
+	 */
+	payroll(params?: GetSatPayrollParams, options?: RequestOptions): Promise<SatPayroll> {
+		return this.#client.request({ method: "GET", path: "/v1/sat_declarations/payroll", query: params }, options);
+	}
+
+	/**
 	 * Ver una declaración del SAT
 	 *
 	 * Una declaración presentada al SAT, con sus cifras en summary y si ya están su PDF y su acuse.
@@ -51476,7 +51572,7 @@ export class EventsResource {
 	/**
 	 * Listar eventos
 	 *
-	 * Los de los últimos 30 días, los más recientes primero. Para leer hacia adelante sin perder ninguno (lo que llegó después del último que procesó), mande ending_before con ese evento y repita con el primero de data mientras has_more sea true. Los eventos purchase_order.* incluyen importes y solo se muestran con lectura de órdenes y acceso a los costos de todas las sucursales del RFC.
+	 * Los de los últimos 30 días, los más recientes primero. Para leer hacia adelante sin perder ninguno (lo que llegó después del último que procesó), mande ending_before con ese evento y repita con el primero de data mientras has_more sea true. Los eventos purchase_order.* incluyen importes y solo se muestran con lectura de órdenes y acceso a los costos de todas las sucursales del RFC. Una llave limitada a algunos emisores ve solo los de sus emisores.
 	 *
 	 * GET /v1/events
 	 * @see https://fiscalisto.com/docs/api/referencia/eventos/list-events
