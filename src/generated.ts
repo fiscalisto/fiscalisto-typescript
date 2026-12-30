@@ -10310,6 +10310,34 @@ export interface ComplianceOpinion {
 	last_error_cause: "sat_unavailable" | "sat_refused" | "account" | "internal" | null;
 }
 
+/** La opinión de cumplimiento de obligaciones en materia de seguridad social más reciente del emisor, como la dio el IMSS. */
+export interface ImssComplianceOpinion {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "imss_compliance_opinion";
+	/** true en producción (llaves fk_live_), false en pruebas (fk_test_). Lo de pruebas no vale ante el SAT. */
+	livemode: boolean;
+	/** El emisor. */
+	issuer: string;
+	/** positive, negative (el IMSS registra créditos fiscales firmes a su cargo) o no_opinion (el IMSS no encontró en sus controles la información del RFC; es lo normal sin registro patronal); null si no se ha consultado. */
+	result: "positive" | "negative" | "no_opinion" | null;
+	/** Su folio, o null. */
+	folio: string | null;
+	/** Cuándo la emitió el IMSS, o null. */
+	issued_at: string | null;
+	/** Hasta cuándo vale, o null. El IMSS la emite con vigencia solo del día en que se pide. */
+	valid_until: string | null;
+	/** true si sigue vigente en este momento. */
+	valid: boolean;
+	/** Los trabajadores activos que el IMSS dice que tiene, o null si no lo dice. */
+	active_workers: number | null;
+	/** true si su PDF está en GET /v1/issuers/{id}/imss_compliance_opinion/pdf. */
+	pdf: boolean;
+	/** Cuándo se consultó por última vez, o null. */
+	checked_at: string | null;
+	/** Por qué falló la última consulta, o null. La última opinión se conserva. */
+	last_error: string | null;
+}
+
 /** La constancia de situación fiscal más reciente del emisor, generada en el SAT con su e.firma. */
 export interface TaxStatusCertificate {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
@@ -10383,8 +10411,8 @@ export interface SatRefresh {
 	livemode: boolean;
 	/** El emisor. */
 	issuer: string;
-	/** Qué se consultó: declarations, compliance_opinion, tax_status_certificate, sat_mailbox, cancellations (los CFDI cancelados) o viewers (los visores del SAT). */
-	document: "declarations" | "compliance_opinion" | "tax_status_certificate" | "sat_mailbox" | "cancellations" | "viewers";
+	/** Qué se consultó: declarations, compliance_opinion, tax_status_certificate, sat_mailbox, cancellations (los CFDI cancelados), viewers (los visores del SAT) o imss_compliance_opinion (la opinión de cumplimiento del IMSS). */
+	document: "declarations" | "compliance_opinion" | "tax_status_certificate" | "sat_mailbox" | "cancellations" | "viewers" | "imss_compliance_opinion";
 	/** processing (el SAT se está consultando), completed (lo que trajo está en url) o failed (el SAT no contestó: motivo en error, el timbre regresó). */
 	status: "processing" | "completed" | "failed";
 	/** Lo que trajo, con status completed: en declarations cuántas listó y bajó; en los demás, dónde leer el documento. null mientras sigue o si falló. */
@@ -31448,6 +31476,11 @@ export interface UpdateProductParams {
 	category?: string | null;
 }
 
+export interface RefreshImssComplianceOpinionParams {
+	/** true: usted confirma que el titular de la e.firma autorizó consultar al IMSS con ella. Obligatorio en cada consulta. */
+	owner_authorized: true;
+}
+
 /** Los parámetros de GET /v1/sat_mailbox_messages. */
 export interface ListSatMailboxMessagesParams {
 	/** Cuántos por página, de 1 a 100. Por omisión 10. */
@@ -34508,7 +34541,7 @@ export interface ListSatRefreshesParams {
 	/** Solo las de un emisor (iss_…). */
 	issuer?: string;
 	/** Solo las de un documento. */
-	document?: "declarations" | "compliance_opinion" | "tax_status_certificate" | "sat_mailbox" | "cancellations" | "viewers";
+	document?: "declarations" | "compliance_opinion" | "tax_status_certificate" | "sat_mailbox" | "cancellations" | "viewers" | "imss_compliance_opinion";
 	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
 	"created[gte]"?: string;
 	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
@@ -39383,6 +39416,42 @@ export class IssuersResource {
 	 */
 	complianceOpinionPdf(id: string, options?: RequestOptions): Promise<Uint8Array> {
 		return this.#client.request({ method: "GET", path: `/v1/issuers/${encodeURIComponent(id)}/compliance_opinion/pdf`, as: "bytes" }, options);
+	}
+
+	/**
+	 * Ver la opinión de cumplimiento del IMSS
+	 *
+	 * La última opinión que trajo del Buzón IMSS: positiva, negativa o sin opinión, con su vigencia y los trabajadores activos. result es null hasta la primera consulta. No usa timbres.
+	 *
+	 * GET /v1/issuers/{id}/imss_compliance_opinion
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-imss-compliance-opinion
+	 */
+	imssComplianceOpinion(id: string, options?: RequestOptions): Promise<ImssComplianceOpinion> {
+		return this.#client.request({ method: "GET", path: `/v1/issuers/${encodeURIComponent(id)}/imss_compliance_opinion` }, options);
+	}
+
+	/**
+	 * Pedir la opinión de cumplimiento al IMSS
+	 *
+	 * La pide en el Buzón IMSS con la e.firma guardada del emisor (POST /v1/issuers/{id}/efirma con keep_for_downloads: true); llega a GET /v1/issuers/{id}/imss_compliance_opinion. Mande owner_authorized: true para confirmar que el titular de la e.firma lo autorizó. Si el RFC es de una empresa de Fiscalisto, un administrador debe haberlo autorizado además en Cumplimiento SAT. Cada consulta deja una opinión nueva en el historial del IMSS, vigente solo ese día. 1 timbre en producción, una vez cada 10 minutos. Contesta 202 en cuanto la acepta (status processing) y consulta en segundo plano: sat_refresh.completed o sat_refresh.failed dicen cómo terminó, y GET /v1/sat_refreshes/{id} también. Su timbre se aparta al aceptarla (sin timbres contesta 402 de inmediato), se usa cuando el IMSS entrega la opinión, cualquiera que sea su sentido, y regresa si no la entrega. En pruebas da una positiva de ejemplo al instante, sin e.firma.
+	 *
+	 * POST /v1/issuers/{id}/imss_compliance_opinion/refresh
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/refresh-imss-compliance-opinion
+	 */
+	refreshImssComplianceOpinion(id: string, params: RefreshImssComplianceOpinionParams, options?: RequestOptions): Promise<SatRefresh> {
+		return this.#client.request({ method: "POST", path: `/v1/issuers/${encodeURIComponent(id)}/imss_compliance_opinion/refresh`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Descargar el PDF de la opinión de cumplimiento del IMSS
+	 *
+	 * El PDF de la última opinión, como lo da el IMSS. No usa timbres.
+	 *
+	 * GET /v1/issuers/{id}/imss_compliance_opinion/pdf
+	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-imss-compliance-opinion-pdf
+	 */
+	imssComplianceOpinionPdf(id: string, options?: RequestOptions): Promise<Uint8Array> {
+		return this.#client.request({ method: "GET", path: `/v1/issuers/${encodeURIComponent(id)}/imss_compliance_opinion/pdf`, as: "bytes" }, options);
 	}
 
 	/**
@@ -48656,7 +48725,7 @@ export class SatRefreshesResource {
 	/**
 	 * Listar consultas al SAT
 	 *
-	 * Las consultas al SAT que pidió (declaraciones, opinión de cumplimiento, constancia, buzón, CFDI cancelados y visores), de la más reciente a la más antigua, con cómo van. No usa timbres.
+	 * Las consultas al SAT que pidió (declaraciones, opinión de cumplimiento, constancia, buzón, CFDI cancelados, visores y opinión del IMSS), de la más reciente a la más antigua, con cómo van. No usa timbres.
 	 *
 	 * GET /v1/sat_refreshes
 	 * @see https://fiscalisto.com/docs/api/referencia/declaraciones-del-sat/list-sat-refreshes
