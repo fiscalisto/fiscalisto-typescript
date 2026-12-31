@@ -7329,6 +7329,35 @@ export interface SatInvoicePayment {
 	cancellation_pending: boolean;
 }
 
+/** Lo que pasó con cada factura al marcar varias. */
+export interface SatInvoiceBulkResult {
+	/** Qué tipo de objeto es («invoice», «customer»…). */
+	object: "sat_invoice_bulk_result";
+	/** La acción. */
+	action: "mark_paid" | "mark_uncollectible" | "mark_unpaid";
+	/** De qué lado son las facturas. */
+	direction: "issued" | "received";
+	/** true: es lo que cambiaría; no se cambió nada. */
+	dry_run: boolean;
+	/** Cuántas facturas cambió esta llamada (o cambiaría). */
+	done: number;
+	/** Lo que se debe de esas facturas, en pesos. */
+	amount_due: number;
+	/** Cuántas de esas facturas están en otra moneda sin tipo de cambio: no suman en amount_due. */
+	missing_exchange_rate_count: number;
+	/** Las facturas que cambió (sat_…). Guárdelas: con mark_unpaid se deshace. */
+	ids: string[];
+	/** Las de ids que se quedaron como estaban, cada una con su motivo. */
+	skipped: {
+		/** La factura (sat_…). */
+		id: string;
+		/** already_marked: ya tenía esa marca. marked_otherwise: tiene la otra marca, quítesela antes con mark_unpaid. not_marked: no tenía marca que quitar. other_direction: es del otro lado. not_income: no es de ingreso. not_ppd: es PUE. canceled: está cancelada en el SAT. paid: ya la pagó su complemento. not_open: ya no estaba abierta. */
+		reason: "already_marked" | "marked_otherwise" | "not_marked" | "other_direction" | "not_income" | "not_ppd" | "canceled" | "paid" | "not_open";
+	}[];
+	/** true: con date_lte quedan más facturas; repita la misma llamada. */
+	has_more: boolean;
+}
+
 /** Compras del emisor por categoría, producto y proveedor o pagos registrados por proveedor, con las órdenes que explican cada importe. */
 export interface PurchaseSpendSummary {
 	/** Qué tipo de objeto es («invoice», «customer»…). */
@@ -34116,6 +34145,31 @@ export interface MarkSatInvoiceUncollectibleParams {
 	note?: string;
 }
 
+export interface BulkSatInvoicesParams {
+	/** El emisor (iss_…). Obligatorio si su cuenta tiene varios. */
+	issuer?: string;
+	/** issued: facturas emitidas (Por cobrar). received: recibidas (Por pagar). */
+	direction: "issued" | "received";
+	/** mark_paid: ya se pagaron, sin complemento. mark_uncollectible: no se las van a pagar (solo emitidas). mark_unpaid: quita cualquiera de las dos marcas (solo con ids). */
+	action: "mark_paid" | "mark_uncollectible" | "mark_unpaid";
+	/** Las facturas (sat_…), hasta 1,000 y de un mismo emisor. Va sin date_lte ni counterparty_tax_id. */
+	ids?: string[];
+	/** En vez de ids: todas las PPD abiertas con fecha de ese día o anterior (AAAA-MM-DD). */
+	date_lte?: string;
+	/** Con date_lte: solo las de este cliente o proveedor, por su RFC. */
+	counterparty_tax_id?: string;
+	/** true: responde lo que cambiaría, sin cambiar nada. */
+	dry_run?: boolean;
+	/** mark_paid: el día en que se pagaron (AAAA-MM-DD, no después de hoy), el mismo para todas. Las emitidas cuentan como cobradas ese día donde Fiscalisto suma lo cobrado. Sin él, quedan sin fecha. */
+	paid_on?: string;
+	/** mark_paid: con qué se pagaron, clave c_FormaPago (03 transferencia…). */
+	payment_form?: "12" | "13" | "14" | "15" | "17" | "23" | "24" | "25" | "26" | "27" | "28" | "29" | "30" | "31" | "01" | "02" | "03" | "04" | "05" | "06" | "08";
+	/** mark_paid, solo recibidas: de dónde salió el dinero: petty_cash, reimbursement, bank u other. */
+	money_source?: "petty_cash" | "reimbursement" | "bank" | "other";
+	/** mark_paid y mark_uncollectible: una nota para todas, hasta 500 caracteres. */
+	note?: string;
+}
+
 export interface ReviewSatInvoiceFindingsParams {
 	/** Los hallazgos (code) de findings de la factura. Sin codes, todos los que tiene. */
 	codes?: string[];
@@ -47985,6 +48039,18 @@ export class SatInvoicesResource {
 	 */
 	markUnpaid(id: string, options?: RequestOptions): Promise<SatInvoice> {
 		return this.#client.request({ method: "POST", path: `/v1/sat_invoices/${encodeURIComponent(id)}/mark_unpaid`, idempotent: true }, options);
+	}
+
+	/**
+	 * Marcar varias facturas como pagadas o incobrables
+	 *
+	 * Lo mismo que mark_paid, mark_uncollectible y mark_unpaid, en hasta 1,000 facturas PPD por llamada: las de ids, o todas las abiertas hasta date_lte, de la más antigua a la más reciente. Con dry_run: true responde cuáles serían y cuánto suman, sin cambiar nada. Las de ids que no se pueden marcar quedan como estaban y vuelven en skipped con su motivo. Si has_more es true, repita la misma llamada hasta que sea false.
+	 *
+	 * POST /v1/sat_invoices/bulk
+	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/bulk-sat-invoices
+	 */
+	bulk(params: BulkSatInvoicesParams, options?: RequestOptions): Promise<SatInvoiceBulkResult> {
+		return this.#client.request({ method: "POST", path: "/v1/sat_invoices/bulk", body: params, idempotent: true }, options);
 	}
 
 	/**
