@@ -678,7 +678,7 @@ export interface CancellationRequest {
 	status: "pending" | "accepted" | "rejected" | "expired";
 	/** Cuándo vio Fiscalisto la solicitud por primera vez (el SAT no dice cuándo se hizo), o null. */
 	requested_at: string | null;
-	/** El último día para responder (AAAA-MM-DD), 3 días hábiles después de requested_at: sin respuesta, el SAT la da por aceptada. null si ya no está pendiente. */
+	/** El último día para responder (AAAA-MM-DD), 3 días hábiles después de requested_at: sin respuesta, el SAT la da por aceptada, salvo hidrocarburos y petrolíferos. null si ya no está pendiente. */
 	answer_by: string | null;
 	/** La respuesta que se está mandando en el portal del SAT en este momento (un CFDI que timbró otro PAC tarda uno o dos minutos), o null. */
 	answering: "accept" | "reject" | null;
@@ -10870,7 +10870,7 @@ export interface SatReview {
 		notified_on: string;
 		/** El día en que surte efectos (el hábil siguiente). */
 		effective_on: string;
-		/** Los días hábiles que da, con la prórroga si la pidió; null si la ley no da plazo. */
+		/** Los días hábiles que da, con la prórroga si la pidió; null si la ley no da plazo o lo da en días naturales (entonces vea due_on y law). */
 		business_days: number | null;
 		/** Si pidió la prórroga o presentó el aviso. */
 		extension: boolean;
@@ -10974,7 +10974,7 @@ export interface CompanyFile {
 	notice_days: number | null;
 	/** Si sus estatutos permiten resoluciones unánimes fuera de asamblea. */
 	written_resolutions: boolean;
-	/** Cómo identifica a sus beneficiarios controladores (regla 2.8.1.21); null: el modelo de Fiscalisto. */
+	/** Cómo identifica a sus beneficiarios controladores (regla 2.8.1.20); null: el modelo de Fiscalisto. */
 	procedure: string | null;
 	/** Capital social hoy, en pesos. */
 	share_capital: number;
@@ -10993,7 +10993,7 @@ export interface CompanyFile {
 		/** Qué parte de los votos, como los cuenta la ley de su tipo de sociedad. */
 		votes_percent: number;
 	}[];
-	/** Sus beneficiarios controladores hoy (CFF 32-B Quáter y regla 2.8.1.20). */
+	/** Sus beneficiarios controladores hoy (CFF 32-B Quáter y regla 2.8.1.19). */
 	beneficial_owners: {
 		/** La persona o empresa (lgp_…). */
 		legal_party: string;
@@ -11018,17 +11018,17 @@ export interface CompanyFile {
 		indirect: boolean;
 		/** Por medio de quién, cada cadena por nombres. */
 		chains: string[][];
-		/** Los datos que pide la regla 2.8.1.22 y todavía no tiene. */
+		/** Los datos que pide la regla 2.8.1.21 y todavía no tiene. */
 		missing: {
 			/** El campo de la persona (birth_date, tax_id…). */
 			field: string;
 			/** Cómo se llama en la app. */
 			name: string;
-			/** La fracción de la regla 2.8.1.22 de la RMF que lo pide. */
+			/** La fracción de la regla 2.8.1.21 de la RMF 2027 que lo pide. */
 			law: string;
 		}[];
 	}[];
-	/** Quién la administra, cuyos datos también pide la regla 2.8.1.22. */
+	/** Quién la administra, cuyos datos también pide la regla 2.8.1.21. */
 	administrators: {
 		/** La persona o empresa (lgp_…). */
 		legal_party: string;
@@ -11036,13 +11036,13 @@ export interface CompanyFile {
 		name: string;
 		/** Sus cargos. */
 		roles: ("administrator" | "director" | "secretary" | "examiner" | "legal_representative")[];
-		/** Los datos que pide la regla 2.8.1.22 y todavía no tiene. */
+		/** Los datos que pide la regla 2.8.1.21 y todavía no tiene. */
 		missing: {
 			/** El campo de la persona (birth_date, tax_id…). */
 			field: string;
 			/** Cómo se llama en la app. */
 			name: string;
-			/** La fracción de la regla 2.8.1.22 de la RMF que lo pide. */
+			/** La fracción de la regla 2.8.1.21 de la RMF 2027 que lo pide. */
 			law: string;
 		}[];
 	}[];
@@ -11052,13 +11052,13 @@ export interface CompanyFile {
 		legal_party: string;
 		/** Su nombre. */
 		name: string;
-		/** Los datos que pide la regla 2.8.1.22 y todavía no tiene. */
+		/** Los datos que pide la regla 2.8.1.21 y todavía no tiene. */
 		missing: {
 			/** El campo de la persona (birth_date, tax_id…). */
 			field: string;
 			/** Cómo se llama en la app. */
 			name: string;
-			/** La fracción de la regla 2.8.1.22 de la RMF que lo pide. */
+			/** La fracción de la regla 2.8.1.21 de la RMF 2027 que lo pide. */
 			law: string;
 		}[];
 	}[];
@@ -11144,7 +11144,7 @@ export interface LegalReserve {
 	dissolution_cause: boolean | null;
 }
 
-/** Una persona, empresa o fideicomiso del expediente, con los datos de la regla 2.8.1.22 de la RMF. */
+/** Una persona, empresa o fideicomiso del expediente, con los datos de la regla 2.8.1.21 de la RMF 2027. */
 export interface LegalParty {
 	/** Identificador del objeto, con su prefijo (iss_, inv_, ret_, cus_, prd_, emp_, bat_, brn_, whs_, stm_, adj_, evt_, whe_). */
 	id: string;
@@ -12327,6 +12327,10 @@ export interface IncomeTaxSettings {
 	border_region_percent: number | null;
 	/** Si las deducciones de su última declaración anual pasaron de 96.67% de sus ingresos, o null. */
 	deductions_limit: "up_to_limit" | "over_limit" | null;
+	/** En 2027, el mes en que presentó su declaración anual de 2026 con ingresos de hasta 50 millones de pesos, o null. */
+	small_annual_return_month: number | null;
+	/** RESICO desde 2027: declara su ISR por trimestre. */
+	quarterly_payments: boolean;
 	/** Si acredita el IEPS que le trasladan; null: se presume. */
 	ieps_creditable: boolean | null;
 	/** Lo mismo por clase de bien (A, beer, B, C, D, F, G, H, I, J). */
@@ -14732,7 +14736,7 @@ export interface IndividualAnnualReturn {
 		annual_required: boolean;
 		/** Mes (2 a 12) a partir del cual dejó RESICO durante el año, o null si siguió en RESICO (artículo 113-E, tercer párrafo; artículo 113-I). */
 		exit_month: number | null;
-		/** Al salir de RESICO: true si los pagos de los meses en RESICO quedan definitivos (regla 3.13.5, fr. I; ley desde 2027); false si se recalcula el año completo acreditando lo pagado (fr. II). */
+		/** Al salir de RESICO: true si los pagos de los meses en RESICO quedan definitivos (desde 2027, por ley: artículo 113-E, tercer párrafo; hasta 2026, regla 3.13.5, fr. I); false si se recalcula el año completo acreditando lo pagado (hasta 2026, fr. II). */
 		prior_months_final: boolean;
 		/** Lo que se paga el día payment_date si la anual ya venció; null sin payment_date, a tiempo o sin saldo a cargo. Es un estimado: el portal del SAT da la cifra final. */
 		late_payment: {
@@ -14847,7 +14851,7 @@ export interface ResicoAnnualReturn {
 	income: number;
 	/** Las deducciones autorizadas pagadas en el año, las inversiones con los porcientos del artículo 209 (artículos 208 a 210). */
 	deductions: number;
-	/** El inventario que traía del régimen general y se deduce conforme se vende (transitorio 2022, fracción V, y regla 3.13.35 de la RMF 2026). */
+	/** El inventario que traía del régimen general y se deduce conforme se vende (transitorio 2022, fracción V, y regla 3.13.34 de la RMF 2027). */
 	general_regime_inventory: {
 		/** Lo pendiente de deducir al empezar el año. */
 		pending: number;
@@ -15167,7 +15171,7 @@ export interface CashFlowAnnualReturn {
 	exemption_limit: number;
 	/** Las deducciones autorizadas pagadas en el año, con las inversiones. */
 	deductions: number;
-	/** 622: la parte de las deducciones de los ingresos exentos, que no se resta (reglas 3.8.1 y 3.8.2 de la RMF). */
+	/** 622: la parte de las deducciones de los ingresos exentos, que no se resta (reglas 3.7.1 y 3.7.2 de la RMF 2027). */
 	exempt_income_deductions: number;
 	/** La deducción de inversiones. */
 	investments: {
@@ -15717,7 +15721,7 @@ export interface IndividualAnnualReturnCapture {
 	};
 	/** Intereses (capítulo VI). */
 	interest?: {
-		/** Intereses nominales. */
+		/** Intereses nominales, con su parte exenta. No incluya las constancias totalmente exentas que Fiscalisto ya leyó: se suman aparte para el tope de 20,000 de la regla 3.17.11. */
 		nominal?: number;
 		/** Intereses reales. */
 		real?: number;
@@ -15780,7 +15784,7 @@ export interface IndividualAnnualReturnCapture {
 		primary_sector?: boolean;
 		/** Mes (2 a 12) a partir del cual dejó RESICO y pasó a actividad empresarial o arrendamiento (artículo 113-E, tercer párrafo; artículo 113-I; regla 3.13.5 de la RMF). */
 		exit_month?: number;
-		/** Al salir de RESICO a mitad de año: true deja definitivos los pagos de los meses en RESICO y la anual cubre desde exit_month (regla 3.13.5, fr. I, solo si el ejercicio anterior tributó en RESICO); false recalcula todo el año desde enero acreditando lo pagado en RESICO (fr. II). Por omisión: hasta 2026, true solo si Impuestos › ISR del año anterior dice RESICO; desde 2027, true (artículo 113-E, tercer párrafo). */
+		/** Al salir de RESICO a mitad de año: true deja definitivos los pagos de los meses en RESICO y la anual cubre desde exit_month; false recalcula todo el año desde enero acreditando lo pagado en RESICO. Desde 2027 la ley los deja definitivos (artículo 113-E, tercer párrafo): por omisión, true, y con false el borrador lo advierte. Hasta 2026, true es solo para quien tributó en RESICO el ejercicio anterior (regla 3.13.5, fr. I) y es lo que se usa por omisión si Impuestos › ISR de ese año dice RESICO; si no, false (fr. II). */
 		prior_months_final?: boolean;
 	};
 	/** Deducciones personales (artículo 151). */
@@ -17565,7 +17569,7 @@ export interface TaxDeadlines {
 	today: string;
 	/** Las obligaciones de hace 60 días a 120 días adelante. */
 	deadlines: {
-		/** mensual, diot, balanza, cobros_efectivo, anual, informativa, partes_relacionadas, constancias_retenciones… */
+		/** mensual, isr_trimestral (RESICO por trimestre), diot, balanza, cobros_efectivo, anual, informativa, partes_relacionadas, constancias_retenciones… */
 		obligation: string;
 		/** El paso que la marca en POST /v1/accounting/close_steps. */
 		step: string;
@@ -31771,13 +31775,13 @@ export interface UpdateCompanyFileParams {
 		/** true si es de la parte variable del capital. */
 		variable?: boolean;
 	}[];
-	/** Dónde se guardan los títulos (regla 2.8.1.22, fracción XVII). */
+	/** Dónde se guardan los títulos (regla 2.8.1.21, fracción XVII). */
 	share_custody?: string | null;
 	/** Días antes de la asamblea que piden sus estatutos para convocar; null: los de la ley. */
 	notice_days?: number | null;
 	/** true si sus estatutos permiten resoluciones unánimes fuera de asamblea (LGSM 178). */
 	written_resolutions?: boolean;
-	/** Cómo identifica la empresa a sus beneficiarios controladores (regla 2.8.1.21); null: el modelo de Fiscalisto. */
+	/** Cómo identifica la empresa a sus beneficiarios controladores (regla 2.8.1.20); null: el modelo de Fiscalisto. */
 	procedure?: string | null;
 }
 
@@ -35928,8 +35932,12 @@ export interface UpdateIncomeTaxSettingsParams {
 	audited_statements?: boolean;
 	/** corporation o business_activity inscrita en el estímulo de la región fronteriza: el porcentaje de sus ingresos que obtiene ahí, de 0 a 100. */
 	border_region_percent?: number;
-	/** corporation, desde 2027, si su última declaración anual tuvo ingresos de más de 50 millones de pesos: up_to_limit si sus deducciones autorizadas fueron hasta 96.67% de ellos, over_limit si fueron más. */
+	/** corporation, desde 2027, si su última declaración anual tuvo ingresos de más de 50 millones de pesos: up_to_limit si sus deducciones autorizadas fueron hasta 96.67% de ellos, over_limit si fueron más. Al presentar la anual de 2026 con más de 50 millones, mande el de esa anual: el borrador también puede recalcular los meses anteriores. Si fue de hasta 50 millones, no lo cambie y use small_annual_return_month. */
 	deductions_limit?: "up_to_limit" | "over_limit";
+	/** corporation con deductions_limit, solo en 2027: el mes (1 a 12) en que presentó su declaración anual de 2026 con ingresos de hasta 50 millones de pesos. Desde el pago de ese mes ya no se aplican el factor al coeficiente ni el tope a las pérdidas (regla 3.9.3 de la Resolución Miscelánea Fiscal 2027). null lo quita. */
+	small_annual_return_month?: number | null;
+	/** resico o resico_corporation, desde 2027: true si declara su ISR por trimestre, a más tardar el 17 de abril, julio, octubre y enero (reglas 3.13.35 y 3.13.36 de la Resolución Miscelánea Fiscal 2027). El IVA y las retenciones siguen siendo mensuales. No aplica con agricultural_only: al pasar de la exención, paga cada mes (regla 3.13.11). En rental, use rental.quarterly. */
+	quarterly_payments?: boolean;
 	/** true: acredita el IEPS que le trasladan, así que no es gasto (artículo 28, fracción XV). Sin decirlo, se presume si cobró IEPS en el año. */
 	ieps_creditable?: boolean;
 	/** Lo mismo por clase de bien, por su inciso del artículo 2, fracción I de la Ley del IEPS (A, B, C, D, F, G, H, I, J) y beer la cerveza: manda sobre ieps_creditable en esa clase. */
@@ -36669,7 +36677,7 @@ export interface SaveResicoAnnualReturnParams {
 		/** AAAA-MM de su última actualización: diciembre de su ejercicio si aún no se aplica nada. */
 		updated_to: string;
 	}[];
-	/** El inventario del régimen general que tenía pendiente de deducir al empezar el año (transitorio 2022, fracción V, y regla 3.13.35 de la RMF 2026). Si no lo manda, se queda el guardado. */
+	/** El inventario del régimen general que tenía pendiente de deducir al empezar el año (transitorio 2022, fracción V, y regla 3.13.34 de la RMF 2027). Si no lo manda, se queda el guardado. */
 	pending_inventory?: number;
 	/** El costo de lo que vendió este año de ese inventario: se deduce hasta pending_inventory y lo demás pasa al año siguiente. Si no lo manda, se queda el guardado. */
 	inventory_sold?: number;
@@ -36971,7 +36979,7 @@ export interface SaveIndividualAnnualReturnParams {
 	};
 	/** Intereses (capítulo VI). */
 	interest?: {
-		/** Intereses nominales. */
+		/** Intereses nominales, con su parte exenta. No incluya las constancias totalmente exentas que Fiscalisto ya leyó: se suman aparte para el tope de 20,000 de la regla 3.17.11. */
 		nominal?: number;
 		/** Intereses reales. */
 		real?: number;
@@ -37034,7 +37042,7 @@ export interface SaveIndividualAnnualReturnParams {
 		primary_sector?: boolean;
 		/** Mes (2 a 12) a partir del cual dejó RESICO y pasó a actividad empresarial o arrendamiento (artículo 113-E, tercer párrafo; artículo 113-I; regla 3.13.5 de la RMF). */
 		exit_month?: number;
-		/** Al salir de RESICO a mitad de año: true deja definitivos los pagos de los meses en RESICO y la anual cubre desde exit_month (regla 3.13.5, fr. I, solo si el ejercicio anterior tributó en RESICO); false recalcula todo el año desde enero acreditando lo pagado en RESICO (fr. II). Por omisión: hasta 2026, true solo si Impuestos › ISR del año anterior dice RESICO; desde 2027, true (artículo 113-E, tercer párrafo). */
+		/** Al salir de RESICO a mitad de año: true deja definitivos los pagos de los meses en RESICO y la anual cubre desde exit_month; false recalcula todo el año desde enero acreditando lo pagado en RESICO. Desde 2027 la ley los deja definitivos (artículo 113-E, tercer párrafo): por omisión, true, y con false el borrador lo advierte. Hasta 2026, true es solo para quien tributó en RESICO el ejercicio anterior (regla 3.13.5, fr. I) y es lo que se usa por omisión si Impuestos › ISR de ese año dice RESICO; si no, false (fr. II). */
 		prior_months_final?: boolean;
 	};
 	/** Deducciones personales (artículo 151). */
@@ -39805,7 +39813,7 @@ export class InvoicesResource {
 	/**
 	 * Marcar por cobrar
 	 *
-	 * Una factura PUE que el cliente aún no paga (le paga este mes): queda unpaid hasta POST /v1/invoices/{id}/mark_paid. Si el mes termina sin pago, la ley pide sustituirla por una PPD (regla 2.7.1.39 de la RMF).
+	 * Una factura PUE que el cliente aún no paga (le paga este mes): queda unpaid hasta POST /v1/invoices/{id}/mark_paid. Si el mes termina sin pago, la ley pide sustituirla por una PPD (regla 2.7.1.38 de la RMF 2027).
 	 *
 	 * POST /v1/invoices/{id}/mark_unpaid
 	 * @see https://fiscalisto.com/docs/api/referencia/cuentas-por-cobrar/mark-invoice-unpaid
@@ -45221,7 +45229,7 @@ export class CompanyFileResource {
 	/**
 	 * Ver el expediente de la empresa
 	 *
-	 * Como Expediente de la empresa: los datos de la sociedad, sus socios y capital social, quiénes son sus beneficiarios controladores hoy y por qué (CFF 32-B Ter y regla 2.8.1.20 de la RMF), qué datos les faltan y sus pendientes, cada uno con su fecha y su artículo. started es false mientras no se ha capturado nada: empiece con POST /v1/company_file/start.
+	 * Como Expediente de la empresa: los datos de la sociedad, sus socios y capital social, quiénes son sus beneficiarios controladores hoy y por qué (CFF 32-B Ter y regla 2.8.1.19 de la RMF 2027), qué datos les faltan y sus pendientes, cada uno con su fecha y su artículo. started es false mientras no se ha capturado nada: empiece con POST /v1/company_file/start.
 	 *
 	 * GET /v1/company_file
 	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-company-file
@@ -45269,7 +45277,7 @@ export class CompanyFileResource {
 	/**
 	 * Descargar los beneficiarios controladores
 	 *
-	 * El PDF que pide el SAT: cada beneficiario controlador con los datos de la regla 2.8.1.22, su cadena y el procedimiento con que se identificó. Con confirmation, como estaba ese día. Queda en la bitácora.
+	 * El PDF que pide el SAT: cada beneficiario controlador con los datos de la regla 2.8.1.21, su cadena y el procedimiento con que se identificó. Con confirmation, como estaba ese día. Queda en la bitácora.
 	 *
 	 * GET /v1/company_file/beneficial_owners/pdf
 	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/get-beneficial-owners-pdf
@@ -45357,7 +45365,7 @@ export class LegalPartiesResource {
 	/**
 	 * Agregar una persona al expediente
 	 *
-	 * Un socio, beneficiario controlador, administrador o empresa de la cadena, con lo que pide la regla 2.8.1.22 de la RMF. Mande lo que tenga: GET /v1/company_file dice qué falta. Lo que tiene de la empresa va en /v1/share_movements, y quién está detrás de una empresa, en /v1/ownership_links.
+	 * Un socio, beneficiario controlador, administrador o empresa de la cadena, con lo que pide la regla 2.8.1.21 de la RMF 2027. Mande lo que tenga: GET /v1/company_file dice qué falta. Lo que tiene de la empresa va en /v1/share_movements, y quién está detrás de una empresa, en /v1/ownership_links.
 	 *
 	 * POST /v1/legal_parties
 	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/create-legal-party
@@ -45561,7 +45569,7 @@ export class CompanyRolesResource {
 	/**
 	 * Registrar un cargo
 	 *
-	 * Administrador único o gerente, miembro del consejo, secretario, comisario o representante legal. Quien administra es el beneficiario controlador cuando no resulta nadie más (regla 2.8.1.20).
+	 * Administrador único o gerente, miembro del consejo, secretario, comisario o representante legal. Quien administra es el beneficiario controlador cuando no resulta nadie más (regla 2.8.1.19).
 	 *
 	 * POST /v1/company_roles
 	 * @see https://fiscalisto.com/docs/api/referencia/cumplimiento-sat/create-company-role
@@ -48205,7 +48213,7 @@ export class CancellationRequestsResource {
 	/**
 	 * Listar solicitudes de cancelación recibidas
 	 *
-	 * Las facturas recibidas cuyo proveedor pidió cancelarlas y esperan su respuesta, las más recientes primero (las que la app muestra para «Responder»). Sin respuesta en 3 días hábiles, el SAT la da por aceptada: responda con POST /v1/cancellation_requests/{id}/answer.
+	 * Las facturas recibidas cuyo proveedor pidió cancelarlas y esperan su respuesta, las más recientes primero (las que la app muestra para «Responder»). Sin respuesta en 3 días hábiles, el SAT la da por aceptada, salvo hidrocarburos y petrolíferos: responda con POST /v1/cancellation_requests/{id}/answer.
 	 *
 	 * GET /v1/cancellation_requests
 	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/list-cancellation-requests
@@ -50325,7 +50333,7 @@ export class CashFlowAnnualReturnsResource {
 	/**
 	 * Calcular la declaración anual del sector primario, coordinados o cooperativas
 	 *
-	 * El borrador de la declaración anual de las personas morales que calculan con flujo de efectivo: actividades agrícolas, ganaderas, silvícolas y pesqueras (régimen 622, artículo 74 de la Ley del ISR), coordinados del autotransporte (624, artículos 72 y 73) y cooperativas de producción (620, artículos 194 y 195). Ingresos cobrados menos deducciones pagadas, la PTU y las pérdidas de años anteriores dan taxable_profit. El sector primario lleva la exención por socio y la reducción del 30% del ISR (reglas 3.8.1 y 3.8.2 de la RMF 2026). Si cumple por cuenta de sus integrantes, el ISR sale por cada uno. En una cooperativa el ISR es de cada socio: income_tax_determined es false y no se calcula. balance es positivo a cargo y negativo a favor; due_date, el día en que vence. Otro emisor contesta regime_not_applicable. En el año en curso es una estimación de enero al mes actual (o through_month), con estimated en true. Es un papel de trabajo para revisar antes de presentar en el SAT. Como Estados financieros › Declaración anual en la app.
+	 * El borrador de la declaración anual de las personas morales que calculan con flujo de efectivo: actividades agrícolas, ganaderas, silvícolas y pesqueras (régimen 622, artículo 74 de la Ley del ISR), coordinados del autotransporte (624, artículos 72 y 73) y cooperativas de producción (620, artículos 194 y 195). Ingresos cobrados menos deducciones pagadas, la PTU y las pérdidas de años anteriores dan taxable_profit. El sector primario lleva la exención por socio y la reducción del 30% del ISR (reglas 3.7.1 y 3.7.2 de la RMF 2027). Si cumple por cuenta de sus integrantes, el ISR sale por cada uno. En una cooperativa el ISR es de cada socio: income_tax_determined es false y no se calcula. balance es positivo a cargo y negativo a favor; due_date, el día en que vence. Otro emisor contesta regime_not_applicable. En el año en curso es una estimación de enero al mes actual (o through_month), con estimated en true. Es un papel de trabajo para revisar antes de presentar en el SAT. Como Estados financieros › Declaración anual en la app.
 	 *
 	 * GET /v1/accounting/cash_flow_annual_returns/{year}
 	 * @see https://fiscalisto.com/docs/api/referencia/contabilidad/get-cash-flow-annual-return
