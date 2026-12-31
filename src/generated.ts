@@ -7185,9 +7185,9 @@ export interface SatInvoice {
 		/** Cuándo se pidió. */
 		requested_at: string | null;
 	} | null;
-	/** Solo recibidas, marcadas con mark_paid, en la app o por una regla: without_complement true en una PPD pagada sin complemento de pago (el SAT la sigue viendo sin pagar); false en una PUE, donde solo se anotó de dónde salió el dinero. */
+	/** Marcadas con mark_paid, en la app o por una regla: without_complement true en una PPD, emitida o recibida, pagada sin complemento de pago (el SAT la sigue viendo sin pagar); false en una PUE recibida, donde solo se anotó de dónde salió el dinero. Null en las demás. */
 	paid_otherwise: {
-		/** true: una PPD pagada sin complemento, fuera de Por pagar. false: una PUE, ya pagada, con su origen del dinero. */
+		/** true: una PPD pagada sin complemento, fuera de Por cobrar o de Por pagar. false: una PUE, ya pagada, con su origen del dinero. */
 		without_complement: boolean;
 		/** El día en que se pagó (AAAA-MM-DD), si se dijo. */
 		paid_on: string | null;
@@ -7198,6 +7198,8 @@ export interface SatInvoice {
 		/** true cuando la marcó una regla de Ajustes › Pagos de facturas recibidas. */
 		by_rule: boolean;
 	} | null;
+	/** true: una PPD marcada como incobrable, con mark_uncollectible o en la app. No cuenta en Por cobrar, pero el SAT la sigue viendo sin pagar. */
+	uncollectible: boolean;
 	/** Solo en una PUE recibida pagada en efectivo cuando la empresa pide confirmar estos pagos (Ajustes › Pagos de facturas recibidas › Efectivo (PUE)): pending hasta que alguien anote de dónde salió el dinero (mark_paid con money_source), confirmed después. Null en las demás. Sus impuestos no cambian. */
 	cash_confirmation: "pending" | "confirmed" | null;
 	/** Cuándo alguien confirmó el pago en efectivo (cash_confirmation confirmed), en hora del centro de México. Null en las demás. */
@@ -25100,6 +25102,8 @@ export interface ListReceivablesParams {
 	issuer?: string;
 	/** El RFC incluye todos los nombres que lo comparten. Para elegir uno con RFC genérico, use su id de cliente (cus_…). */
 	customer?: string;
+	/** Deje fuera las PPD marcadas como pagadas sin complemento o incobrables (mark_paid y mark_uncollectible de /v1/sat_invoices, o Sacar de por cobrar en la app). Sin él, cuentan: el SAT las sigue viendo sin pagar. */
+	exclude_set_aside?: boolean;
 }
 
 /** Los parámetros de GET /v1/collection_settings. */
@@ -33981,6 +33985,8 @@ export interface ListSatInvoicesParams {
 	"date[lte]"?: string;
 	/** Con fecha antes de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
 	"date[lt]"?: string;
+	/** Solo las PPD abiertas: sin pagar o pagadas en parte. No trae las marcadas con mark_paid o mark_uncollectible. */
+	only_outstanding?: boolean;
 	/** Solo las de este centro de costo (ccn_…), o none para las que no tienen. */
 	cost_center?: string;
 	/** Solo las que llevan esta etiqueta (tag_…). */
@@ -34095,12 +34101,17 @@ export interface ListSatInvoicePaymentsParams {
 }
 
 export interface MarkSatInvoicePaidParams {
-	/** El día en que se pagó (AAAA-MM-DD, no después de hoy). En una PPD, si no se indica, queda sin fecha; en una PUE, la fecha de la factura. */
+	/** El día en que se pagó (AAAA-MM-DD, no después de hoy). En una PPD, si no se indica, queda sin fecha; en una PUE, la fecha de la factura. Una emitida con fecha cuenta como cobrada ese día donde Fiscalisto suma lo cobrado. */
 	paid_on?: string;
 	/** Solo PPD: con qué se pagó, clave c_FormaPago (01 efectivo, 02 cheque nominativo, 03 transferencia…). Una PUE ya dice la suya. */
 	payment_form?: "12" | "13" | "14" | "15" | "17" | "23" | "24" | "25" | "26" | "27" | "28" | "29" | "30" | "31" | "01" | "02" | "03" | "04" | "05" | "06" | "08";
-	/** De dónde salió el dinero: petty_cash (caja chica), reimbursement (lo pagó una persona y se le reembolsó), bank u other. Obligatorio en una PUE. */
+	/** De dónde salió el dinero: petty_cash (caja chica), reimbursement (lo pagó una persona y se le reembolsó), bank u other. Solo recibidas; obligatorio en una PUE. */
 	money_source?: "petty_cash" | "reimbursement" | "bank" | "other";
+	/** Una nota, hasta 500 caracteres. */
+	note?: string;
+}
+
+export interface MarkSatInvoiceUncollectibleParams {
 	/** Una nota, hasta 500 caracteres. */
 	note?: string;
 }
@@ -35220,6 +35231,8 @@ export interface ListPosRegistersParams {
 	issuer?: string;
 	/** Cuántos registros devolver, de 1 a 100. Por omisión 25. */
 	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
 	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
 	"created[gte]"?: string;
 	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
@@ -35324,8 +35337,10 @@ export interface UpdatePosRegisterParams {
 export interface ListPosSessionsParams {
 	/** Solo los de este emisor (iss_…). Sin él, los de todos los emisores que la llave puede usar, emisor por emisor (cada objeto dice el suyo en issuer); con más de 25, mándelo. */
 	issuer?: string;
-	/** Cuántos turnos devolver, de 1 a 100. Por omisión 25. */
+	/** Cuántos registros devolver, de 1 a 100. Por omisión 25. */
 	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
 }
 
 export interface OpenPosSessionParams {
@@ -35497,6 +35512,8 @@ export interface ListPosKdsOrdersParams {
 	include_bumped?: boolean;
 	/** Cuántos registros devolver, de 1 a 100. Por omisión 25. */
 	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
 	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
 	"created[gte]"?: string;
 	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
@@ -35552,6 +35569,8 @@ export interface ListPosGiftCardsParams {
 	kind?: "gift_card" | "store_credit" | "all";
 	/** Cuántos registros devolver, de 1 a 100. Por omisión 25. */
 	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
 	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
 	"created[gte]"?: string;
 	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
@@ -35598,6 +35617,8 @@ export interface ListPosLoyaltyAccountsParams {
 	search?: string;
 	/** Cuántos registros devolver, de 1 a 100. Por omisión 25. */
 	limit?: number;
+	/** El id del último de la página anterior, para la siguiente. */
+	starting_after?: string;
 	/** Creados desde, incluido. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
 	"created[gte]"?: string;
 	/** Creados después de, sin incluirlo. Una fecha ISO 8601: un día (2026-10-01) es ese día en hora de la Ciudad de México; con hora (2026-10-01T09:00:00-06:00), ese segundo. */
@@ -47931,9 +47952,9 @@ export class SatInvoicesResource {
 	}
 
 	/**
-	 * Marcar como pagada una factura recibida
+	 * Marcar como pagada una factura PPD
 	 *
-	 * Una factura PPD recibida que la empresa pagó (en efectivo, de caja chica, con un reembolso…) y cuyo proveedor no emitió el complemento de pago: sale de Por pagar como pagada sin complemento, con cuándo, cómo y de dónde se pagó. El SAT la sigue viendo sin pagar: hasta que llegue el complemento, el IVA no se acredita, ni el gasto se deduce si es de los que se deducen al pagarse. En una PUE recibida, que ya está pagada, solo anota de dónde salió el dinero (money_source). Lo marcado se ve en paid_otherwise.
+	 * Una factura PPD que ya se pagó y nunca tuvo complemento de pago. Emitida: la que su cliente le pagó hace años sin que usted emitiera el complemento; sale de Por cobrar. Recibida: la que la empresa pagó (en efectivo, de caja chica, con un reembolso…) y cuyo proveedor no lo emitió; sale de Por pagar. Queda como pagada sin complemento, con cuándo y cómo se pagó. El SAT la sigue viendo sin pagar: hasta que haya complemento, el IVA de una recibida no se acredita, ni el gasto se deduce si es de los que se deducen al pagarse. En una PUE recibida, que ya está pagada, solo anota de dónde salió el dinero (money_source). Lo marcado se ve en paid_otherwise.
 	 *
 	 * POST /v1/sat_invoices/{id}/mark_paid
 	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/mark-sat-invoice-paid
@@ -47943,9 +47964,21 @@ export class SatInvoicesResource {
 	}
 
 	/**
-	 * Quitar la marca de pagada
+	 * Marcar como incobrable una factura emitida
 	 *
-	 * Deshace mark_paid (o lo que marcó una regla de Pagos de facturas recibidas): una PPD vuelve a Por pagar y una PUE pierde su origen del dinero. Una regla ya no la vuelve a marcar.
+	 * Una factura PPD emitida que el cliente no va a pagar: sale de Por cobrar, de Inicio y de la cobranza automática, y uncollectible queda en true. El SAT la sigue viendo sin pagar y la marca no la hace deducible. Si después llega su complemento de pago, queda pagada.
+	 *
+	 * POST /v1/sat_invoices/{id}/mark_uncollectible
+	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/mark-sat-invoice-uncollectible
+	 */
+	markUncollectible(id: string, params?: MarkSatInvoiceUncollectibleParams, options?: RequestOptions): Promise<SatInvoice> {
+		return this.#client.request({ method: "POST", path: `/v1/sat_invoices/${encodeURIComponent(id)}/mark_uncollectible`, body: params, idempotent: true }, options);
+	}
+
+	/**
+	 * Quitar la marca de pagada o incobrable
+	 *
+	 * Deshace mark_paid y mark_uncollectible (o lo que marcó una regla de Pagos de facturas recibidas): una PPD vuelve a Por cobrar o a Por pagar y una PUE pierde su origen del dinero. Una regla ya no la vuelve a marcar.
 	 *
 	 * POST /v1/sat_invoices/{id}/mark_unpaid
 	 * @see https://fiscalisto.com/docs/api/referencia/descargas-del-sat/mark-sat-invoice-unpaid
@@ -48906,8 +48939,8 @@ export class PosResource {
 	 * GET /v1/pos/registers
 	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/list-pos-registers
 	 */
-	listRegisters(params?: ListPosRegistersParams, options?: RequestOptions): Promise<PosRegisterList> {
-		return this.#client.request({ method: "GET", path: "/v1/pos/registers", query: params }, options);
+	listRegisters(params?: ListPosRegistersParams, options?: RequestOptions): List<PosRegister> {
+		return this.#client.list({ path: "/v1/pos/registers", query: params }, options);
 	}
 
 	/**
@@ -48942,8 +48975,8 @@ export class PosResource {
 	 * GET /v1/pos/sessions
 	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/list-pos-sessions
 	 */
-	listSessions(params?: ListPosSessionsParams, options?: RequestOptions): Promise<PosSessionList> {
-		return this.#client.request({ method: "GET", path: "/v1/pos/sessions", query: params }, options);
+	listSessions(params?: ListPosSessionsParams, options?: RequestOptions): List<PosSession> {
+		return this.#client.list({ path: "/v1/pos/sessions", query: params }, options);
 	}
 
 	/**
@@ -49026,8 +49059,8 @@ export class PosResource {
 	 * GET /v1/pos/kds
 	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/list-pos-kds-orders
 	 */
-	listKdsOrders(params?: ListPosKdsOrdersParams, options?: RequestOptions): Promise<PosKdsOrderList> {
-		return this.#client.request({ method: "GET", path: "/v1/pos/kds", query: params }, options);
+	listKdsOrders(params?: ListPosKdsOrdersParams, options?: RequestOptions): List<PosKdsOrder> {
+		return this.#client.list({ path: "/v1/pos/kds", query: params }, options);
 	}
 
 	/**
@@ -49062,8 +49095,8 @@ export class PosResource {
 	 * GET /v1/pos/gift_cards
 	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/list-pos-gift-cards
 	 */
-	listGiftCards(params?: ListPosGiftCardsParams, options?: RequestOptions): Promise<PosGiftCardList> {
-		return this.#client.request({ method: "GET", path: "/v1/pos/gift_cards", query: params }, options);
+	listGiftCards(params?: ListPosGiftCardsParams, options?: RequestOptions): List<PosGiftCard> {
+		return this.#client.list({ path: "/v1/pos/gift_cards", query: params }, options);
 	}
 
 	/**
@@ -49098,8 +49131,8 @@ export class PosResource {
 	 * GET /v1/pos/loyalty
 	 * @see https://fiscalisto.com/docs/api/referencia/punto-de-venta/list-pos-loyalty-accounts
 	 */
-	listLoyaltyAccounts(params?: ListPosLoyaltyAccountsParams, options?: RequestOptions): Promise<PosLoyaltyAccountList> {
-		return this.#client.request({ method: "GET", path: "/v1/pos/loyalty", query: params }, options);
+	listLoyaltyAccounts(params?: ListPosLoyaltyAccountsParams, options?: RequestOptions): List<PosLoyaltyAccount> {
+		return this.#client.list({ path: "/v1/pos/loyalty", query: params }, options);
 	}
 
 	/**

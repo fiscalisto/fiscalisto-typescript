@@ -159,6 +159,8 @@ export const ErrorCode = {
 	IdseConnectionError: "idse_connection_error",
 	/** El emisor no tiene una conexión configurada con el IDSE. Conéctelo primero con POST /v1/issuers/{id}/idse. */
 	IdseNotConnected: "idse_not_connected",
+	/** Un intento anterior con esta Idempotency-Key envió parte de los movimientos al IDSE antes de interrumpirse (409). Los timbres de los movimientos no enviados se devolvieron; revise los envíos ya creados en GET /v1/idse_submissions y envíe los pendientes con una nueva Idempotency-Key. */
+	IdsePartialSubmission: "idse_partial_submission",
 	/** La conexión con el IDSE tiene send_enabled: false (solo lectura). Actívelo con POST /v1/issuers/{id}/idse para enviar movimientos. */
 	IdseSendDisabled: "idse_send_disabled",
 	/** La conexión con el IDSE se probó o revisó hace poco. Espere los segundos que indica Retry-After antes de repetir. */
@@ -353,7 +355,7 @@ export const ErrorCode = {
 	SalesOrderNotDeletable: "sales_order_not_deletable",
 	/** No se pudo crear el entorno de prueba: falta su nombre o la cuenta ya tiene 25 (borre uno que ya no use). */
 	SandboxInvalid: "sandbox_invalid",
-	/** Solo se marca como pagada una factura de ingreso recibida y vigente: una PPD que siga por pagar, o una PUE para anotar de dónde salió el dinero. El mensaje dice por qué esta no. */
+	/** Solo se marca una factura de ingreso vigente: una PPD, emitida o recibida, que siga abierta, o una PUE recibida para anotar de dónde salió el dinero. Como incobrable, solo una PPD emitida. El mensaje dice por qué esta no. */
 	SatInvoiceNotMarkable: "sat_invoice_not_markable",
 	/** Lo que pidió de ese emisor se consultó en el SAT (o en el IMSS) hace menos de 10 minutos, o su consulta anterior de CFDI cancelados o de la opinión del IMSS sigue en proceso. No se usó ningún timbre. Retry-After dice en cuántos segundos reintentar; lo que ya trajo se lee sin timbres. */
 	SatRefreshTooSoon: "sat_refresh_too_soon",

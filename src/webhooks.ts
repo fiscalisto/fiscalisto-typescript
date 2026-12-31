@@ -68,16 +68,22 @@ export async function verifyWebhook(
 		);
 	if (!secret.startsWith("whsec_"))
 		throw new FiscalistoWebhookError("El secreto del endpoint empieza con whsec_.");
+	let secretBytes: Uint8Array<ArrayBuffer>;
+	try {
+		secretBytes = fromBase64(secret.slice("whsec_".length));
+	} catch {
+		throw new FiscalistoWebhookError("El secreto del endpoint no es base64 válido.");
+	}
 	const key = await crypto.subtle.importKey(
 		"raw",
-		fromBase64(secret.slice("whsec_".length)),
+		secretBytes,
 		{ name: "HMAC", hash: "SHA-256" },
 		false,
 		["verify"],
 	);
 	const signed = new TextEncoder().encode(`${id}.${timestamp}.${body}`);
 	// Several during a secret change, separated by spaces: any one valid is enough.
-	for (const part of signatures.split(" ")) {
+	for (const part of signatures.trim().split(/\s+/)) {
 		const [version, signature] = part.split(",");
 		if (version !== "v1" || !signature) continue;
 		let bytes: Uint8Array<ArrayBuffer>;
@@ -86,8 +92,13 @@ export async function verifyWebhook(
 		} catch {
 			continue;
 		}
-		if (await crypto.subtle.verify("HMAC", key, bytes, signed))
-			return JSON.parse(body) as Event;
+		if (await crypto.subtle.verify("HMAC", key, bytes, signed)) {
+			try {
+				return JSON.parse(body) as Event;
+			} catch {
+				throw new FiscalistoWebhookError("El cuerpo del webhook no es JSON válido.");
+			}
+		}
 	}
 	throw new FiscalistoWebhookError("La firma del webhook no coincide con el secreto.");
 }
